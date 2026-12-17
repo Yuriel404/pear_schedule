@@ -5,9 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:pdfx/pdfx.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_dimens.dart';
 import '../app/app_typography.dart';
 import '../services/external_link_service.dart';
 import '../services/jwc_pdf_loader.dart';
+import 'app_soft_panel.dart';
 import 'app_toast.dart';
 
 /// 正文内嵌 PDF 的原生预览块：下载字节后用 pdfx/系统 PDF 能力绘制。
@@ -16,7 +18,7 @@ class JwcPdfPreview extends StatefulWidget {
     super.key,
     required this.url,
     this.title = '',
-    this.height = 440,
+    this.height = 460,
   });
 
   final String url;
@@ -29,7 +31,7 @@ class JwcPdfPreview extends StatefulWidget {
 
 class _JwcPdfPreviewState extends State<JwcPdfPreview> {
   Uint8List? _bytes;
-  PdfControllerPinch? _controller;
+  PdfController? _controller;
   String? _error;
   bool _loading = true;
 
@@ -47,13 +49,17 @@ class _JwcPdfPreviewState extends State<JwcPdfPreview> {
 
   Future<void> _load() async {
     final old = _controller;
-    if (mounted) {
+    if (!_loading) {
       setState(() {
         _loading = true;
         _error = null;
         _controller = null;
         _bytes = null;
       });
+    } else {
+      _error = null;
+      _controller = null;
+      _bytes = null;
     }
     if (old != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
@@ -61,9 +67,7 @@ class _JwcPdfPreviewState extends State<JwcPdfPreview> {
     try {
       final bytes = await loadJwcPdfBytes(widget.url);
       if (!mounted) return;
-      final controller = PdfControllerPinch(
-        document: PdfDocument.openData(bytes),
-      );
+      final controller = PdfController(document: PdfDocument.openData(bytes));
       setState(() {
         _bytes = bytes;
         _controller = controller;
@@ -96,45 +100,74 @@ class _JwcPdfPreviewState extends State<JwcPdfPreview> {
 
   @override
   Widget build(BuildContext context) {
-    final accent = AppColors.accentDeep(context);
     final title = widget.title.trim().isEmpty ? 'PDF 文档' : widget.title.trim();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Icon(Icons.picture_as_pdf_outlined, size: 20, color: accent),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: AppType.bodyDense.copyWith(
-                  color: AppColors.textPrimary(context),
-                  fontWeight: FontWeight.w600,
+    final secondary = AppColors.textSecondary(context);
+    return AppSoftPanel(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: AppColors.accentTint(context),
+                  borderRadius: BorderRadius.circular(AppRadius.small),
+                ),
+                child: Icon(
+                  Icons.picture_as_pdf_outlined,
+                  size: 19,
+                  color: AppColors.accentDeep(context),
                 ),
               ),
-            ),
-            if (_bytes != null)
-              TextButton.icon(
-                onPressed: _openFullscreen,
-                icon: const Icon(Icons.fullscreen_rounded, size: 18),
-                label: const Text('全屏'),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'PDF 文档',
+                      style: AppType.caption.copyWith(
+                        color: secondary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppType.bodyDense.copyWith(
+                        color: AppColors.textPrimary(context),
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(12),
-          child: Container(
-            width: double.infinity,
-            height: widget.height,
-            color: AppColors.cardSoft(context),
-            child: _buildBody(context),
+              if (_bytes != null)
+                TextButton.icon(
+                  onPressed: _openFullscreen,
+                  icon: const Icon(Icons.fullscreen_rounded, size: 18),
+                  label: const Text('全屏'),
+                ),
+            ],
           ),
-        ),
-      ],
+          const SizedBox(height: AppSpacing.sm),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(AppRadius.medium),
+            child: Container(
+              width: double.infinity,
+              height: widget.height,
+              color: AppColors.cardSoft(context),
+              child: _buildBody(context),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -153,14 +186,14 @@ class _JwcPdfPreviewState extends State<JwcPdfPreview> {
               size: 40,
               color: AppColors.textSecondary(context),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: AppSpacing.sm),
             Text(
               error,
               style: AppType.caption.copyWith(
                 color: AppColors.textSecondary(context),
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.md),
             FilledButton.tonal(onPressed: _load, child: const Text('重试')),
           ],
         ),
@@ -168,15 +201,19 @@ class _JwcPdfPreviewState extends State<JwcPdfPreview> {
     }
     final controller = _controller;
     if (controller == null) return const SizedBox.shrink();
-    return PdfViewPinch(
-      controller: controller,
-      padding: 8,
-      minScale: 0.8,
-      backgroundDecoration: BoxDecoration(color: AppColors.cardSoft(context)),
-      onDocumentError: (_) {
-        if (!mounted) return;
-        setState(() => _error = 'PDF 解析失败，请重试');
-      },
+    return Column(
+      children: [
+        Expanded(
+          child: JwcPdfView(
+            controller: controller,
+            onDocumentError: (_) {
+              if (!mounted) return;
+              setState(() => _error = 'PDF 解析失败，请重试');
+            },
+          ),
+        ),
+        JwcPdfPageControls(controller: controller),
+      ],
     );
   }
 }
@@ -199,7 +236,7 @@ class JwcPdfViewerPage extends StatefulWidget {
 }
 
 class _JwcPdfViewerPageState extends State<JwcPdfViewerPage> {
-  PdfControllerPinch? _controller;
+  PdfController? _controller;
   String? _error;
   bool _loading = true;
 
@@ -208,7 +245,8 @@ class _JwcPdfViewerPageState extends State<JwcPdfViewerPage> {
     super.initState();
     final bytes = widget.bytes;
     if (bytes != null) {
-      _setBytes(bytes);
+      _controller = PdfController(document: PdfDocument.openData(bytes));
+      _loading = false;
     } else {
       unawaited(_load());
     }
@@ -220,25 +258,17 @@ class _JwcPdfViewerPageState extends State<JwcPdfViewerPage> {
     super.dispose();
   }
 
-  void _setBytes(Uint8List bytes) {
-    final controller = PdfControllerPinch(
-      document: PdfDocument.openData(bytes),
-    );
-    setState(() {
-      _controller = controller;
-      _loading = false;
-      _error = null;
-    });
-  }
-
   Future<void> _load() async {
     final old = _controller;
-    if (mounted) {
+    if (!_loading) {
       setState(() {
         _loading = true;
         _error = null;
         _controller = null;
       });
+    } else {
+      _error = null;
+      _controller = null;
     }
     if (old != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
@@ -246,7 +276,12 @@ class _JwcPdfViewerPageState extends State<JwcPdfViewerPage> {
     try {
       final bytes = await loadJwcPdfBytes(widget.url);
       if (!mounted) return;
-      _setBytes(bytes);
+      final controller = PdfController(document: PdfDocument.openData(bytes));
+      setState(() {
+        _controller = controller;
+        _loading = false;
+        _error = null;
+      });
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -295,7 +330,7 @@ class _JwcPdfViewerPageState extends State<JwcPdfViewerPage> {
     if (error != null) {
       return Center(
         child: Padding(
-          padding: const EdgeInsets.all(24),
+          padding: const EdgeInsets.all(AppSpacing.xxl),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -304,11 +339,11 @@ class _JwcPdfViewerPageState extends State<JwcPdfViewerPage> {
                 size: 48,
                 color: AppColors.textSecondary(context),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: AppSpacing.md),
               Text(error),
-              const SizedBox(height: 16),
+              const SizedBox(height: AppSpacing.lg),
               Wrap(
-                spacing: 12,
+                spacing: AppSpacing.md,
                 alignment: WrapAlignment.center,
                 children: [
                   if (widget.url.trim().isNotEmpty)
@@ -330,15 +365,125 @@ class _JwcPdfViewerPageState extends State<JwcPdfViewerPage> {
     }
     final controller = _controller;
     if (controller == null) return const SizedBox.shrink();
-    return PdfViewPinch(
+    return Column(
+      children: [
+        Expanded(
+          child: JwcPdfView(
+            controller: controller,
+            onDocumentError: (_) {
+              if (!mounted) return;
+              setState(() => _error = 'PDF 解析失败，请重试');
+            },
+          ),
+        ),
+        JwcPdfPageControls(controller: controller),
+      ],
+    );
+  }
+}
+
+/// 水平分页的 PDF 视图：[PdfView] 负责手势缩放和滑动翻页，页面边界不越出视口。
+class JwcPdfView extends StatelessWidget {
+  const JwcPdfView({super.key, required this.controller, this.onDocumentError});
+
+  final PdfController controller;
+  final void Function(Object error)? onDocumentError;
+
+  @override
+  Widget build(BuildContext context) {
+    return PdfView(
       controller: controller,
-      padding: 8,
-      minScale: 0.8,
+      scrollDirection: Axis.horizontal,
+      pageSnapping: true,
+      physics: const PageScrollPhysics(parent: ClampingScrollPhysics()),
       backgroundDecoration: BoxDecoration(color: AppColors.cardSoft(context)),
-      onDocumentError: (_) {
-        if (!mounted) return;
-        setState(() => _error = 'PDF 解析失败，请重试');
-      },
+      onDocumentError: onDocumentError,
+      builders: PdfViewBuilders<DefaultBuilderOptions>(
+        options: const DefaultBuilderOptions(
+          loaderSwitchDuration: Duration(milliseconds: 150),
+        ),
+        pageLoaderBuilder: (context) =>
+            const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+        pageBuilder: (context, pageImage, index, document) =>
+            PhotoViewGalleryPageOptions(
+              imageProvider: PdfPageImageProvider(
+                pageImage,
+                index,
+                document.id,
+              ),
+              minScale: PhotoViewComputedScale.contained,
+              maxScale: PhotoViewComputedScale.contained * 3,
+              initialScale: PhotoViewComputedScale.contained,
+              filterQuality: FilterQuality.medium,
+            ),
+      ),
+    );
+  }
+}
+
+/// 页码与点击翻页控制条。
+class JwcPdfPageControls extends StatelessWidget {
+  const JwcPdfPageControls({super.key, required this.controller});
+
+  final PdfController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.card(context),
+        border: Border(
+          top: BorderSide(color: AppColors.divider(context), width: 0.7),
+        ),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+      child: PdfPageNumber(
+        controller: controller,
+        builder: (context, loadingState, page, pagesCount) {
+          final total = pagesCount ?? 0;
+          final canPrevious = page > 1;
+          final canNext = total > 0 && page < total;
+          return Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              IconButton(
+                tooltip: '上一页',
+                visualDensity: VisualDensity.compact,
+                onPressed: canPrevious
+                    ? () => unawaited(
+                        controller.previousPage(
+                          duration: const Duration(milliseconds: 220),
+                          curve: Curves.easeOut,
+                        ),
+                      )
+                    : null,
+                icon: const Icon(Icons.chevron_left_rounded),
+              ),
+              Text(
+                total > 0 ? '$page / $total' : '$page',
+                style: AppType.number.copyWith(
+                  fontSize: 12,
+                  height: 1,
+                  color: AppColors.textPrimary(context),
+                ),
+              ),
+              IconButton(
+                tooltip: '下一页',
+                visualDensity: VisualDensity.compact,
+                onPressed: canNext
+                    ? () => unawaited(
+                        controller.nextPage(
+                          duration: const Duration(milliseconds: 220),
+                          curve: Curves.easeOut,
+                        ),
+                      )
+                    : null,
+                icon: const Icon(Icons.chevron_right_rounded),
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 }
