@@ -83,6 +83,38 @@
   诊断工具（诊断日志 / 网络诊断）。
 - HarmonyOS 子工程（`harmonyos_app/`）仍是旧的关于弹窗，未同步迁移。
 
+## 计算器 WebView：可信提示与浏览器工具栏
+
+- 计算器地址切到梨课程自建镜像 `https://calc-cnx.njust.store/app/`，加载时仍拼
+  `?embed=1`；网页本体在 `fx991cnx-web`，不在本仓库。
+- `views/calculator_page.dart` 改用统一外壳 `widgets/webview_browser_shell.dart`：
+  标题下小字显示当前 `Uri.host`，顶部提供重新加载、在浏览器打开、分享、全屏。
+  全屏隐藏标题栏并用 `immersiveSticky` 隐藏系统栏，右上角浮出退出全屏；返回键
+  优先退出全屏，其次回退网页历史，最后退出页面。
+- 可信判断在 `services/trusted_web_host.dart`：`njust.store` 及子域、
+  `njust.edu.cn` 及子域、`202.119.0.0/16`。其它主机在内容上方显示「内容来自
+  host，不是……可信网站」常驻警告条幅；全屏下也保留。
+- WebView 内的 http(s) 链接不再强制跳系统浏览器，留在页内并走可信提示；
+  非 http(s) scheme 直接拦截。
+- 流畅性处理：进度用 `ValueNotifier` 只驱动顶部细进度条，不整页重建；WebView
+  固定在同一个 key 与位置，警告、加载失败遮罩、全屏切换都不重建底层 WebView；
+  失败重试复用当前地址，不再强制回到计算器首页。
+
+## 桌面端合并与移动端影响
+
+- `refactor/desktop-experience` 已合并进 `main`：包含桌面三栏工作台、侧边栏固定
+  应用、课表宽屏工具条、计算器 WebView 工具化，以及关于页 / 感谢名单 / 可信资源
+  等共享改动。
+- 桌面 / 大屏布局按 `WindowWidth`（600 / 840 / 1200）响应式触发，不按平台判断：
+  普通手机竖屏（< 600）保持原底部胶囊导航和「应用 / 课表 / 个人」三标签；600 以上
+  进入侧栏 + 四模块外壳，840 以上换课表顶部工具条，1200 以上才出现三栏右侧面板。
+  手机横屏、平板横屏也会命中宽屏形态，这是大屏适配的预期边界。
+- 桌面窗口、迷你悬浮条等桌面专属能力由 `RuntimeSupport.isDesktop` 限制在
+  Windows / macOS / Linux；触屏手机不显示桌面命令入口。
+- 计算器 WebView 改造是各端共享功能（Android / iOS）：`calc-cnx.njust.store`、
+  顶部 host 小字、不可信主机警告条幅、浏览器打开 / 分享 / 全屏工具栏。
+- 完整说明与维护约定见 `docs/桌面端合并与移动端影响说明.md`。
+
 # v1.1.9（开发中）
 
 ## 课表纵向布局：午休 / 晚休格子
