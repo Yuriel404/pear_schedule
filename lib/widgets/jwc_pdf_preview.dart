@@ -9,7 +9,6 @@ import '../app/app_dimens.dart';
 import '../app/app_typography.dart';
 import '../services/external_link_service.dart';
 import '../services/jwc_pdf_loader.dart';
-import 'app_soft_panel.dart';
 import 'app_toast.dart';
 
 /// 正文内嵌 PDF 的原生预览块：下载字节后用 pdfx/系统 PDF 能力绘制。
@@ -101,73 +100,42 @@ class _JwcPdfPreviewState extends State<JwcPdfPreview> {
   @override
   Widget build(BuildContext context) {
     final title = widget.title.trim().isEmpty ? 'PDF 文档' : widget.title.trim();
-    final secondary = AppColors.textSecondary(context);
-    return AppSoftPanel(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: AppColors.accentTint(context),
-                  borderRadius: BorderRadius.circular(AppRadius.small),
-                ),
-                child: Icon(
-                  Icons.picture_as_pdf_outlined,
-                  size: 19,
-                  color: AppColors.accentDeep(context),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'PDF 文档',
-                      style: AppType.caption.copyWith(
-                        color: secondary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppType.bodyDense.copyWith(
-                        color: AppColors.textPrimary(context),
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (_bytes != null)
-                TextButton.icon(
-                  onPressed: _openFullscreen,
-                  icon: const Icon(Icons.fullscreen_rounded, size: 18),
-                  label: const Text('全屏'),
-                ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(AppRadius.medium),
-            child: Container(
-              width: double.infinity,
-              height: widget.height,
-              color: AppColors.cardSoft(context),
-              child: _buildBody(context),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.picture_as_pdf_outlined,
+              size: 20,
+              color: AppColors.accentDeep(context),
             ),
-          ),
-        ],
-      ),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: Text(
+                title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: AppType.section.copyWith(
+                  fontSize: 15,
+                  height: 1.3,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary(context),
+                ),
+              ),
+            ),
+            if (_bytes != null)
+              TextButton.icon(
+                onPressed: _openFullscreen,
+                icon: const Icon(Icons.fullscreen_rounded, size: 18),
+                label: const Text('全屏'),
+              ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        SizedBox(height: widget.height, child: _buildBody(context)),
+      ],
     );
   }
 

@@ -18,7 +18,6 @@ import '../widgets/app_empty_state.dart';
 import '../widgets/app_field.dart';
 import '../widgets/app_page_body.dart';
 import '../widgets/app_section_card.dart';
-import '../widgets/app_soft_panel.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/cached_network_image.dart';
@@ -719,33 +718,27 @@ class _JwcMetaTag extends StatelessWidget {
   }
 }
 
-class _JwcMetaLine extends StatelessWidget {
-  const _JwcMetaLine({required this.label, required this.value});
+class _JwcMetaPill extends StatelessWidget {
+  const _JwcMetaPill({required this.label, required this.value});
 
   final String label;
   final String value;
 
   @override
   Widget build(BuildContext context) {
-    return Text.rich(
-      TextSpan(
-        children: [
-          TextSpan(
-            text: '$label ',
-            style: AppType.caption.copyWith(
-              color: AppColors.textSecondary(context),
-            ),
-          ),
-          TextSpan(
-            text: value,
-            style: AppType.caption.copyWith(
-              color: AppColors.textPrimary(context).withValues(alpha: 0.86),
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ],
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: AppColors.cardSoft(context),
+        borderRadius: BorderRadius.circular(AppRadius.pill),
+        border: Border.all(color: AppColors.divider(context)),
       ),
-      style: AppType.caption.copyWith(height: 1.5),
+      child: Text(
+        '$label：$value',
+        style: AppType.caption.copyWith(
+          color: AppColors.textSecondary(context),
+        ),
+      ),
     );
   }
 }
@@ -1082,84 +1075,70 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
     final attachments = detail.attachments;
     final sourceUrl = detail.url.trim();
 
-    return SingleChildScrollView(
+    return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: EdgeInsets.fromLTRB(
-        AppSpacing.xl,
-        AppSpacing.lg,
-        AppSpacing.xl,
-        AppSpacing.xxxl + bottomSafePadding(context),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SelectableText(
-            detail.title,
-            style: AppType.pageTitle.copyWith(
-              fontWeight: FontWeight.w700,
-              height: 1.35,
-              color: AppColors.textPrimary(context),
-            ),
+      padding: EdgeInsets.fromLTRB(16, 12, 16, 96 + bottomSafePadding(context)),
+      children: [
+        Text(
+          detail.title,
+          style: AppType.section.copyWith(
+            height: 1.35,
+            color: AppColors.textPrimary(context),
+            fontSize: 20,
+            fontWeight: FontWeight.w700,
           ),
-          if (metaEntries.isNotEmpty) ...[
-            const SizedBox(height: AppSpacing.sm),
-            Wrap(
-              spacing: AppSpacing.md,
-              runSpacing: AppSpacing.xs,
-              crossAxisAlignment: WrapCrossAlignment.center,
+        ),
+        if (metaEntries.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              for (final entry in metaEntries)
+                _JwcMetaPill(label: entry.key, value: entry.value),
+            ],
+          ),
+        ],
+        const SizedBox(height: 14),
+        AppSectionCard(
+          padding: const EdgeInsets.all(16),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          child: _buildContentBody(context, detail, contentBlocks, contentText),
+        ),
+        if (attachments.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          AppSectionCard(
+            title: '附件',
+            density: AppSectionDensity.compact,
+            child: Column(
               children: [
-                for (final entry in metaEntries)
-                  _JwcMetaLine(label: entry.key, value: entry.value),
+                for (final attachment in attachments)
+                  Builder(
+                    builder: (context) {
+                      final url = widget.repository.attachmentUrl(attachment);
+                      return _JwcAttachmentTile(
+                        name: attachment.name.isEmpty ? '附件' : attachment.name,
+                        busy: _openingAttachment == url,
+                        onTap: () => unawaited(_openAttachment(attachment)),
+                      );
+                    },
+                  ),
               ],
-            ),
-          ],
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
-            child: Divider(
-              height: 1,
-              color: AppColors.divider(context).withValues(alpha: 0.6),
-            ),
-          ),
-          _buildContentBody(context, detail, contentBlocks, contentText),
-          if (attachments.isNotEmpty) ...[
-            const SizedBox(height: AppSpacing.xxl),
-            AppSectionCard(
-              title: '附件（${attachments.length}）',
-              density: AppSectionDensity.compact,
-              elevated: false,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              child: Column(
-                children: [
-                  for (final attachment in attachments)
-                    Builder(
-                      builder: (context) {
-                        final url = widget.repository.attachmentUrl(attachment);
-                        return _JwcAttachmentTile(
-                          name: attachment.name.isEmpty
-                              ? '附件'
-                              : attachment.name,
-                          busy: _openingAttachment == url,
-                          onTap: () => unawaited(_openAttachment(attachment)),
-                        );
-                      },
-                    ),
-                ],
-              ),
-            ),
-          ],
-          const SizedBox(height: AppSpacing.xxl),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: sourceUrl.isEmpty
-                  ? null
-                  : () => unawaited(_openOriginal(sourceUrl)),
-              icon: const Icon(Icons.open_in_new_rounded, size: 18),
-              label: const Text('查看原文'),
             ),
           ),
         ],
-      ),
+        const SizedBox(height: 16),
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
+            onPressed: sourceUrl.isEmpty
+                ? null
+                : () => unawaited(_openOriginal(sourceUrl)),
+            icon: const Icon(Icons.open_in_new_rounded, size: 18),
+            label: const Text('查看原文'),
+          ),
+        ),
+      ],
     );
   }
 
@@ -1339,51 +1318,48 @@ class _JwcAttachmentTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final accent = AppColors.accentDeep(context);
     return Padding(
-      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-      child: AppSoftPanel(
-        padding: EdgeInsets.zero,
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(AppRadius.medium),
-            onTap: busy ? null : onTap,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.md,
-                vertical: 11,
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.attach_file_rounded, size: 18, color: accent),
-                  const SizedBox(width: AppSpacing.sm),
-                  Expanded(
-                    child: Text(
-                      name,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppType.bodyDense.copyWith(
-                        color: AppColors.textPrimary(context),
-                      ),
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: AppColors.cardSoft(context),
+        borderRadius: BorderRadius.circular(AppRadius.medium),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: busy ? null : onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              children: [
+                Icon(Icons.attach_file_rounded, size: 18, color: accent),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppType.caption.copyWith(
+                      height: 1.4,
+                      color: accent,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
-                  const SizedBox(width: AppSpacing.sm),
-                  if (busy)
-                    SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: accent,
-                      ),
-                    )
-                  else
-                    Icon(
-                      Icons.open_in_new_rounded,
-                      size: 16,
-                      color: AppColors.textSecondary(context),
+                ),
+                const SizedBox(width: 8),
+                if (busy)
+                  SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: accent,
                     ),
-                ],
-              ),
+                  )
+                else
+                  Icon(
+                    Icons.open_in_new_rounded,
+                    size: 16,
+                    color: AppColors.textSecondary(context),
+                  ),
+              ],
             ),
           ),
         ),
@@ -1401,38 +1377,32 @@ class _JwcInlineImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AppSoftPanel(
-      padding: EdgeInsets.zero,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () =>
-              unawaited(showImagePreview(context, url: url, title: title)),
-          child: SizedBox(
-            width: double.infinity,
-            height: 220,
-            child: CachedNetworkImage(
-              url: url,
-              fit: BoxFit.contain,
-              placeholder: const Center(child: CircularProgressIndicator()),
-              errorBuilder: (context, error) => Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.broken_image_outlined,
-                      color: AppColors.textSecondary(context),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      '图片加载失败',
-                      style: AppType.caption.copyWith(
-                        color: AppColors.textSecondary(context),
-                      ),
-                    ),
-                  ],
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => unawaited(showImagePreview(context, url: url, title: title)),
+      child: SizedBox(
+        width: double.infinity,
+        height: 220,
+        child: CachedNetworkImage(
+          url: url,
+          fit: BoxFit.contain,
+          placeholder: const Center(child: CircularProgressIndicator()),
+          errorBuilder: (context, error) => Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.broken_image_outlined,
+                  color: AppColors.textSecondary(context),
                 ),
-              ),
+                const SizedBox(height: 6),
+                Text(
+                  '图片加载失败',
+                  style: AppType.caption.copyWith(
+                    color: AppColors.textSecondary(context),
+                  ),
+                ),
+              ],
             ),
           ),
         ),

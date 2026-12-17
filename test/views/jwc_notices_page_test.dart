@@ -175,13 +175,6 @@ void main() {
     expect(find.text('正文内容'), findsOneWidget);
     expect(find.text('附件（0）'), findsNothing);
     expect(find.text('发布信息'), findsNothing);
-    expect(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is Text &&
-            (widget.textSpan?.toPlainText().contains('发布者') ?? false),
-      ),
-      findsOneWidget,
-    );
+    expect(find.text('发布者：教务处'), findsOneWidget);
   });
 }
