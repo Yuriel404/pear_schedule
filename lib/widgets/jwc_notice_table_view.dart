@@ -34,7 +34,11 @@ class JwcNoticeTableView extends StatelessWidget {
           fontSize: table.columnCount > 6 ? 11 : 12,
         );
         final headerStyle = baseStyle.copyWith(fontWeight: FontWeight.w700);
-        final minimumColumnWidth = table.columnCount <= 4 ? 64.0 : 48.0;
+        final minimumColumnWidth = table.columnCount <= 4
+            ? 64.0
+            : table.columnCount <= 6
+            ? 48.0
+            : 36.0;
         final shouldFit = table.columnCount * minimumColumnWidth <= available;
 
         final content = table.hasSpans
@@ -89,7 +93,11 @@ class JwcNoticeTableView extends StatelessWidget {
     ];
     final borderColor = AppColors.divider(context);
     final headerBackground = AppColors.cardSoft(context);
-    final cellPadding = table.columnCount > 5 ? 6.0 : 8.0;
+    final cellPadding = table.columnCount > 6
+        ? 4.0
+        : table.columnCount > 5
+        ? 6.0
+        : 8.0;
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(AppRadius.small),
@@ -179,17 +187,22 @@ class JwcNoticeTableView extends StatelessWidget {
 
     final rowHeights = List<double>.filled(table.rows.length, 40);
     final textScaler = MediaQuery.textScalerOf(context);
+    final cellPadding = table.columnCount > 6
+        ? 4.0
+        : table.columnCount > 5
+        ? 6.0
+        : 8.0;
     for (final placement in table.placements) {
       if (placement.cell.rowspan != 1) continue;
       final width = _span(widths, placement.column, placement.cell.colspan);
       final height =
           _measureTextHeight(
             placement.cell.text,
-            math.max(24, width - 16),
+            math.max(16, width - cellPadding * 2),
             placement.cell.header ? headerStyle : baseStyle,
             textScaler,
           ) +
-          16;
+          cellPadding * 2;
       rowHeights[placement.row] = math.max(rowHeights[placement.row], height);
     }
     for (final placement in table.placements) {
@@ -198,11 +211,11 @@ class JwcNoticeTableView extends StatelessWidget {
       final height =
           _measureTextHeight(
             placement.cell.text,
-            math.max(24, width - 16),
+            math.max(16, width - cellPadding * 2),
             placement.cell.header ? headerStyle : baseStyle,
             textScaler,
           ) +
-          16;
+          cellPadding * 2;
       final current = _span(rowHeights, placement.row, placement.cell.rowspan);
       if (height > current) {
         rowHeights[placement.row + placement.cell.rowspan - 1] +=
@@ -237,9 +250,9 @@ class JwcNoticeTableView extends StatelessWidget {
                   placement.cell.rowspan,
                 ),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 8,
+                  padding: EdgeInsets.symmetric(
+                    horizontal: cellPadding,
+                    vertical: cellPadding,
                   ),
                   alignment: Alignment.centerLeft,
                   decoration: BoxDecoration(

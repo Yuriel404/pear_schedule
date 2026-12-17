@@ -437,10 +437,10 @@ class _JwcNoticesPageState extends State<JwcNoticesPage> {
       return const _JwcPulseLoading(itemCount: 5);
     }
     if (_error != null && _items.isEmpty) {
-      return _buildError(context);
+      return RefreshIndicator(onRefresh: _refresh, child: _buildError(context));
     }
     if (_items.isEmpty) {
-      return _buildEmpty(context);
+      return RefreshIndicator(onRefresh: _refresh, child: _buildEmpty(context));
     }
     return Column(
       children: [
@@ -470,29 +470,33 @@ class _JwcNoticesPageState extends State<JwcNoticesPage> {
           ),
         ),
         Expanded(
-          child: ListView.builder(
-            padding: EdgeInsets.fromLTRB(
-              16,
-              0,
-              16,
-              24 + bottomSafePadding(context),
+          child: RefreshIndicator(
+            onRefresh: _refresh,
+            child: ListView.builder(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                0,
+                16,
+                24 + bottomSafePadding(context),
+              ),
+              itemCount: _items.length + 1,
+              itemBuilder: (context, index) {
+                if (index < _items.length) {
+                  final item = _items[index];
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: _JwcNoticeCard(
+                      key: ValueKey('jwc-notice-${item.id}'),
+                      item: item,
+                      isNew: _repository.isUnread(item.id),
+                      onTap: () => unawaited(_openDetail(item)),
+                    ),
+                  );
+                }
+                return _buildFooter(context);
+              },
             ),
-            itemCount: _items.length + 1,
-            itemBuilder: (context, index) {
-              if (index < _items.length) {
-                final item = _items[index];
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: _JwcNoticeCard(
-                    key: ValueKey('jwc-notice-${item.id}'),
-                    item: item,
-                    isNew: _repository.isUnread(item.id),
-                    onTap: () => unawaited(_openDetail(item)),
-                  ),
-                );
-              }
-              return _buildFooter(context);
-            },
           ),
         ),
       ],
@@ -715,31 +719,33 @@ class _JwcMetaTag extends StatelessWidget {
   }
 }
 
-class _JwcInfoChip extends StatelessWidget {
-  const _JwcInfoChip({required this.label, required this.value});
+class _JwcMetaLine extends StatelessWidget {
+  const _JwcMetaLine({required this.label, required this.value});
 
   final String label;
   final String value;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-      decoration: BoxDecoration(
-        color: AppColors.cardSoft(context),
-        borderRadius: BorderRadius.circular(AppRadius.small),
-        border: Border.all(
-          color: AppColors.divider(context).withValues(alpha: 0.6),
-          width: 0.5,
-        ),
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(
+            text: '$label ',
+            style: AppType.caption.copyWith(
+              color: AppColors.textSecondary(context),
+            ),
+          ),
+          TextSpan(
+            text: value,
+            style: AppType.caption.copyWith(
+              color: AppColors.textPrimary(context).withValues(alpha: 0.86),
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ],
       ),
-      child: Text(
-        '$label：$value',
-        style: AppType.caption.copyWith(
-          color: AppColors.textPrimary(context),
-          height: 1.35,
-        ),
-      ),
+      style: AppType.caption.copyWith(height: 1.5),
     );
   }
 }
@@ -1032,12 +1038,15 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
         ],
       ),
       body: AppPageBody(
-        maxWidth: 840,
+        maxWidth: 720,
         child: _loading && detail == null
             ? const _JwcPulseLoading(itemCount: 3)
             : _error != null && detail == null
             ? _buildError(context, sourceUrl)
-            : _buildDetail(context, detail!),
+            : RefreshIndicator(
+                onRefresh: _load,
+                child: _buildDetail(context, detail!),
+              ),
       ),
     );
   }
@@ -1064,7 +1073,6 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
   }
 
   Widget _buildDetail(BuildContext context, JwcNoticeDetail detail) {
-    final secondary = AppColors.textSecondary(context);
     final contentText = detail.contentText.trim();
     final contentBlocks = parseJwcNoticeContent(detail.contentHtml);
     final metaEntries = [
@@ -1075,10 +1083,11 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
     final sourceUrl = detail.url.trim();
 
     return SingleChildScrollView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: EdgeInsets.fromLTRB(
+        AppSpacing.xl,
         AppSpacing.lg,
-        AppSpacing.md,
-        AppSpacing.lg,
+        AppSpacing.xl,
         AppSpacing.xxxl + bottomSafePadding(context),
       ),
       child: Column(
@@ -1086,49 +1095,38 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
         children: [
           SelectableText(
             detail.title,
-            style: AppType.section.copyWith(
-              fontSize: 20,
+            style: AppType.pageTitle.copyWith(
               fontWeight: FontWeight.w700,
               height: 1.35,
               color: AppColors.textPrimary(context),
             ),
           ),
           if (metaEntries.isNotEmpty) ...[
-            const SizedBox(height: AppSpacing.md),
-            Text(
-              '发布信息',
-              style: AppType.caption.copyWith(
-                fontWeight: FontWeight.w600,
-                color: secondary,
-              ),
-            ),
-            const SizedBox(height: 6),
+            const SizedBox(height: AppSpacing.sm),
             Wrap(
-              spacing: AppSpacing.sm,
-              runSpacing: 6,
+              spacing: AppSpacing.md,
+              runSpacing: AppSpacing.xs,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 for (final entry in metaEntries)
-                  _JwcInfoChip(label: entry.key, value: entry.value),
+                  _JwcMetaLine(label: entry.key, value: entry.value),
               ],
             ),
           ],
-          const SizedBox(height: AppSpacing.lg),
-          AppSectionCard(
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            child: _buildContentBody(
-              context,
-              detail,
-              contentBlocks,
-              contentText,
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
+            child: Divider(
+              height: 1,
+              color: AppColors.divider(context).withValues(alpha: 0.6),
             ),
           ),
+          _buildContentBody(context, detail, contentBlocks, contentText),
           if (attachments.isNotEmpty) ...[
-            const SizedBox(height: AppSpacing.md),
+            const SizedBox(height: AppSpacing.xxl),
             AppSectionCard(
               title: '附件（${attachments.length}）',
               density: AppSectionDensity.compact,
+              elevated: false,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               child: Column(
                 children: [
@@ -1149,7 +1147,7 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
               ),
             ),
           ],
-          const SizedBox(height: AppSpacing.lg),
+          const SizedBox(height: AppSpacing.xxl),
           SizedBox(
             width: double.infinity,
             child: OutlinedButton.icon(
