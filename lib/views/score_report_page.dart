@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -10,6 +12,8 @@ import 'package:share_plus/share_plus.dart';
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../models/score_entry.dart';
+import '../services/export_delivery.dart';
+import '../services/image_save_service.dart';
 import '../viewmodels/scores_view_model.dart';
 import '../widgets/course_code_link.dart';
 
@@ -70,12 +74,24 @@ class _ScoreReportPageState extends State<ScoreReportPage> {
             onPressed: () => setState(() => _showIdentity = !_showIdentity),
           ),
           IconButton(
+            tooltip: '保存成绩单图片',
+            icon: const Hero(
+              tag: 'score-report-save',
+              child: Icon(Icons.download_rounded),
+            ),
+            onPressed: _sharing
+                ? null
+                : () => unawaited(_export(ExportDelivery.save)),
+          ),
+          IconButton(
             tooltip: '分享成绩单图片',
             icon: const Hero(
               tag: 'score-report-share',
               child: Icon(Icons.ios_share_rounded),
             ),
-            onPressed: _sharing ? null : _share,
+            onPressed: _sharing
+                ? null
+                : () => unawaited(_export(ExportDelivery.share)),
           ),
         ],
       ),
@@ -122,16 +138,17 @@ class _ScoreReportPageState extends State<ScoreReportPage> {
     );
   }
 
-  Future<void> _share() async {
+  Future<void> _export(ExportDelivery delivery) async {
     final identityNote = _showIdentity ? '图片中会包含姓名与学号。' : '图片中已隐藏姓名与学号。';
+    final saving = delivery == ExportDelivery.save;
     // 与全应用其它弹窗共用 AppDialog：圆角、标题、按钮层级和遮罩一致。
     final confirmed = await showAppDialog<bool>(
       context: context,
-      icon: Icons.ios_share_rounded,
-      title: '分享成绩单',
+      icon: saving ? Icons.download_rounded : Icons.ios_share_rounded,
+      title: saving ? '保存成绩单' : '分享成绩单',
       barrierDismissible: true,
       content: Text(
-        '将导出一张 PNG 图片并打开系统分享面板。\n\n'
+        '${saving ? '将导出一张 PNG 图片并让你选择保存位置。' : '将导出一张 PNG 图片并打开系统分享面板。'}\n\n'
         '$identityNote\n'
         '数据来自本机缓存，未经教务系统核验，可能包含被修改过的内容，仅供娱乐。',
         style: const TextStyle(fontSize: 13.5, height: 1.6),
@@ -142,7 +159,7 @@ class _ScoreReportPageState extends State<ScoreReportPage> {
           onPressed: () => Navigator.of(context).pop(false),
         ),
         AppDialogAction(
-          label: '导出并分享',
+          label: saving ? '导出并保存' : '导出并分享',
           variant: AppDialogActionVariant.primary,
           onPressed: () => Navigator.of(context).pop(true),
         ),
@@ -168,6 +185,44 @@ class _ScoreReportPageState extends State<ScoreReportPage> {
         throw StateError('图片编码失败');
       }
       if (!mounted) return;
+      final bytes = data.buffer.asUint8List();
+      if (delivery == ExportDelivery.save) {
+        final saved = await saveImageToGallery(
+          bytes: bytes,
+          fileName: '梨课程成绩单.png',
+          sourceUrl: '',
+          mimeType: 'image/png',
+        );
+        if (!mounted) return;
+        AppToast.show(
+          context,
+          saved.message,
+          duration: const Duration(seconds: 5),
+          action: saved.saved
+              ? SnackBarAction(
+                  label: '分享',
+                  onPressed: () => unawaited(_shareBytes(bytes)),
+                )
+              : null,
+        );
+      } else {
+        await _shareBytes(bytes);
+      }
+    } catch (error) {
+      if (!mounted) return;
+      AppToast.show(
+        context,
+        '生成成绩单失败：${error.toString().replaceFirst('Exception: ', '')}',
+        error: true,
+      );
+    } finally {
+      if (mounted) setState(() => _sharing = false);
+    }
+  }
+
+  Future<void> _shareBytes(Uint8List bytes) async {
+    if (!mounted) return;
+    try {
       final box = _cardKey.currentContext?.findRenderObject() as RenderBox?;
       final origin = box == null
           ? null
@@ -175,11 +230,7 @@ class _ScoreReportPageState extends State<ScoreReportPage> {
       await SharePlus.instance.share(
         ShareParams(
           files: [
-            XFile.fromData(
-              data.buffer.asUint8List(),
-              name: '梨课程成绩单.png',
-              mimeType: 'image/png',
-            ),
+            XFile.fromData(bytes, name: '梨课程成绩单.png', mimeType: 'image/png'),
           ],
           fileNameOverrides: const ['梨课程成绩单.png'],
           subject: '梨课程成绩单',
@@ -191,11 +242,9 @@ class _ScoreReportPageState extends State<ScoreReportPage> {
       if (!mounted) return;
       AppToast.show(
         context,
-        '生成成绩单失败：${error.toString().replaceFirst('Exception: ', '')}',
+        '分享失败：${error.toString().replaceFirst('Exception: ', '')}',
         error: true,
       );
-    } finally {
-      if (mounted) setState(() => _sharing = false);
     }
   }
 }

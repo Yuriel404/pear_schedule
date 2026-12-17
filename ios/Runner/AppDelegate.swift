@@ -1,4 +1,5 @@
 import Flutter
+import Photos
 import UIKit
 
 @main
@@ -48,6 +49,92 @@ import UIKit
       forPlugin: "GitHubOAuth"
     )
     GitHubOAuthBridge.register(with: githubOAuthRegistrar)
+    let imageSaveRegistrar = engineBridge.pluginRegistry.registrar(
+      forPlugin: "ImageSave"
+    )
+    ImageSaveBridge.register(with: imageSaveRegistrar)
+  }
+}
+
+final class ImageSaveBridge {
+  static func register(with registrar: FlutterPluginRegistrar) {
+    let channel = FlutterMethodChannel(
+      name: "njust_schedule/image_saver",
+      binaryMessenger: registrar.messenger()
+    )
+    channel.setMethodCallHandler { call, result in
+      guard call.method == "saveImageToGallery" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      guard let arguments = call.arguments as? [String: Any],
+        let bytes = (arguments["bytes"] as? FlutterStandardTypedData)?.data,
+        let image = UIImage(data: bytes) else {
+        result(
+          FlutterError(
+            code: "invalid_args",
+            message: "缺少图片数据或图片格式无法识别",
+            details: nil
+          )
+        )
+        return
+      }
+      let fileName = arguments["fileName"] as? String ?? "梨课程图片.png"
+
+      let save: () -> Void = {
+        PHPhotoLibrary.shared().performChanges({
+          PHAssetChangeRequest.creationRequestForAsset(from: image)
+        }) { success, error in
+          DispatchQueue.main.async {
+            if success {
+              result([
+                "location": "系统照片",
+                "fileName": fileName,
+                "inGallery": true,
+              ])
+            } else {
+              result(
+                FlutterError(
+                  code: "save_failed",
+                  message: error?.localizedDescription ?? "写入系统照片失败",
+                  details: nil
+                )
+              )
+            }
+          }
+        }
+      }
+
+      let deny: () -> Void = {
+        DispatchQueue.main.async {
+          result(
+            FlutterError(
+              code: "photo_permission",
+              message: "未获得系统照片写入权限",
+              details: nil
+            )
+          )
+        }
+      }
+
+      if #available(iOS 14.0, *) {
+        PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+          if status == .authorized || status == .limited {
+            save()
+          } else {
+            deny()
+          }
+        }
+      } else {
+        PHPhotoLibrary.requestAuthorization { status in
+          if status == .authorized {
+            save()
+          } else {
+            deny()
+          }
+        }
+      }
+    }
   }
 }
 

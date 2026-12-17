@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -12,6 +13,8 @@ import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../models/course_block_data.dart';
 import '../services/course_category_catalog.dart';
+import '../services/export_delivery.dart';
+import '../services/image_save_service.dart';
 import '../services/semester_report.dart';
 import '../widgets/app_section_card.dart';
 import '../widgets/app_toast.dart';
@@ -59,10 +62,15 @@ enum _ReportSection {
 
 /// 导出面板的选择结果。
 class _ExportChoice {
-  const _ExportChoice({required this.sections, required this.showIdentity});
+  const _ExportChoice({
+    required this.sections,
+    required this.showIdentity,
+    required this.delivery,
+  });
 
   final Set<_ReportSection> sections;
   final bool showIdentity;
+  final ExportDelivery delivery;
 }
 
 class _SemesterReportPageState extends State<SemesterReportPage> {
@@ -144,10 +152,11 @@ class _SemesterReportPageState extends State<SemesterReportPage> {
     }
   }
 
-  /// 把整页截成 PNG 并系统分享。
-  Future<void> _exportAndShare(
+  /// 把整页截成 PNG，再按面板里的选择保存或系统分享。
+  Future<void> _exportAndDeliver(
     GlobalKey key, {
     required String fileName,
+    required ExportDelivery delivery,
   }) async {
     final boundary =
         key.currentContext?.findRenderObject() as RenderRepaintBoundary?;
@@ -159,22 +168,53 @@ class _SemesterReportPageState extends State<SemesterReportPage> {
     final data = await image.toByteData(format: ui.ImageByteFormat.png);
     image.dispose();
     if (data == null || !mounted) return;
-    final box = context.findRenderObject() as RenderBox?;
-    await SharePlus.instance.share(
-      ShareParams(
-        files: [
-          XFile.fromData(
-            data.buffer.asUint8List(),
-            name: fileName,
-            mimeType: 'image/png',
-          ),
-        ],
-        subject: '我的学期报告',
-        sharePositionOrigin: box == null
-            ? null
-            : box.localToGlobal(Offset.zero) & box.size,
-      ),
-    );
+    final bytes = data.buffer.asUint8List();
+    if (delivery == ExportDelivery.save) {
+      final saved = await saveImageToGallery(
+        bytes: bytes,
+        fileName: fileName,
+        sourceUrl: '',
+        mimeType: 'image/png',
+      );
+      if (!mounted) return;
+      AppToast.show(
+        context,
+        saved.message,
+        duration: const Duration(seconds: 5),
+        action: saved.saved
+            ? SnackBarAction(
+                label: '分享',
+                onPressed: () => unawaited(_shareBytes(bytes, fileName)),
+              )
+            : null,
+      );
+    } else {
+      await _shareBytes(bytes, fileName);
+    }
+  }
+
+  Future<void> _shareBytes(Uint8List bytes, String fileName) async {
+    if (!mounted) return;
+    try {
+      final box = context.findRenderObject() as RenderBox?;
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile.fromData(bytes, name: fileName, mimeType: 'image/png')],
+          fileNameOverrides: [fileName],
+          subject: '我的学期报告',
+          sharePositionOrigin: box == null
+              ? null
+              : box.localToGlobal(Offset.zero) & box.size,
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      AppToast.show(
+        context,
+        '分享失败：${error.toString().replaceFirst('Exception: ', '')}',
+        error: true,
+      );
+    }
   }
 
   /// 导出整页长图：把整份报告（含全部徽章）一次画完，而不是只截一屏。
@@ -205,9 +245,21 @@ class _SemesterReportPageState extends State<SemesterReportPage> {
     });
     try {
       await _waitPainted(_longKey);
-      await _exportAndShare(_longKey, fileName: '梨课程学期报告.png');
-    } catch (_) {
-      // 分享失败不打断浏览。
+      await _exportAndDeliver(
+        _longKey,
+        fileName: '梨课程学期报告.png',
+        delivery: choice.delivery,
+      );
+    } catch (error) {
+      if (mounted) {
+        AppToast.show(
+          context,
+          choice.delivery == ExportDelivery.save
+              ? '保存图片失败：$error'
+              : '分享图片失败：$error',
+          error: true,
+        );
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -1899,12 +1951,13 @@ class _ExportSheetState extends State<_ExportSheet> {
                         style: TextStyle(fontSize: 11.5, color: textSecondary),
                       ),
                     ),
-                  FilledButton(
+                  FilledButton.icon(
                     onPressed: canExport
                         ? () => Navigator.of(context).pop(
                             _ExportChoice(
                               sections: {..._selected},
                               showIdentity: _showIdentity,
+                              delivery: ExportDelivery.save,
                             ),
                           )
                         : null,
@@ -1915,7 +1968,28 @@ class _ExportSheetState extends State<_ExportSheet> {
                         borderRadius: BorderRadius.circular(14),
                       ),
                     ),
-                    child: const Text('导出'),
+                    icon: const Icon(Icons.download_rounded, size: 18),
+                    label: const Text('保存图片'),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: canExport
+                        ? () => Navigator.of(context).pop(
+                            _ExportChoice(
+                              sections: {..._selected},
+                              showIdentity: _showIdentity,
+                              delivery: ExportDelivery.share,
+                            ),
+                          )
+                        : null,
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    icon: const Icon(Icons.ios_share_rounded, size: 18),
+                    label: const Text('分享图片'),
                   ),
                 ],
               ),

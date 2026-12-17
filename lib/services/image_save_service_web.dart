@@ -25,6 +25,7 @@ Future<ImageSaveResult> saveImageToGallery({
   }
   return ImageSaveResult(
     message: '浏览器未能下载，请在「打开」后用长按或右键保存图片',
+    saved: false,
     openUrl: sourceUrl.isEmpty ? null : sourceUrl,
   );
 }

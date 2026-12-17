@@ -20,6 +20,8 @@ import '../models/course_overlap_order.dart';
 import '../models/peer_overlay_course.dart';
 import '../models/schedule_row_height_mode.dart';
 import '../models/schedule_snapshot.dart';
+import '../services/export_delivery.dart';
+import '../services/image_save_service.dart';
 import '../services/peer_schedule_service.dart';
 import '../services/screenshot_watch.dart';
 import '../viewmodels/agenda_view_model.dart';
@@ -311,11 +313,11 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
     );
   }
 
-  /// 分享前先问一句：这次带不带自定义背景、带不带学号姓名。
+  /// 导出前先问一句：这次带不带自定义背景、带不带学号姓名。
   ///
   /// 这两样都是「发出去就收不回」的东西，**不替用户做默认决定**。背景与身份
-  /// 都没有可选项时不弹窗，直接出图。
-  Future<void> _openShareOptions() async {
+  /// 都没有可选项时不再多弹一层，按用户点的动作直接生成并保存或分享。
+  Future<void> _openExportOptions(ExportDelivery delivery) async {
     if (_sharingSchedule || !mounted) return;
     final hasBackground =
         viewModel.scheduleBackgroundBytes != null ||
@@ -326,18 +328,20 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
     final hasIdentity = identity != null && identity.trim().isNotEmpty;
 
     if (!hasBackground && !hasIdentity) {
-      await _shareScheduleImage(
+      await _exportScheduleImage(
         const _ScheduleShareOptions(withBackground: false, withIdentity: false),
+        delivery,
       );
       return;
     }
 
     var withBackground = hasBackground;
     var withIdentity = hasIdentity;
+    final saving = delivery == ExportDelivery.save;
     final options = await showAppDialog<_ScheduleShareOptions>(
       context: context,
-      icon: Icons.ios_share_rounded,
-      title: '分享课表图片',
+      icon: saving ? Icons.download_rounded : Icons.ios_share_rounded,
+      title: saving ? '保存课表图片' : '分享课表图片',
       content: StatefulBuilder(
         builder: (context, setDialogState) => Column(
           mainAxisSize: MainAxisSize.min,
@@ -383,7 +387,7 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
           onPressed: () => Navigator.of(context).pop(),
         ),
         AppDialogAction(
-          label: '生成图片',
+          label: saving ? '生成并保存' : '生成并分享',
           variant: AppDialogActionVariant.primary,
           autofocus: true,
           onPressed: () => Navigator.of(context).pop(
@@ -397,16 +401,19 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
       barrierDismissible: true,
     );
     if (options == null || !mounted) return;
-    await _shareScheduleImage(options);
+    await _exportScheduleImage(options, delivery);
   }
 
-  /// 把当前课表截成一张图并交给系统分享。
+  /// 把当前课表截成一张图，再按用户选择的动作保存或交给系统分享。
   ///
   /// 和学期报告用的是同一套离屏渲染：把卡片插进 Overlay 再挪到屏幕外，既能被
   /// 完整布局绘制，用户又看不见；直接在页面里抓只能抓到一屏，滚出视口的部分
-  /// 会被裁掉。分享图只含「学期 + 周次（+ 姓名学号）+ 课表 + 梨课程水印」，
+  /// 会被裁掉。导出图只含「学期 + 周次（+ 姓名学号）+ 课表 + 梨课程水印」，
   /// 不带顶部卡片与底部导航条。
-  Future<void> _shareScheduleImage(_ScheduleShareOptions options) async {
+  Future<void> _exportScheduleImage(
+    _ScheduleShareOptions options,
+    ExportDelivery delivery,
+  ) async {
     if (_sharingSchedule || !mounted) return;
     _sharingSchedule = true;
     final overlay = Overlay.of(context, rootOverlay: true);
@@ -474,28 +481,69 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
       final data = await image.toByteData(format: ui.ImageByteFormat.png);
       image.dispose();
       if (data == null || !mounted) return;
+      final bytes = data.buffer.asUint8List();
+      final subject = '${viewModel.semesterName ?? ''} 课表'.trim();
+      if (delivery == ExportDelivery.save) {
+        AppScope.of(context).diagnostics.addAction('保存课表图片');
+        final result = await saveImageToGallery(
+          bytes: bytes,
+          fileName: '梨课程课表.png',
+          sourceUrl: '',
+          mimeType: 'image/png',
+        );
+        if (!mounted) return;
+        AppToast.show(
+          context,
+          result.message,
+          duration: const Duration(seconds: 5),
+          action: result.saved
+              ? SnackBarAction(
+                  label: '分享',
+                  onPressed: () =>
+                      unawaited(_shareScheduleImageBytes(bytes, subject)),
+                )
+              : null,
+        );
+      } else {
+        AppScope.of(context).diagnostics.addAction('分享课表图片');
+        await _shareScheduleImageBytes(bytes, subject);
+      }
+    } catch (error) {
+      if (!mounted) return;
+      AppToast.show(
+        context,
+        delivery == ExportDelivery.save ? '保存失败：$error' : '分享失败：$error',
+        error: true,
+      );
+    } finally {
+      entry.remove();
+      _sharingSchedule = false;
+    }
+  }
+
+  Future<void> _shareScheduleImageBytes(Uint8List bytes, String subject) async {
+    if (!mounted) return;
+    try {
       final box = context.findRenderObject() as RenderBox?;
-      AppScope.of(context).diagnostics.addAction('分享课表图片');
       await SharePlus.instance.share(
         ShareParams(
           files: [
-            XFile.fromData(
-              data.buffer.asUint8List(),
-              name: '梨课程课表.png',
-              mimeType: 'image/png',
-            ),
+            XFile.fromData(bytes, name: '梨课程课表.png', mimeType: 'image/png'),
           ],
-          subject: '${viewModel.semesterName ?? ''} 课表'.trim(),
+          fileNameOverrides: const ['梨课程课表.png'],
+          subject: subject,
           sharePositionOrigin: box == null
               ? null
               : box.localToGlobal(Offset.zero) & box.size,
         ),
       );
-    } catch (_) {
-      // 分享失败（用户取消、系统没装分享面板）不打断浏览。
-    } finally {
-      entry.remove();
-      _sharingSchedule = false;
+    } catch (error) {
+      if (!mounted) return;
+      AppToast.show(
+        context,
+        '分享失败：${error.toString().replaceFirst('Exception: ', '')}',
+        error: true,
+      );
     }
   }
 
@@ -837,8 +885,10 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
   /// 抬头卡与宽屏顶部工具条用的是同一个按钮，动作就在这一处接。
   void _handleMoreAction(ScheduleMoreAction action) {
     switch (action) {
+      case ScheduleMoreAction.save:
+        unawaited(_openExportOptions(ExportDelivery.save));
       case ScheduleMoreAction.share:
-        unawaited(_openShareOptions());
+        unawaited(_openExportOptions(ExportDelivery.share));
       case ScheduleMoreAction.fullscreen:
         _openFullscreen();
       case ScheduleMoreAction.wholeSemester:
