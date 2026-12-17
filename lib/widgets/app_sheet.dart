@@ -12,6 +12,10 @@ import '../app/app_dimens.dart';
 /// 需要半屏/全屏 detents 的长列表，在 [builder] 里自己套
 /// `DraggableScrollableSheet(snap: true)`；本函数只负责路由层参数，避免把
 /// 选择器的滚动逻辑硬编码进公共封装。
+///
+/// 若 [builder] 自己画了拖拽条（课程详情、日程编辑等带圆角内容卡的弹层），
+/// 必须显式传 `showDragHandle: false`：否则 Material 会在内容卡片上方再画一条
+/// 系统拖拽条，和卡片内的那条叠成两条横线。
 Future<T?> showAppSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,

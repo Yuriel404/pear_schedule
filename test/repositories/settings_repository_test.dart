@@ -106,6 +106,21 @@ void main() {
     expect(reopened.scheduleBackgroundTransform.rotationDegrees, 35);
   });
 
+  test('课表页姓名学号默认显示，关闭后可持久化', () async {
+    final storage = _MemoryStorage();
+    final settings = LocalSettingsRepository(storage, ImagePickerService());
+    await settings.restore();
+
+    expect(settings.showStudentNameInSchedule, isTrue);
+    await settings.setShowStudentNameInSchedule(false);
+    expect(settings.showStudentNameInSchedule, isFalse);
+
+    final reopened = LocalSettingsRepository(storage, ImagePickerService());
+    await reopened.restore();
+    expect(reopened.showStudentNameInSchedule, isFalse);
+    expect(storage.values['show_student_name_in_schedule'], isFalse);
+  });
+
   test('全新安装：数据收集默认关闭，且需要展示政策弹窗', () async {
     final settings = LocalSettingsRepository(
       _MemoryStorage(),

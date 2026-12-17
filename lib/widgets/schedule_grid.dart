@@ -534,6 +534,7 @@ class ScheduleGridState extends State<ScheduleGrid> {
         : showAppSheet<void>(
             context: context,
             isScrollControlled: true,
+            showDragHandle: false,
             backgroundColor: Colors.transparent,
             builder: buildContent,
           );

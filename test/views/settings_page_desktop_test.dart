@@ -45,7 +45,10 @@ class _MemoryStorage implements PreferencesService {
 }
 
 void main() {
-  Future<void> pumpSettings(WidgetTester tester, {required Size size}) async {
+  Future<AppDependencies> pumpSettings(
+    WidgetTester tester, {
+    required Size size,
+  }) async {
     tester.view.physicalSize = size * 3;
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
@@ -69,6 +72,7 @@ void main() {
     // 否则测试框架会报 Timer still pending。
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
+    return dependencies;
   }
 
   testWidgets('1200 以上显示固定设置目录，七组都在', (tester) async {
@@ -112,5 +116,34 @@ void main() {
     expect(find.text('通用设置'), findsOneWidget);
     expect(find.text('隐私'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('课表显示里可以关闭“显示姓名学号”', (tester) async {
+    final dependencies = await pumpSettings(
+      tester,
+      size: const Size(1000, 900),
+    );
+
+    final title = find.text('显示姓名学号');
+    expect(title, findsOneWidget);
+    final switchFinder = find.descendant(
+      of: find.byWidgetPredicate(
+        (widget) => widget is Semantics && widget.properties.label == '显示姓名学号',
+      ),
+      matching: find.byType(Switch),
+    );
+    expect(switchFinder, findsOneWidget);
+    await tester.ensureVisible(switchFinder);
+    await tester.pumpAndSettle();
+
+    await tester.tap(switchFinder);
+    await tester.pumpAndSettle();
+    expect(dependencies.settingsRepository.showStudentNameInSchedule, isFalse);
+    expect(tester.widget<Switch>(switchFinder).value, isFalse);
+    expect(tester.takeException(), isNull);
+
+    // 设置变更会触发桌面组件/周次提醒的防抖刷新，走完定时器再结束。
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
   });
 }
