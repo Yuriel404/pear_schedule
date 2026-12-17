@@ -10,6 +10,7 @@ import '../services/library_opac_service.dart';
 import '../widgets/app_dialog.dart';
 import '../widgets/app_empty_state.dart';
 import '../widgets/app_field.dart';
+import '../widgets/app_refresh_view.dart';
 import '../widgets/app_section_card.dart';
 import '../widgets/app_sheet.dart';
 import '../widgets/app_toast.dart';
@@ -318,10 +319,28 @@ class _LibraryPageState extends State<LibraryPage> {
     });
   }
 
+  Future<void> _refresh() async {
+    if (_appliedKeyword.isNotEmpty) {
+      await _search(page: 1);
+    } else {
+      await _loadHotLists();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('馆藏检索')),
+      appBar: AppBar(
+        title: const Text('馆藏检索'),
+        actions: [
+          if (AppRefreshView.showExplicitRefreshAction)
+            IconButton(
+              tooltip: '刷新',
+              onPressed: _loading ? null : () => unawaited(_refresh()),
+              icon: const Icon(Icons.refresh_rounded),
+            ),
+        ],
+      ),
       body: SafeArea(
         top: false,
         child: Center(
@@ -342,7 +361,12 @@ class _LibraryPageState extends State<LibraryPage> {
                   _buildFilters(context),
                   const SizedBox(height: 8),
                   _buildFallbackNotice(context),
-                  Expanded(child: _buildBody(context)),
+                  Expanded(
+                    child: AppRefreshView(
+                      onRefresh: _refresh,
+                      child: _buildBody(context),
+                    ),
+                  ),
                   _buildPager(context),
                 ],
               ),

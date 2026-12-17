@@ -4,6 +4,7 @@ import 'package:photo_view/photo_view.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../widgets/app_refresh_view.dart';
 import '../services/cached_image_store.dart';
 import '../services/image_save_service.dart';
 import '../widgets/app_toast.dart';
@@ -195,7 +196,7 @@ class _CampusToolsPageState extends State<CampusToolsPage> {
         title: const Text('地图校历'),
         backgroundColor: Colors.transparent,
       ),
-      body: RefreshIndicator(
+      body: AppRefreshView(
         onRefresh: _handleRefresh,
         child: ListView(
           // 内容不足一屏时也要能下拉。

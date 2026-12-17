@@ -6,6 +6,7 @@ import '../widgets/app_field.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../widgets/app_refresh_view.dart';
 import '../models/mentor_directory.dart';
 import '../repositories/mentor_directory_repository.dart';
 import '../services/mentor_mirror_service.dart';
@@ -167,20 +168,21 @@ class _MentorInfoPageState extends State<MentorInfoPage> {
         backgroundColor: Colors.transparent,
         elevation: 0,
         actions: [
-          IconButton(
-            tooltip: '刷新',
-            onPressed: _loading ? null : () => unawaited(_fetch()),
-            icon: _loading
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.refresh_rounded),
-          ),
+          if (AppRefreshView.showExplicitRefreshAction)
+            IconButton(
+              tooltip: '刷新',
+              onPressed: _loading ? null : () => unawaited(_fetch()),
+              icon: _loading
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.refresh_rounded),
+            ),
         ],
       ),
-      body: RefreshIndicator(
+      body: AppRefreshView(
         onRefresh: _fetch,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
@@ -289,20 +291,21 @@ class _MentorInfoPageState extends State<MentorInfoPage> {
               ],
             ),
           ),
-          IconButton(
-            tooltip: '刷新',
-            onPressed: _loading ? null : () => unawaited(_fetch()),
-            icon: _loading
-                ? SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: foreground,
-                    ),
-                  )
-                : Icon(Icons.autorenew_rounded, color: foreground),
-          ),
+          if (AppRefreshView.showExplicitRefreshAction)
+            IconButton(
+              tooltip: '刷新',
+              onPressed: _loading ? null : () => unawaited(_fetch()),
+              icon: _loading
+                  ? SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: foreground,
+                      ),
+                    )
+                  : Icon(Icons.autorenew_rounded, color: foreground),
+            ),
         ],
       ),
     );

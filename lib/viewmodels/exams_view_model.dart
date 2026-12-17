@@ -17,6 +17,10 @@ class ExamsViewModel extends ViewModel {
   bool get isLoggedIn => _account.isLoggedIn;
   String? get semesterName => _schedule.semesterName;
   bool get isLoading => _account.isLoading || _session.running;
+
+  /// 用户主动下拉刷新：走全局同步，刷新课表与当前学期考试安排，
+  /// 不叠加后台错峰延时；会话过期由请求层静默重登负责。
+  Future<void> refresh() => _session.resync(userInitiated: true);
   List<ExamEntry> get sortedExams => sortedExamsAt(DateTime.now());
 
   /// 未结束的考试在前（按开考时间升序），已结束的考试在后（最近考完的在前）。

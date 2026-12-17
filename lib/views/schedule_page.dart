@@ -10,6 +10,7 @@ import '../app/a11y_announce.dart';
 import '../app/account_navigation.dart';
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../widgets/app_refresh_view.dart';
 import '../app/route_observer.dart';
 import '../app/deferred_navigation.dart';
 import '../app/window_size.dart';
@@ -1818,7 +1819,7 @@ class _SchedulePlaceholder extends StatelessWidget {
       color: backgroundOverlay ? AppColors.scheduleOverlay(context) : null,
       // 占位内容本身不可滚动，这里补一层「只能下拉」的滚动视图：高度撑满卡片
       // 以便内容继续垂直居中，下拉产生的 overscroll 交给 RefreshIndicator。
-      child: RefreshIndicator(
+      child: AppRefreshView(
         onRefresh: onRefresh,
         child: LayoutBuilder(
           builder: (context, constraints) {

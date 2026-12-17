@@ -11,6 +11,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../widgets/app_refresh_view.dart';
 import '../app/motion_spec.dart';
 import '../models/dorm_energy_memo.dart';
 import '../models/jiangyin_dorm_energy.dart';
@@ -948,7 +949,7 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
     final series = _series;
     final records = _showAllRecords ? _records : _records.take(5).toList();
 
-    return RefreshIndicator(
+    return AppRefreshView(
       onRefresh: _loadAll,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),

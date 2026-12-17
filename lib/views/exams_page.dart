@@ -10,6 +10,7 @@ import '../viewmodels/exams_view_model.dart';
 import '../widgets/app_page_body.dart';
 import '../widgets/app_dialog.dart';
 import '../widgets/app_empty_state.dart';
+import '../widgets/app_refresh_view.dart';
 import '../widgets/course_code_link.dart';
 import '../models/exam_entry.dart';
 import '../services/external_link_service.dart';
@@ -61,17 +62,30 @@ class _ExamsPageState extends State<ExamsPage> {
           appBar: AppBar(
             title: Text(hasCachedExams ? '考试安排（缓存）' : '考试安排'),
             backgroundColor: Colors.transparent,
+            actions: [
+              if (AppRefreshView.showExplicitRefreshAction)
+                IconButton(
+                  tooltip: '刷新',
+                  onPressed: viewModel.isLoading
+                      ? null
+                      : () => unawaited(_refresh()),
+                  icon: const Icon(Icons.refresh_rounded),
+                ),
+            ],
           ),
           body: AppPageBody(
             maxWidth: 820,
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(
-                16,
-                12,
-                16,
-                16 + bottomSafePadding(context),
+            child: AppRefreshView(
+              onRefresh: _refresh,
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  12,
+                  16,
+                  16 + bottomSafePadding(context),
+                ),
+                child: _buildBody(context, exams: exams, now: now),
               ),
-              child: _buildBody(context, exams: exams, now: now),
             ),
           ),
           // 自建考试不依赖教务登录：没连教务也能记补考、竞赛。
@@ -83,6 +97,16 @@ class _ExamsPageState extends State<ExamsPage> {
         );
       },
     );
+  }
+
+  Future<void> _refresh() async {
+    final session = AppScope.of(context).session;
+    await viewModel.refresh();
+    if (!mounted) return;
+    final error = session.error;
+    if (error != null) {
+      AppToast.show(context, '刷新失败：$error', error: true);
+    }
   }
 
   Future<void> _openEditor([ExamEntry? initial]) async {
@@ -174,6 +198,7 @@ class _ExamsPageState extends State<ExamsPage> {
         icon: Icons.fact_check_outlined,
         title: '尚未登录',
         message: '先在个人页连接教务系统，再进入考试安排。',
+        scrollable: true,
       );
     }
 
@@ -186,6 +211,7 @@ class _ExamsPageState extends State<ExamsPage> {
         icon: Icons.fact_check_outlined,
         title: '暂无考试安排',
         message: '${viewModel.semesterName ?? '当前学期'} 暂时没有可展示的考试记录。',
+        scrollable: true,
       );
     }
 

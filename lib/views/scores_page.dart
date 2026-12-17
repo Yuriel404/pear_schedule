@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../app/app_colors.dart';
 import '../app/app_dimens.dart';
 import '../app/app_scope.dart';
+import '../widgets/app_refresh_view.dart';
 import '../data/exam_score_disclaimer.dart';
 import '../widgets/app_page_body.dart';
 import '../widgets/app_empty_state.dart';
@@ -361,7 +362,7 @@ class _ScoresPageState extends State<ScoresPage> {
         Expanded(
           // 教师对照表平时用本地缓存；下拉列表即手动重抓当前学期课表
           // （结果由 _syncCourseTeachers 用提示条回显：成功给条数、失败给原因）。
-          child: RefreshIndicator(
+          child: AppRefreshView(
             onRefresh: _syncCourseTeachers,
             child: ListView.builder(
               physics: const AlwaysScrollableScrollPhysics(),

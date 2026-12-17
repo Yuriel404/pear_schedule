@@ -200,16 +200,30 @@ class CourseQueryResultPanel extends StatelessWidget {
 
   Widget _buildBody(BuildContext context) {
     if (isLoading) {
-      return Center(
-        child: CircularProgressIndicator(color: AppColors.accentDeep(context)),
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: [
+          const SizedBox(height: 120),
+          Center(
+            child: CircularProgressIndicator(
+              color: AppColors.accentDeep(context),
+            ),
+          ),
+        ],
       );
     }
     final error = errorMessage;
     if (error != null && error.isNotEmpty) {
-      return AppEmptyHint(message: error);
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: [AppEmptyHint(message: error)],
+      );
     }
     if (blocks.isEmpty) {
-      return AppEmptyHint(message: emptyMessage);
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: [AppEmptyHint(message: emptyMessage)],
+      );
     }
     if (!viewModel.showScheduleGrid) {
       return listBuilder(context);
@@ -738,6 +752,7 @@ class ReadOnlyScheduleGrid extends StatelessWidget {
           ),
           clipBehavior: Clip.antiAlias,
           child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
             child: SizedBox(
               width: width,
               height: totalHeight,

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../widgets/app_refresh_view.dart';
 import '../models/experiment_task.dart';
 import '../services/session_exception.dart';
 import '../services/syjx_service.dart';
@@ -139,11 +140,12 @@ class ExperimentPageState extends State<ExperimentPage> {
               title: const Text('实验系统'),
               backgroundColor: Colors.transparent,
               actions: [
-                IconButton(
-                  tooltip: '刷新',
-                  onPressed: _loading ? null : reload,
-                  icon: const Icon(Icons.refresh_rounded),
-                ),
+                if (AppRefreshView.showExplicitRefreshAction)
+                  IconButton(
+                    tooltip: '刷新',
+                    onPressed: _loading ? null : reload,
+                    icon: const Icon(Icons.refresh_rounded),
+                  ),
               ],
             ),
       body: _buildBody(context),
@@ -185,7 +187,7 @@ class ExperimentPageState extends State<ExperimentPage> {
     final unfinished = snapshot.unfinishedCourses;
     final finished = snapshot.finishedCourses;
 
-    return RefreshIndicator(
+    return AppRefreshView(
       onRefresh: () => _load(semester: _semester, force: true),
       child: ListView(
         padding: EdgeInsets.fromLTRB(

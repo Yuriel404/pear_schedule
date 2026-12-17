@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../widgets/app_refresh_view.dart';
 import '../widgets/app_toast.dart';
 import '../app/app_scope.dart';
 
@@ -42,11 +43,11 @@ class _CommonLinksPageState extends State<CommonLinksPage> {
     _load();
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool force = false}) async {
     final repository =
         widget.repository ?? AppScope.maybeOf(context)?.commonLinks;
     if (repository == null) return;
-    final catalog = await repository.load();
+    final catalog = await repository.load(force: force);
     if (!mounted) return;
     setState(() => _catalog = catalog);
   }
@@ -57,15 +58,27 @@ class _CommonLinksPageState extends State<CommonLinksPage> {
       appBar: AppBar(
         title: const Text('常用链接'),
         backgroundColor: Colors.transparent,
+        actions: [
+          if (AppRefreshView.showExplicitRefreshAction)
+            IconButton(
+              tooltip: '刷新',
+              onPressed: () => _load(force: true),
+              icon: const Icon(Icons.refresh_rounded),
+            ),
+        ],
       ),
-      body: ListView(
-        padding: EdgeInsets.fromLTRB(
-          16,
-          12,
-          16,
-          24 + bottomSafePadding(context),
+      body: AppRefreshView(
+        onRefresh: () => _load(force: true),
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.fromLTRB(
+            16,
+            12,
+            16,
+            24 + bottomSafePadding(context),
+          ),
+          children: [for (final group in _catalog.groups) _buildGroup(group)],
         ),
-        children: [for (final group in _catalog.groups) _buildGroup(group)],
       ),
     );
   }

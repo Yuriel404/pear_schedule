@@ -6,6 +6,7 @@ import '../widgets/app_toast.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../widgets/app_refresh_view.dart';
 import '../models/dorm_energy.dart';
 import '../models/dorm_energy_memo.dart';
 import '../services/ecard_energy_service.dart';
@@ -438,7 +439,7 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
           title: const Text('宿舍电费'),
           backgroundColor: Colors.transparent,
           actions: [
-            if (_room != null)
+            if (_room != null && AppRefreshView.showExplicitRefreshAction)
               IconButton(
                 tooltip: '刷新',
                 onPressed: _busy ? null : _load,
@@ -446,7 +447,7 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
               ),
           ],
         ),
-        body: RefreshIndicator(
+        body: AppRefreshView(
           onRefresh: _load,
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),

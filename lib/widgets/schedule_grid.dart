@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'app_refresh_view.dart';
 
 import 'app_sheet.dart';
 import 'package:flutter/services.dart';
@@ -1734,7 +1735,7 @@ class ScheduleGridState extends State<ScheduleGrid> {
         return Scrollbar(
           controller: _verticalController,
           thumbVisibility: true,
-          child: RefreshIndicator(
+          child: AppRefreshView(
             onRefresh: widget.onRefresh,
             child: SingleChildScrollView(
               controller: _verticalController,

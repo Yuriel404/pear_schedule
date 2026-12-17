@@ -7,6 +7,7 @@ import '../widgets/app_toast.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../widgets/app_refresh_view.dart';
 import '../models/study_room.dart';
 import '../services/study_room_service.dart';
 import '../widgets/app_empty_state.dart';
@@ -305,7 +306,7 @@ class _StudyRoomPageState extends State<StudyRoomPage> {
         onChangePassword: _loginFailed ? _reenterPassword : null,
       );
     }
-    return RefreshIndicator(
+    return AppRefreshView(
       onRefresh: () => _loadDay(_day),
       child: ListView(
         padding: EdgeInsets.fromLTRB(

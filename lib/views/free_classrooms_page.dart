@@ -7,6 +7,7 @@ import '../widgets/animated_ellipsis.dart';
 import '../widgets/app_empty_hint.dart';
 import '../widgets/app_empty_state.dart';
 import '../widgets/app_field.dart';
+import '../widgets/app_refresh_view.dart';
 import '../widgets/app_soft_panel.dart';
 import '../widgets/query_form_fields.dart';
 import '../viewmodels/free_classrooms_view_model.dart';
@@ -73,292 +74,301 @@ class _FreeClassroomsPageState extends State<FreeClassroomsPage> {
           body: SafeArea(
             // 整页滚动：查询结果随内容自适应高度，结果多时靠页面滚动查看，
             // 不再挤在固定高度的结果框里各自滚动。
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: AppColors.card(context),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (isGraduate)
-                      const AppEmptyState(
-                        icon: Icons.school_outlined,
-                        title: '研究生暂不支持空闲教室查询',
-                        variant: AppEmptyStateVariant.plain,
-                      )
-                    else ...[
-                      Row(
-                        children: [
-                          Expanded(
-                            child: QueryDropdownField<String>(
-                              label: '校区',
-                              value: viewModel.selectedCampus,
-                              items: campusBuildings.keys
-                                  .map(
-                                    (campus) => DropdownMenuItem<String>(
-                                      value: campus,
-                                      child: Text(campus),
-                                    ),
-                                  )
-                                  .toList(),
-                              onChanged: viewModel.selectCampus,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: QueryDropdownField<String>(
-                              label: '教学楼',
-                              value:
-                                  buildings.contains(viewModel.selectedBuilding)
-                                  ? viewModel.selectedBuilding
-                                  : buildings.first,
-                              items: buildings
-                                  .map(
-                                    (building) => DropdownMenuItem<String>(
-                                      value: building,
-                                      child: Text(building),
-                                    ),
-                                  )
-                                  .toList(),
-                              onChanged: viewModel.selectBuilding,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      _DateModeSwitch(
-                        mode: viewModel.dateMode,
-                        dateEnabled: viewModel.semesterStartDate != null,
-                        onChanged: viewModel.selectDateMode,
-                      ),
-                      const SizedBox(height: 12),
-                      if (viewModel.dateMode == FreeClassroomDateMode.week)
+            child: AppRefreshView(
+              onRefresh: viewModel.refreshFreeClassrooms,
+              child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: AppColors.card(context),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (isGraduate)
+                        const AppEmptyState(
+                          icon: Icons.school_outlined,
+                          title: '研究生暂不支持空闲教室查询',
+                          variant: AppEmptyStateVariant.plain,
+                        )
+                      else ...[
                         Row(
                           children: [
                             Expanded(
-                              child: QueryDropdownField<int>(
-                                label: '周次',
-                                value: viewModel.effectiveWeek,
-                                items: [
-                                  for (
-                                    var week = FreeClassroomsViewModel.minWeek;
-                                    week <= FreeClassroomsViewModel.maxWeek;
-                                    week++
-                                  )
-                                    DropdownMenuItem<int>(
-                                      value: week,
-                                      child: Text('第 $week 周'),
-                                    ),
-                                ],
-                                onChanged: viewModel.selectWeek,
+                              child: QueryDropdownField<String>(
+                                label: '校区',
+                                value: viewModel.selectedCampus,
+                                items: campusBuildings.keys
+                                    .map(
+                                      (campus) => DropdownMenuItem<String>(
+                                        value: campus,
+                                        child: Text(campus),
+                                      ),
+                                    )
+                                    .toList(),
+                                onChanged: viewModel.selectCampus,
                               ),
                             ),
                             const SizedBox(width: 12),
                             Expanded(
-                              child: QueryDropdownField<int>(
-                                label: '星期',
-                                value: viewModel.effectiveWeekday,
-                                items: [
-                                  for (
-                                    var weekday =
-                                        FreeClassroomsViewModel.minWeekday;
-                                    weekday <=
-                                        FreeClassroomsViewModel.maxWeekday;
-                                    weekday++
-                                  )
-                                    DropdownMenuItem<int>(
-                                      value: weekday,
-                                      child: Text(
-                                        weekdayLabels[weekday -
-                                            FreeClassroomsViewModel.minWeekday],
+                              child: QueryDropdownField<String>(
+                                label: '教学楼',
+                                value:
+                                    buildings.contains(
+                                      viewModel.selectedBuilding,
+                                    )
+                                    ? viewModel.selectedBuilding
+                                    : buildings.first,
+                                items: buildings
+                                    .map(
+                                      (building) => DropdownMenuItem<String>(
+                                        value: building,
+                                        child: Text(building),
                                       ),
-                                    ),
-                                ],
-                                onChanged: viewModel.selectWeekday,
+                                    )
+                                    .toList(),
+                                onChanged: viewModel.selectBuilding,
                               ),
                             ),
                           ],
-                        )
-                      else ...[
-                        _DateField(
-                          date: viewModel.selectedDate,
-                          onTap: viewModel.semesterStartDate == null
-                              ? null
-                              : () => _pickDate(context, viewModel),
                         ),
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            for (final (offset, label) in const [
-                              (0, '今天'),
-                              (1, '明天'),
-                              (2, '后天'),
-                            ])
+                        const SizedBox(height: 12),
+                        _DateModeSwitch(
+                          mode: viewModel.dateMode,
+                          dateEnabled: viewModel.semesterStartDate != null,
+                          onChanged: viewModel.selectDateMode,
+                        ),
+                        const SizedBox(height: 12),
+                        if (viewModel.dateMode == FreeClassroomDateMode.week)
+                          Row(
+                            children: [
                               Expanded(
-                                child: Padding(
-                                  padding: EdgeInsets.only(
-                                    right: offset == 2 ? 0 : 8,
-                                  ),
-                                  child: _QuickDateButton(
-                                    label: label,
-                                    selected: viewModel.isRelativeDateSelected(
-                                      offset,
-                                    ),
-                                    onTap: () =>
-                                        viewModel.selectRelativeDate(offset),
-                                  ),
+                                child: QueryDropdownField<int>(
+                                  label: '周次',
+                                  value: viewModel.effectiveWeek,
+                                  items: [
+                                    for (
+                                      var week =
+                                          FreeClassroomsViewModel.minWeek;
+                                      week <= FreeClassroomsViewModel.maxWeek;
+                                      week++
+                                    )
+                                      DropdownMenuItem<int>(
+                                        value: week,
+                                        child: Text('第 $week 周'),
+                                      ),
+                                  ],
+                                  onChanged: viewModel.selectWeek,
                                 ),
                               ),
-                          ],
-                        ),
-                      ],
-                      const SizedBox(height: 8),
-                      Text(
-                        viewModel.isSelectedDayToday
-                            ? '${viewModel.selectedDateLabel}  今天'
-                            : viewModel.selectedDateLabel,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.textSecondary(context),
-                        ),
-                      ),
-                      if (viewModel.semesterStartDate == null) ...[
-                        const SizedBox(height: 2),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: QueryDropdownField<int>(
+                                  label: '星期',
+                                  value: viewModel.effectiveWeekday,
+                                  items: [
+                                    for (
+                                      var weekday =
+                                          FreeClassroomsViewModel.minWeekday;
+                                      weekday <=
+                                          FreeClassroomsViewModel.maxWeekday;
+                                      weekday++
+                                    )
+                                      DropdownMenuItem<int>(
+                                        value: weekday,
+                                        child: Text(
+                                          weekdayLabels[weekday -
+                                              FreeClassroomsViewModel
+                                                  .minWeekday],
+                                        ),
+                                      ),
+                                  ],
+                                  onChanged: viewModel.selectWeekday,
+                                ),
+                              ),
+                            ],
+                          )
+                        else ...[
+                          _DateField(
+                            date: viewModel.selectedDate,
+                            onTap: viewModel.semesterStartDate == null
+                                ? null
+                                : () => _pickDate(context, viewModel),
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              for (final (offset, label) in const [
+                                (0, '今天'),
+                                (1, '明天'),
+                                (2, '后天'),
+                              ])
+                                Expanded(
+                                  child: Padding(
+                                    padding: EdgeInsets.only(
+                                      right: offset == 2 ? 0 : 8,
+                                    ),
+                                    child: _QuickDateButton(
+                                      label: label,
+                                      selected: viewModel
+                                          .isRelativeDateSelected(offset),
+                                      onTap: () =>
+                                          viewModel.selectRelativeDate(offset),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
+                        const SizedBox(height: 8),
                         Text(
-                          '未设置学期开始日期，无法换算具体日期（可在设置中同步）',
+                          viewModel.isSelectedDayToday
+                              ? '${viewModel.selectedDateLabel}  今天'
+                              : viewModel.selectedDateLabel,
                           style: TextStyle(
-                            fontSize: 11.5,
-                            height: 1.35,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
                             color: AppColors.textSecondary(context),
                           ),
                         ),
-                      ],
-                      const SizedBox(height: 12),
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-                        decoration: BoxDecoration(
-                          color: AppColors.cardSoft(context),
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '时间',
-                              style: TextStyle(
-                                color: AppColors.textPrimary(context),
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                              ),
+                        if (viewModel.semesterStartDate == null) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            '未设置学期开始日期，无法换算具体日期（可在设置中同步）',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              height: 1.35,
+                              color: AppColors.textSecondary(context),
                             ),
-                            const SizedBox(height: 10),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: timeSections
-                                  .map(
-                                    (section) => FilterChip(
-                                      label: Text(section),
-                                      selected: viewModel.selectedSections
-                                          .contains(section),
-                                      showCheckmark: false,
-                                      selectedColor: AppColors.placeholderTint(
-                                        context,
-                                      ),
-                                      backgroundColor: AppColors.card(context),
-                                      materialTapTargetSize:
-                                          MaterialTapTargetSize.shrinkWrap,
-                                      visualDensity: const VisualDensity(
-                                        horizontal: -2,
-                                        vertical: -3,
-                                      ),
-                                      labelPadding: const EdgeInsets.symmetric(
-                                        horizontal: 2,
-                                      ),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 4,
-                                      ),
-                                      side: BorderSide(
-                                        color:
-                                            viewModel.selectedSections.contains(
-                                              section,
-                                            )
-                                            ? AppColors.accentDeep(context)
-                                            : AppColors.divider(context),
-                                      ),
-                                      labelStyle: TextStyle(
-                                        fontSize: 12,
-                                        color:
-                                            viewModel.selectedSections.contains(
-                                              section,
-                                            )
-                                            ? AppColors.accentDeep(context)
-                                            : AppColors.textPrimary(context),
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                      onSelected: (selected) => viewModel
-                                          .selectSection(section, selected),
-                                    ),
-                                  )
-                                  .toList(),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      _ResultsPanel(
-                        entries: viewModel.results,
-                        hasQueried: viewModel.hasQueried,
-                        isRefreshing: viewModel.isRefreshing,
-                        hintMessage: viewModel.refreshError,
-                        lastRefreshedAt: viewModel.lastRefreshedAt,
-                      ),
-                      const SizedBox(height: 12),
-                      SizedBox(
-                        width: double.infinity,
-                        child: FilledButton(
-                          onPressed: viewModel.isRefreshing
-                              ? null
-                              : () {
-                                  AppScope.of(context).diagnostics.addAction(
-                                    '查询空闲教室',
-                                    detail:
-                                        '${viewModel.selectedCampus}  ${viewModel.selectedBuilding}  ${viewModel.selectedDateLabel}',
-                                  );
-                                  viewModel.refreshFreeClassrooms();
-                                },
-                          style: FilledButton.styleFrom(
-                            backgroundColor: AppColors.accentButtonSurface(
-                              context,
-                            ),
-                            foregroundColor: Colors.white,
-                            disabledBackgroundColor: AppColors.divider(context),
-                            minimumSize: const Size.fromHeight(42),
-                            padding: const EdgeInsets.symmetric(vertical: 10),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                            textStyle: Theme.of(context).textTheme.labelLarge
-                                ?.copyWith(
-                                  fontSize: 14,
+                          ),
+                        ],
+                        const SizedBox(height: 12),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+                          decoration: BoxDecoration(
+                            color: AppColors.cardSoft(context),
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '时间',
+                                style: TextStyle(
+                                  color: AppColors.textPrimary(context),
+                                  fontSize: 13,
                                   fontWeight: FontWeight.w700,
                                 ),
+                              ),
+                              const SizedBox(height: 10),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: timeSections
+                                    .map(
+                                      (section) => FilterChip(
+                                        label: Text(section),
+                                        selected: viewModel.selectedSections
+                                            .contains(section),
+                                        showCheckmark: false,
+                                        selectedColor:
+                                            AppColors.placeholderTint(context),
+                                        backgroundColor: AppColors.card(
+                                          context,
+                                        ),
+                                        materialTapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                        visualDensity: const VisualDensity(
+                                          horizontal: -2,
+                                          vertical: -3,
+                                        ),
+                                        labelPadding:
+                                            const EdgeInsets.symmetric(
+                                              horizontal: 2,
+                                            ),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 4,
+                                        ),
+                                        side: BorderSide(
+                                          color:
+                                              viewModel.selectedSections
+                                                  .contains(section)
+                                              ? AppColors.accentDeep(context)
+                                              : AppColors.divider(context),
+                                        ),
+                                        labelStyle: TextStyle(
+                                          fontSize: 12,
+                                          color:
+                                              viewModel.selectedSections
+                                                  .contains(section)
+                                              ? AppColors.accentDeep(context)
+                                              : AppColors.textPrimary(context),
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                        onSelected: (selected) => viewModel
+                                            .selectSection(section, selected),
+                                      ),
+                                    )
+                                    .toList(),
+                              ),
+                            ],
                           ),
-                          child: viewModel.isRefreshing
-                              ? const AnimatedEllipsis(text: '查询中')
-                              : const Text('查询'),
                         ),
-                      ),
+                        const SizedBox(height: 12),
+                        _ResultsPanel(
+                          entries: viewModel.results,
+                          hasQueried: viewModel.hasQueried,
+                          isRefreshing: viewModel.isRefreshing,
+                          hintMessage: viewModel.refreshError,
+                          lastRefreshedAt: viewModel.lastRefreshedAt,
+                        ),
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          width: double.infinity,
+                          child: FilledButton(
+                            onPressed: viewModel.isRefreshing
+                                ? null
+                                : () {
+                                    AppScope.of(context).diagnostics.addAction(
+                                      '查询空闲教室',
+                                      detail:
+                                          '${viewModel.selectedCampus}  ${viewModel.selectedBuilding}  ${viewModel.selectedDateLabel}',
+                                    );
+                                    viewModel.refreshFreeClassrooms();
+                                  },
+                            style: FilledButton.styleFrom(
+                              backgroundColor: AppColors.accentButtonSurface(
+                                context,
+                              ),
+                              foregroundColor: Colors.white,
+                              disabledBackgroundColor: AppColors.divider(
+                                context,
+                              ),
+                              minimumSize: const Size.fromHeight(42),
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              textStyle: Theme.of(context).textTheme.labelLarge
+                                  ?.copyWith(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                            ),
+                            child: viewModel.isRefreshing
+                                ? const AnimatedEllipsis(text: '查询中')
+                                : const Text('查询'),
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
             ),

@@ -13,6 +13,7 @@ import '../models/lost_found_item.dart';
 import '../viewmodels/lost_found_view_model.dart';
 import '../widgets/app_dialog.dart';
 import '../widgets/app_empty_state.dart';
+import '../widgets/app_refresh_view.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/app_compose_fab.dart';
 import '../widgets/app_field.dart';
@@ -172,11 +173,12 @@ class _LostFoundPageState extends State<LostFoundPage> {
                 icon: const Icon(Icons.tune_rounded),
                 onPressed: () => unawaited(_showFilterSheet()),
               ),
-              IconButton(
-                tooltip: '刷新',
-                icon: const Icon(Icons.refresh_rounded),
-                onPressed: viewModel.loading ? null : () => viewModel.load(),
-              ),
+              if (AppRefreshView.showExplicitRefreshAction)
+                IconButton(
+                  tooltip: '刷新',
+                  icon: const Icon(Icons.refresh_rounded),
+                  onPressed: viewModel.loading ? null : () => viewModel.load(),
+                ),
             ],
           ),
           floatingActionButton: viewModel.isLoggedIn
@@ -188,7 +190,12 @@ class _LostFoundPageState extends State<LostFoundPage> {
           body: Column(
             children: [
               _buildFilters(context),
-              Expanded(child: _buildBody(context)),
+              Expanded(
+                child: AppRefreshView(
+                  onRefresh: viewModel.load,
+                  child: _buildBody(context),
+                ),
+              ),
             ],
           ),
           // 底栏只回答「看谁发的」；「看什么类型」交给上面的 chip。
@@ -394,6 +401,7 @@ class _LostFoundPageState extends State<LostFoundPage> {
       final closed = viewModel.closedItems;
       return ListView(
         controller: _scroll,
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 88),
         children: [
           for (final item in active) _buildCard(context, item),
@@ -425,6 +433,7 @@ class _LostFoundPageState extends State<LostFoundPage> {
     }
     return ListView.builder(
       controller: _scroll,
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
       itemCount: viewModel.items.length + (viewModel.loadingMore ? 1 : 0),
       itemBuilder: (context, index) {
@@ -853,151 +862,155 @@ class _LostFoundDetailPageState extends State<LostFoundDetailPage> {
             ),
         ],
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _error != null
-          ? _Placeholder(
-              icon: Icons.error_outline_rounded,
-              title: '打不开这条记录',
-              message: _error!,
-              action: TextButton(onPressed: _load, child: const Text('重试')),
-            )
-          : _detail == null
-          ? const _Placeholder(
-              icon: Icons.inbox_outlined,
-              title: '记录不存在',
-              message: '可能已经被发布者删除。',
-            )
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-              children: [
-                if (_detail!.imageToken != null) ...[
-                  FutureBuilder<Uint8List?>(
-                    future: _viewModel.originalImageOf(_detail!),
-                    builder: (context, snapshot) {
-                      final bytes = snapshot.data;
-                      if (bytes == null) return const SizedBox.shrink();
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 14),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(16),
-                          child: Image.memory(
-                            bytes,
-                            width: double.infinity,
-                            fit: BoxFit.cover,
-                            cacheWidth: 1440,
+      body: AppRefreshView(
+        onRefresh: _load,
+        child: _loading
+            ? const Center(child: CircularProgressIndicator())
+            : _error != null
+            ? _Placeholder(
+                icon: Icons.error_outline_rounded,
+                title: '打不开这条记录',
+                message: _error!,
+                action: TextButton(onPressed: _load, child: const Text('重试')),
+              )
+            : _detail == null
+            ? const _Placeholder(
+                icon: Icons.inbox_outlined,
+                title: '记录不存在',
+                message: '可能已经被发布者删除。',
+              )
+            : ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+                children: [
+                  if (_detail!.imageToken != null) ...[
+                    FutureBuilder<Uint8List?>(
+                      future: _viewModel.originalImageOf(_detail!),
+                      builder: (context, snapshot) {
+                        final bytes = snapshot.data;
+                        if (bytes == null) return const SizedBox.shrink();
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 14),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(16),
+                            child: Image.memory(
+                              bytes,
+                              width: double.infinity,
+                              fit: BoxFit.cover,
+                              cacheWidth: 1440,
+                            ),
                           ),
-                        ),
-                      );
-                    },
+                        );
+                      },
+                    ),
+                  ],
+                  Text(
+                    _detail!.displayTitle,
+                    style: TextStyle(
+                      fontSize: 19,
+                      fontWeight: FontWeight.w700,
+                      color: titleColor,
+                      height: 1.35,
+                    ),
                   ),
-                ],
-                Text(
-                  _detail!.displayTitle,
-                  style: TextStyle(
-                    fontSize: 19,
-                    fontWeight: FontWeight.w700,
-                    color: titleColor,
-                    height: 1.35,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.accentDeep(
-                              context,
-                            ).withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            _detail!.categoryLabel,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.accentDeep(context),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.accentDeep(
+                                context,
+                              ).withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              _detail!.categoryLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.accentDeep(context),
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      _detail!.displayTime,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 11.5, color: secondary),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  decoration: BoxDecoration(
-                    color: AppColors.card(context),
-                    borderRadius: BorderRadius.circular(18),
-                  ),
-                  child: Column(
-                    children: [
-                      _InfoRow(label: '联系人', value: _detail!.contactName),
-                      _InfoRow(
-                        label: _detail!.contactTypeLabel.isEmpty
-                            ? '联系方式'
-                            : _detail!.contactTypeLabel,
-                        value: _detail!.displayContactPhone,
-                        onTap: _detail!.displayContactPhone.isEmpty
-                            ? null
-                            : () => _copy(_detail!.displayContactPhone),
-                      ),
-                      _InfoRow(label: '领取地点', value: _detail!.pickupPlace),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
-                  decoration: BoxDecoration(
-                    color: AppColors.card(context),
-                    borderRadius: BorderRadius.circular(18),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
+                      const SizedBox(width: 8),
                       Text(
-                        '物品描述',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: titleColor,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      SelectableText(
-                        _detail!.description.isEmpty
-                            ? '（没有更多描述）'
-                            : _detail!.description,
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          height: 1.65,
-                          color: titleColor,
-                        ),
+                        _detail!.displayTime,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11.5, color: secondary),
                       ),
                     ],
                   ),
-                ),
-              ],
-            ),
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    decoration: BoxDecoration(
+                      color: AppColors.card(context),
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: Column(
+                      children: [
+                        _InfoRow(label: '联系人', value: _detail!.contactName),
+                        _InfoRow(
+                          label: _detail!.contactTypeLabel.isEmpty
+                              ? '联系方式'
+                              : _detail!.contactTypeLabel,
+                          value: _detail!.displayContactPhone,
+                          onTap: _detail!.displayContactPhone.isEmpty
+                              ? null
+                              : () => _copy(_detail!.displayContactPhone),
+                        ),
+                        _InfoRow(label: '领取地点', value: _detail!.pickupPlace),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+                    decoration: BoxDecoration(
+                      color: AppColors.card(context),
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '物品描述',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: titleColor,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        SelectableText(
+                          _detail!.description.isEmpty
+                              ? '（没有更多描述）'
+                              : _detail!.description,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            height: 1.65,
+                            color: titleColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+      ),
     );
   }
 }
@@ -1066,6 +1079,7 @@ class _Placeholder extends StatelessWidget {
       title: title,
       message: message,
       variant: AppEmptyStateVariant.plain,
+      scrollable: true,
       actions: <Widget>[?action],
     );
   }

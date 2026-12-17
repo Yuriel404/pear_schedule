@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
+import '../widgets/app_refresh_view.dart';
 import '../app/feature_entries.dart';
 import '../models/zxzx_consult.dart';
 import '../viewmodels/zxzx_consult_view_model.dart';
@@ -337,7 +338,7 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
           ),
         ),
         Expanded(
-          child: RefreshIndicator(
+          child: AppRefreshView(
             onRefresh: () => viewModel.load(),
             child: _buildBrowseBody(context),
           ),
@@ -601,7 +602,7 @@ class _ZxzxConsultPageState extends State<ZxzxConsultPage> {
           ),
         ),
         Expanded(
-          child: RefreshIndicator(
+          child: AppRefreshView(
             onRefresh: viewModel.refreshMine,
             child: _buildMineBody(context),
           ),

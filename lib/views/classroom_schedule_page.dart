@@ -17,6 +17,7 @@ import '../widgets/app_empty_state.dart';
 import '../widgets/app_field.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/app_sheet.dart';
+import '../widgets/app_refresh_view.dart';
 import '../widgets/app_soft_panel.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/course_code_link.dart';
@@ -53,7 +54,17 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
       listenable: viewModel,
       builder: (context, child) {
         return Scaffold(
-          appBar: AppBar(title: const Text('教室课表')),
+          appBar: AppBar(
+            title: const Text('教室课表'),
+            actions: [
+              if (AppRefreshView.showExplicitRefreshAction)
+                IconButton(
+                  tooltip: '刷新',
+                  onPressed: () => unawaited(viewModel.refresh()),
+                  icon: const Icon(Icons.refresh_rounded),
+                ),
+            ],
+          ),
           body: SafeArea(
             // 条件区固定、结果区独立滚动：结果多时只构建可见项，避免整页
             // 一次性铺开上百间教室导致的卡顿。
@@ -113,7 +124,12 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
                     ),
                   ),
                   const SizedBox(height: 10),
-                  Expanded(child: _buildResults(context)),
+                  Expanded(
+                    child: AppRefreshView(
+                      onRefresh: viewModel.refresh,
+                      child: _buildResults(context),
+                    ),
+                  ),
                   _buildQueryButton(context),
                 ],
               ),
@@ -319,6 +335,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
 
     if (rooms.isEmpty) {
       return SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -390,6 +407,7 @@ class _ClassroomSchedulePageState extends State<ClassroomSchedulePage> {
         Expanded(
           child: AppSoftPanel(
             child: ListView.separated(
+              physics: const AlwaysScrollableScrollPhysics(),
               padding: EdgeInsets.zero,
               itemCount: rooms.length + (viewModel.isNowMode ? 1 : 0),
               separatorBuilder: (context, index) => Divider(
