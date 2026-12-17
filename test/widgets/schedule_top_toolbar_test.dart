@@ -10,6 +10,7 @@ void main() {
     required double width,
     String title = '2025-2026 学年 第 1 学期',
     String? studentLine = '张三',
+    Widget? studentIdentity,
     Widget todayButton = const SizedBox.shrink(),
   }) async {
     tester.view.physicalSize = Size(width, 900);
@@ -21,6 +22,7 @@ void main() {
           body: ScheduleTopToolbar(
             title: title,
             studentLine: studentLine,
+            studentIdentity: studentIdentity,
             weekSelector: const Text('第 8 周'),
             todayButton: todayButton,
             viewSwitch: const Text('课表 日程'),
@@ -84,6 +86,28 @@ void main() {
       await pumpToolbar(tester, width: width);
       expect(tester.takeException(), isNull, reason: '宽度 $width');
     }
+  });
+
+  testWidgets('姓名学号整块在工具条最左，窄窗口不溢出', (tester) async {
+    await pumpToolbar(
+      tester,
+      width: 840,
+      title: '2025-2026 学年第一学期 计算机科学与技术（卓越工程师班）课程表',
+      studentLine: null,
+      studentIdentity: const Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.visibility_outlined, size: 16),
+          SizedBox(width: 4),
+          Flexible(child: Text('欧阳某某某某某某某某某某')),
+        ],
+      ),
+    );
+    expect(find.byIcon(Icons.visibility_outlined), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    final iconRect = tester.getRect(find.byIcon(Icons.visibility_outlined));
+    final nameRect = tester.getRect(find.text('欧阳某某某某某某某某某某'));
+    expect(iconRect.left, lessThan(nameRect.left));
   });
 
   testWidgets('840 宽下同时放周次、今天、视图切换与更多也不溢出', (tester) async {

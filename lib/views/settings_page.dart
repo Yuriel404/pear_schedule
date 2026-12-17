@@ -627,6 +627,21 @@ class _SettingsPageState extends State<SettingsPage> {
                                 ),
                               ),
                               const SizedBox(height: 20),
+                              _buildSwitchCard(
+                                context,
+                                title: '显示姓名学号',
+                                description: '课表页顶部显示姓名与学号；关闭后不再显示，分享时也不带出',
+                                value: AppScope.of(
+                                  context,
+                                ).settings.showStudentNameInSchedule,
+                                onChanged: (value) async {
+                                  final scope = AppScope.of(context);
+                                  scope.schedule.hideStudentName = false;
+                                  await scope.settings
+                                      .setShowStudentNameInSchedule(value);
+                                },
+                              ),
+                              const SizedBox(height: 16),
                               _buildNavCard(
                                 context,
                                 title: '课表同步',

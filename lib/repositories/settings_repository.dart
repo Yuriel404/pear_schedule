@@ -368,6 +368,12 @@ abstract class SettingsRepository extends Repository {
   /// 课表卡片上是否移除地点里冗余的「江阴」（详情页仍保留原文）。
   bool get hideJiangyinInSchedule;
 
+  /// 课表页顶部是否显示姓名与学号。
+  ///
+  /// 默认显示。关闭后课表页抬头不渲染这块信息，分享课表图也不提供打印身份选项；
+  /// 可在设置 → 课表显示中重新打开。
+  bool get showStudentNameInSchedule;
+
   /// 校内服务使用哪条网络通道。
   ///
   /// 默认直连。学校把某些系统限制为仅校园网可达时，用户可切到「仅 WebVPN」，
@@ -419,6 +425,7 @@ abstract class SettingsRepository extends Repository {
   Future<void> setShowNoteStar(bool value);
   Future<void> setShowAllScoreRecords(bool value);
   Future<void> setHideJiangyinInSchedule(bool value);
+  Future<void> setShowStudentNameInSchedule(bool value);
   Future<void> setShowBuildingHintInDetail(bool value);
   Future<void> setHalfWidthBracketsInSchedule(bool value);
   Future<void> setUseCourseAbbreviations(bool value);
@@ -746,6 +753,9 @@ class LocalSettingsRepository extends SettingsRepository {
   bool get hideJiangyinInSchedule => _hideJiangyinInSchedule;
 
   @override
+  bool get showStudentNameInSchedule => _showStudentNameInSchedule;
+
+  @override
   NetworkChannel get networkChannel => _networkChannel;
 
   @override
@@ -879,6 +889,7 @@ class LocalSettingsRepository extends SettingsRepository {
   List<String> _visiblePeerIds = const [];
   bool _showAllScoreRecords = false;
   bool _hideJiangyinInSchedule = false;
+  bool _showStudentNameInSchedule = true;
   NetworkChannel _networkChannel = NetworkChannel.direct;
   bool _showBuildingHintInDetail = true;
   bool _halfWidthBracketsInSchedule = false;
@@ -1046,6 +1057,8 @@ class LocalSettingsRepository extends SettingsRepository {
     _showAllScoreRecords = prefs.getBool(_showAllScoreRecordsKey) ?? false;
     _hideJiangyinInSchedule =
         prefs.getBool(_hideJiangyinInScheduleKey) ?? false;
+    _showStudentNameInSchedule =
+        prefs.getBool(_showStudentNameInScheduleKey) ?? true;
     _networkChannel = NetworkChannel.fromStorage(
       prefs.getString(_networkChannelKey),
     );
@@ -1416,6 +1429,7 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _visiblePeerIdsKey = 'visible_peer_ids';
   static const _showAllScoreRecordsKey = 'score_show_all_records';
   static const _hideJiangyinInScheduleKey = 'hide_jiangyin_in_schedule';
+  static const _showStudentNameInScheduleKey = 'show_student_name_in_schedule';
   static const _networkChannelKey = 'network_channel';
   static const _showBuildingHintInDetailKey = 'show_building_hint_in_detail';
   static const _halfWidthBracketsInScheduleKey =
@@ -2228,6 +2242,16 @@ class LocalSettingsRepository extends SettingsRepository {
 
     final prefs = await _storage.open();
     await prefs.setBool(_hideJiangyinInScheduleKey, value);
+  }
+
+  @override
+  Future<void> setShowStudentNameInSchedule(bool value) async {
+    if (_showStudentNameInSchedule == value) return;
+    _showStudentNameInSchedule = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_showStudentNameInScheduleKey, value);
   }
 
   @override

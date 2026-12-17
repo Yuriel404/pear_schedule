@@ -42,7 +42,7 @@ class _MemoryStorage implements PreferencesService {
   }
 }
 
-Future<void> _pumpSchedule(
+Future<AppDependencies> _pumpSchedule(
   WidgetTester tester,
   Size size, {
   Map<String, Object?> seed = const {},
@@ -67,6 +67,7 @@ Future<void> _pumpSchedule(
   );
   await tester.pump();
   await tester.pump(const Duration(seconds: 2));
+  return dependencies;
 }
 
 void main() {
@@ -92,19 +93,100 @@ void main() {
     expect(buttonRect.right, closeTo(heroRect.right, 0.6));
   });
 
-  testWidgets('首页姓名旁保留小眼睛，点击可隐藏学号姓名', (tester) async {
-    await _pumpSchedule(
+  testWidgets('姓名学号整块可点：眼睛在最左，点文字也能打码并询问是否永久隐藏', (tester) async {
+    final dependencies = await _pumpSchedule(
       tester,
       const Size(360, 800),
       seed: {'student_name': '张三（2021123456）'},
     );
 
+    final name = find.text('张三（2021123456）');
     final eye = find.byIcon(Icons.visibility_outlined);
+    expect(name, findsOneWidget);
     expect(eye, findsOneWidget);
-    await tester.tap(eye);
-    await tester.pump();
+    expect(tester.getCenter(eye).dx, lessThan(tester.getCenter(name).dx));
+
+    // 点击文字（而非小眼睛）也要整个区域一起响应。
+    await tester.tap(name);
+    await tester.pumpAndSettle();
+    expect(find.text('以后也不显示姓名学号？'), findsOneWidget);
+    expect(find.text('仅本次'), findsOneWidget);
+    expect(find.text('以后不显示'), findsOneWidget);
+
+    await tester.tap(find.text('仅本次'));
+    await tester.pumpAndSettle();
     expect(find.byIcon(Icons.visibility_off_outlined), findsOneWidget);
     expect(find.textContaining('2021123456'), findsNothing);
+    expect(dependencies.settingsRepository.showStudentNameInSchedule, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('确认以后不显示后，姓名学号从课表页消失', (tester) async {
+    final dependencies = await _pumpSchedule(
+      tester,
+      const Size(360, 800),
+      seed: {'student_name': '张三（2021123456）'},
+    );
+
+    await tester.tap(find.text('张三（2021123456）'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('以后不显示'));
+    await tester.pumpAndSettle();
+
+    expect(dependencies.settingsRepository.showStudentNameInSchedule, isFalse);
+    expect(find.textContaining('张三'), findsNothing);
+    expect(find.byIcon(Icons.visibility_outlined), findsNothing);
+    expect(find.byIcon(Icons.visibility_off_outlined), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    // 从设置重新打开后，姓名学号应重新出现（会话内的临时打码不残留）。
+    await dependencies.settingsRepository.setShowStudentNameInSchedule(true);
+    await tester.pumpAndSettle();
+    expect(find.text('张三（2021123456）'), findsOneWidget);
+    expect(find.byIcon(Icons.visibility_outlined), findsOneWidget);
+    // 设置变化会触发周次变化提醒的防抖刷新，走完定时器再结束。
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('设置关闭后在课表页隐藏整块身份信息', (tester) async {
+    final dependencies = await _pumpSchedule(
+      tester,
+      const Size(360, 800),
+      seed: {'student_name': '张三（2021123456）'},
+    );
+    expect(find.text('张三（2021123456）'), findsOneWidget);
+
+    await dependencies.settingsRepository.setShowStudentNameInSchedule(false);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('张三'), findsNothing);
+    expect(find.byIcon(Icons.visibility_outlined), findsNothing);
+    expect(find.byIcon(Icons.visibility_off_outlined), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('宽屏工具条：眼睛在姓名学号最左，点姓名也能打码', (tester) async {
+    await _pumpSchedule(
+      tester,
+      const Size(1000, 800),
+      seed: {'student_name': '张三（2021123456）'},
+    );
+
+    final name = find.text('张三（2021123456）');
+    final eye = find.byIcon(Icons.visibility_outlined);
+    expect(name, findsOneWidget);
+    expect(eye, findsOneWidget);
+    expect(tester.getCenter(eye).dx, lessThan(tester.getCenter(name).dx));
+
+    await tester.tap(name);
+    await tester.pumpAndSettle();
+    expect(find.text('以后也不显示姓名学号？'), findsOneWidget);
+    await tester.tap(find.text('仅本次'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('2021123456'), findsNothing);
+    expect(find.byIcon(Icons.visibility_off_outlined), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

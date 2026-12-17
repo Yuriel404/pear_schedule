@@ -84,6 +84,9 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
   /// 右侧面板的「完整详情」按钮需要调用网格自己的详情入口。
   final GlobalKey<ScheduleGridState> _gridKey = GlobalKey<ScheduleGridState>();
 
+  /// 设置变化时重建页头（例如在设置页关闭姓名学号显示）。
+  Listenable? _settings;
+
   @override
   void initState() {
     super.initState();
@@ -125,8 +128,18 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final settings = AppScope.of(context).settings;
+    if (!identical(_settings, settings)) {
+      _settings?.removeListener(_onSettingsChanged);
+      _settings = settings;
+      settings.addListener(_onSettingsChanged);
+    }
     final route = ModalRoute.of(context);
     if (route != null) appRouteObserver.subscribe(this, route);
+  }
+
+  void _onSettingsChanged() {
+    if (mounted) setState(() {});
   }
 
   /// 从别的页面（尤其是「课表协作」）返回时重读一次同学课表。
@@ -252,6 +265,7 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
 
   @override
   void dispose() {
+    _settings?.removeListener(_onSettingsChanged);
     widget.selectionRequest?.removeListener(_consumeSelectionRequest);
     ScreenshotWatch.instance.remove(_handleScreenshot);
     appRouteObserver.unsubscribe(this);
@@ -266,7 +280,9 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
     if (!mounted) return;
     final isCurrent = ModalRoute.of(context)?.isCurrent ?? true;
     final hasName = viewModel.studentName != null;
-    final hidden = viewModel.hideStudentName;
+    final hidden =
+        !AppScope.of(context).settings.showStudentNameInSchedule ||
+        viewModel.hideStudentName;
     debugPrint(
       '[screenshot] schedule: current=$isCurrent hasName=$hasName hidden=$hidden',
     );
@@ -320,9 +336,12 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
     final hasBackground =
         viewModel.scheduleBackgroundBytes != null ||
         (viewModel.scheduleBackgroundVideoPath?.isNotEmpty ?? false);
-    // 顶部已经点了「隐藏姓名」就不提供这一项：那是用户对外的表态，分享图
-    // 不该绕过它。
-    final identity = viewModel.hideStudentName ? null : viewModel.studentName;
+    // 顶部已经点了「隐藏姓名」或设置里关闭了姓名学号显示，就不提供这一项：
+    // 那是用户对外的表态，分享图不该绕过它。
+    final hideIdentity =
+        !AppScope.of(context).settings.showStudentNameInSchedule ||
+        viewModel.hideStudentName;
+    final identity = hideIdentity ? null : viewModel.studentName;
     final hasIdentity = identity != null && identity.trim().isNotEmpty;
 
     if (!hasBackground && !hasIdentity) {
@@ -592,6 +611,8 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
     required bool showBackToCurrentWeek,
     required VoidCallback onBackToCurrentWeek,
   }) {
+    final scope = AppScope.of(context);
+    final settings = scope.settings;
     final onHero = AppColors.heroOnSurface(context);
     final semesterLabel = viewModel.semesterName ?? '未知学期';
     final title = viewModel.isLoggedIn
@@ -600,17 +621,20 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
         ? '$semesterLabel（缓存）'
         : '本地自定义课表';
     final studentName = viewModel.studentName;
-    final String? subtitle = studentName != null
-        ? (viewModel.hideStudentName ? _maskValue(studentName) : studentName)
-        : showLoginHint
-        ? '未登录'
-        : hasCachedOnlineSchedule
-        ? (viewModel.isSyncing ? '正在同步…' : '显示缓存')
-        : null;
+    final showIdentity =
+        studentName != null && settings.showStudentNameInSchedule;
+    final hidden =
+        !settings.showStudentNameInSchedule || viewModel.hideStudentName;
+    String? subtitle;
+    if (!showIdentity && studentName == null) {
+      if (showLoginHint) {
+        subtitle = '未登录';
+      } else if (hasCachedOnlineSchedule) {
+        subtitle = viewModel.isSyncing ? '正在同步…' : '显示缓存';
+      }
+    }
     final weekLocked = viewModel.showWholeSemester || _dayMode;
-    final peersVisible = AppScope.of(
-      context,
-    ).settings.visiblePeerIds.isNotEmpty;
+    final peersVisible = settings.visiblePeerIds.isNotEmpty;
     return Container(
       key: const ValueKey('schedule-compact-hero'),
       constraints: const BoxConstraints(minHeight: 56),
@@ -637,28 +661,36 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                     height: 1.2,
                   ),
                 ),
-                if (subtitle != null) ...[
+                if (showIdentity || subtitle != null) ...[
                   const SizedBox(height: 1),
                   Row(
                     children: [
-                      Flexible(
-                        child: Text(
-                          subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: onHero.withValues(alpha: 0.86),
+                      if (showIdentity)
+                        Flexible(
+                          child: _StudentIdentityButton(
+                            text: hidden
+                                ? _maskValue(studentName)
+                                : studentName,
+                            color: onHero,
+                            textColor: onHero.withValues(alpha: 0.86),
+                            compact: compact,
                             fontSize: compact ? 11 : 11.5,
-                            height: 1.2,
+                            hidden: hidden,
+                            onTap: _toggleStudentNameVisibility,
                           ),
-                        ),
-                      ),
-                      if (studentName != null)
-                        _StudentNameVisibilityButton(
-                          compact: compact,
-                          color: onHero,
-                          hidden: viewModel.hideStudentName,
-                          onTap: _toggleStudentNameVisibility,
+                        )
+                      else if (subtitle != null)
+                        Flexible(
+                          child: Text(
+                            subtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: onHero.withValues(alpha: 0.86),
+                              fontSize: compact ? 11 : 11.5,
+                              height: 1.2,
+                            ),
+                          ),
                         ),
                     ],
                   ),
@@ -693,10 +725,9 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
             dayMode: _dayMode,
             wholeSemester: viewModel.showWholeSemester,
             oneScreenMode:
-                AppScope.of(context).settings.scheduleRowHeightMode ==
-                ScheduleRowHeightMode.even,
-            canToggleStudentName: studentName != null,
-            hideStudentName: viewModel.hideStudentName,
+                settings.scheduleRowHeightMode == ScheduleRowHeightMode.even,
+            canToggleStudentName: showIdentity,
+            hideStudentName: hidden,
             canOverlayPeers: _peers.isNotEmpty,
             peersVisible: peersVisible,
             onSelected: _handleMoreAction,
@@ -716,6 +747,8 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
     required bool showLoginHint,
     required bool hasCachedOnlineSchedule,
   }) {
+    final scope = AppScope.of(context);
+    final settings = scope.settings;
     final semesterLabel = viewModel.semesterName ?? '未知学期';
     final title = viewModel.isLoggedIn
         ? semesterLabel
@@ -723,25 +756,33 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
         ? '$semesterLabel（缓存）'
         : '本地自定义课表';
     final studentName = viewModel.studentName;
-    final String? studentLine = studentName != null
-        ? (viewModel.hideStudentName ? _maskValue(studentName) : studentName)
-        : showLoginHint
-        ? '未登录，可在应用中添加自定义课程'
-        : hasCachedOnlineSchedule
-        ? (viewModel.isSyncing ? '正在尝试从远程获取最新课表…' : '账号未登录，显示缓存内容')
-        : null;
+    final showIdentity =
+        studentName != null && settings.showStudentNameInSchedule;
+    final hidden =
+        !settings.showStudentNameInSchedule || viewModel.hideStudentName;
+    String? studentLine;
+    if (!showIdentity && studentName == null) {
+      if (showLoginHint) {
+        studentLine = '未登录，可在应用中添加自定义课程';
+      } else if (hasCachedOnlineSchedule) {
+        studentLine = viewModel.isSyncing ? '正在尝试从远程获取最新课表…' : '账号未登录，显示缓存内容';
+      }
+    }
     final weekLocked = viewModel.showWholeSemester || _dayMode;
     return ScheduleTopToolbar(
       title: title,
       studentLine: studentLine,
-      studentSuffix: viewModel.studentName == null
-          ? null
-          : _StudentNameVisibilityButton(
+      studentIdentity: showIdentity
+          ? _StudentIdentityButton(
+              text: hidden ? _maskValue(studentName) : studentName,
               compact: false,
               color: AppColors.textSecondary(context),
-              hidden: viewModel.hideStudentName,
+              textColor: AppColors.textSecondary(context),
+              fontSize: 12,
+              hidden: hidden,
               onTap: _toggleStudentNameVisibility,
-            ),
+            )
+          : null,
       weekSelector: Opacity(
         opacity: weekLocked ? 0.55 : 1,
         child: IgnorePointer(
@@ -787,12 +828,11 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
         dayMode: _dayMode,
         wholeSemester: viewModel.showWholeSemester,
         oneScreenMode:
-            AppScope.of(context).settings.scheduleRowHeightMode ==
-            ScheduleRowHeightMode.even,
-        canToggleStudentName: viewModel.studentName != null,
-        hideStudentName: viewModel.hideStudentName,
+            settings.scheduleRowHeightMode == ScheduleRowHeightMode.even,
+        canToggleStudentName: showIdentity,
+        hideStudentName: hidden,
         canOverlayPeers: _peers.isNotEmpty,
-        peersVisible: AppScope.of(context).settings.visiblePeerIds.isNotEmpty,
+        peersVisible: settings.visiblePeerIds.isNotEmpty,
         onSelected: _handleMoreAction,
       ),
     );
@@ -824,12 +864,40 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
     );
   }
 
-  /// 姓名旁的「小眼睛」与「更多」菜单共用同一个开关。
-  void _toggleStudentNameVisibility() {
-    setState(() => viewModel.hideStudentName = !viewModel.hideStudentName);
-    AppScope.of(
-      context,
-    ).diagnostics.addAction(viewModel.hideStudentName ? '隐藏学号姓名' : '显示学号姓名');
+  /// 姓名/学号整块区域（眼睛 + 文本）与「更多」菜单共用同一个开关。
+  Future<void> _toggleStudentNameVisibility() async {
+    final scope = AppScope.of(context);
+    if (viewModel.hideStudentName) {
+      setState(() => viewModel.hideStudentName = false);
+      scope.diagnostics.addAction('显示学号姓名');
+      return;
+    }
+    setState(() => viewModel.hideStudentName = true);
+    scope.diagnostics.addAction('隐藏学号姓名');
+    final settings = scope.settings;
+    if (!settings.showStudentNameInSchedule) return;
+    final hidePermanently = await showAppDialog<bool>(
+      context: context,
+      icon: Icons.visibility_off_outlined,
+      title: '以后也不显示姓名学号？',
+      content: const Text('本次已打码。以后课表页不再显示姓名与学号，可随时在「设置 → 课表显示」中重新打开。'),
+      actions: [
+        AppDialogAction(
+          label: '仅本次',
+          onPressed: () => Navigator.of(context).pop(false),
+        ),
+        AppDialogAction(
+          label: '以后不显示',
+          variant: AppDialogActionVariant.primary,
+          onPressed: () => Navigator.of(context).pop(true),
+        ),
+      ],
+    );
+    if (hidePermanently != true) return;
+    await settings.setShowStudentNameInSchedule(false);
+    if (!mounted) return;
+    setState(() => viewModel.hideStudentName = false);
+    scope.diagnostics.addAction('永久隐藏学号姓名');
   }
 
   /// 「更多」菜单的动作分发。
@@ -1740,17 +1808,25 @@ class _SchedulePlaceholder extends StatelessWidget {
   }
 }
 
-/// 姓名旁的小眼睛：只占一行文字的高度，不把顶部信息条重新撑高。
-class _StudentNameVisibilityButton extends StatelessWidget {
-  const _StudentNameVisibilityButton({
-    required this.compact,
+/// 姓名学号整块可点的身份标识：眼睛在左、文字在右。
+///
+/// 点击区域覆盖眼睛图标与整段姓名学号，不再只让那个十几像素的小图标响应。
+class _StudentIdentityButton extends StatelessWidget {
+  const _StudentIdentityButton({
+    required this.text,
     required this.color,
+    required this.textColor,
+    required this.compact,
+    required this.fontSize,
     required this.hidden,
     required this.onTap,
   });
 
-  final bool compact;
+  final String text;
   final Color color;
+  final Color textColor;
+  final bool compact;
+  final double fontSize;
   final bool hidden;
   final VoidCallback onTap;
 
@@ -1762,19 +1838,41 @@ class _StudentNameVisibilityButton extends StatelessWidget {
       label: label,
       child: Tooltip(
         message: label,
-        child: InkResponse(
-          onTap: onTap,
-          radius: compact ? 14 : 16,
-          containedInkWell: false,
-          highlightShape: BoxShape.circle,
-          child: Padding(
-            padding: const EdgeInsets.all(1),
-            child: Icon(
-              hidden
-                  ? Icons.visibility_off_outlined
-                  : Icons.visibility_outlined,
-              color: color,
-              size: compact ? 14 : 16,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(compact ? 6 : 8),
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: compact ? 4 : 6,
+                vertical: 5,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    hidden
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined,
+                    color: color,
+                    size: compact ? 14 : 16,
+                  ),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      text,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: textColor,
+                        fontSize: fontSize,
+                        height: 1.2,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
