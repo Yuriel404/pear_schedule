@@ -1,6 +1,7 @@
 package com.njustschedule.njust_schedule
 
 import android.app.Activity
+import android.content.ClipData
 import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
@@ -10,6 +11,8 @@ import android.provider.OpenableColumns
 import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Log
+import android.webkit.MimeTypeMap
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import com.njustschedule.njust_schedule.widget.WidgetUpdater
@@ -173,6 +176,25 @@ class MainActivity : FlutterActivity() {
         ).setMethodCallHandler { call, result ->
             when (call.method) {
                 "saveImageToGallery" -> handleSaveImage(call, result)
+                else -> result.notImplemented()
+            }
+        }
+
+        // 通知附件：下载完成后显式弹出系统应用选择器，而不是直接交给默认关联应用。
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "njust_schedule/attachment_opener",
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "openWithChooser" -> {
+                    val path = call.argument<String>("path")
+                    if (path.isNullOrBlank()) {
+                        result.success(false)
+                    } else {
+                        result.success(openAttachmentWithChooser(path))
+                    }
+                }
+
                 else -> result.notImplemented()
             }
         }
@@ -451,6 +473,34 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         stopScreenCapture()
         super.onDestroy()
+    }
+
+    private fun openAttachmentWithChooser(filePath: String): Boolean {
+        val file = File(filePath)
+        if (!file.exists() || !file.isFile) return false
+        val extension = file.extension.lowercase()
+        val mimeType =
+            MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: "*/*"
+        return try {
+            val uri = FileProvider.getUriForFile(
+                this,
+                "$packageName.fileProvider.com.crazecoder.openfile",
+                file,
+            )
+            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mimeType)
+                clipData = ClipData.newUri(contentResolver, file.name, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addCategory(Intent.CATEGORY_DEFAULT)
+            }
+            val chooser = Intent.createChooser(viewIntent, "选择打开方式").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(chooser)
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun handleSaveImage(call: MethodCall, result: MethodChannel.Result) {

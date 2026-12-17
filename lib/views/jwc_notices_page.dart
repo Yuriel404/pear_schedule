@@ -877,8 +877,8 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
                 ),
               ListTile(
                 leading: const Icon(Icons.download_rounded),
-                title: const Text('下载并打开'),
-                subtitle: const Text('下载到临时目录后交给系统应用打开'),
+                title: const Text('用其他应用打开'),
+                subtitle: const Text('下载后弹出系统应用选择器'),
                 enabled: RuntimeSupport.supportsFileOpen,
                 onTap: RuntimeSupport.supportsFileOpen
                     ? () => Navigator.of(

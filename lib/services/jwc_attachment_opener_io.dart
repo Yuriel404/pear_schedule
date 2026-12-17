@@ -1,10 +1,15 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../app/runtime_support.dart';
+
+const MethodChannel _attachmentChannel = MethodChannel(
+  'njust_schedule/attachment_opener',
+);
 
 /// 下载教务通知附件到临时目录，再交给系统默认程序打开。
 ///
@@ -57,6 +62,19 @@ Future<bool> openJwcAttachmentNatively({
     sink = null;
     onProgress?.call(1);
 
+    if (Platform.isAndroid) {
+      try {
+        final opened = await _attachmentChannel.invokeMethod<bool>(
+          'openWithChooser',
+          {'path': file.path},
+        );
+        if (opened == true) return true;
+      } on MissingPluginException {
+        // 旧平台实现没有该通道时退回 open_filex。
+      } catch (_) {
+        // 选择器调用失败时继续尝试系统默认打开方式。
+      }
+    }
     final result = await OpenFilex.open(file.path);
     return result.type == ResultType.done;
   } catch (_) {
