@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -90,6 +91,12 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
 
   /// 右侧面板的「完整详情」按钮需要调用网格自己的详情入口。
   final GlobalKey<ScheduleGridState> _gridKey = GlobalKey<ScheduleGridState>();
+  final GlobalKey _agendaButtonKey = GlobalKey();
+  bool _draggingAgendaButton = false;
+  double? _agendaButtonRight;
+  double? _agendaButtonBottom;
+  double? _agendaButtonDragStartRight;
+  double? _agendaButtonDragStartBottom;
 
   /// 设置变化时重建页头（例如在设置页关闭姓名学号显示）。
   Listenable? _settings;
@@ -802,6 +809,7 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
             hideStudentName: hidden,
             canOverlayPeers: _peers.isNotEmpty,
             peersVisible: peersVisible,
+            showAgendaButton: settings.scheduleAgendaButtonVisible,
             onSelected: _handleMoreAction,
           ),
         ],
@@ -905,6 +913,7 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
         hideStudentName: hidden,
         canOverlayPeers: _peers.isNotEmpty,
         peersVisible: settings.visiblePeerIds.isNotEmpty,
+        showAgendaButton: settings.scheduleAgendaButtonVisible,
         onSelected: _handleMoreAction,
       ),
     );
@@ -991,6 +1000,8 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
         unawaited(_openAgendaCalendar(initialMode: AgendaViewMode.timeline));
       case ScheduleMoreAction.createAgenda:
         unawaited(_createAgendaEntry());
+      case ScheduleMoreAction.toggleAgendaButton:
+        unawaited(_setAgendaButtonVisible());
       case ScheduleMoreAction.toggleStudentName:
         _toggleStudentNameVisibility();
       case ScheduleMoreAction.overlayPeers:
@@ -1256,6 +1267,78 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
     final entry = result.entry;
     if (entry == null) return;
     await _saveAgendaEntry(entry);
+  }
+
+  Future<void> _setAgendaButtonVisible({bool? visible}) async {
+    final settings = AppScope.of(context).settings;
+    final next = visible ?? !settings.scheduleAgendaButtonVisible;
+    await settings.setScheduleAgendaButtonVisible(next);
+    if (!mounted) return;
+    AppToast.show(context, next ? '已显示待办按钮' : '已隐藏待办按钮，可在「更多」中重新显示');
+  }
+
+  Future<void> _createAgendaTodoFromTray(DateTime date) async {
+    final entry = await pickAgendaCreationEntry(
+      context,
+      initialKind: AgendaEntryKind.todo,
+      defaultDate: date,
+      courseOptions: _agendaCourseOptions(),
+    );
+    if (entry == null || !mounted) return;
+    await _saveAgendaEntry(entry);
+  }
+
+  void _startAgendaButtonDrag(double right, double bottom) {
+    setState(() {
+      _draggingAgendaButton = true;
+      _agendaButtonRight = right;
+      _agendaButtonBottom = bottom;
+      _agendaButtonDragStartRight = right;
+      _agendaButtonDragStartBottom = bottom;
+    });
+  }
+
+  void _updateAgendaButtonDrag(
+    LongPressMoveUpdateDetails details,
+    BoxConstraints constraints,
+    double minBottom,
+  ) {
+    final size =
+        (_agendaButtonKey.currentContext?.findRenderObject() as RenderBox?)
+            ?.size ??
+        const Size(150, 44);
+    final maxRight = math.max(8.0, constraints.maxWidth - size.width - 8);
+    final maxBottom = math.max(8.0, constraints.maxHeight - size.height - 8);
+    final safeMinBottom = math.min(minBottom, maxBottom);
+    final right =
+        ((_agendaButtonDragStartRight ?? _agendaButtonRight ?? 16) -
+                details.offsetFromOrigin.dx)
+            .clamp(8.0, maxRight)
+            .toDouble();
+    final bottom =
+        ((_agendaButtonDragStartBottom ??
+                    _agendaButtonBottom ??
+                    safeMinBottom) -
+                details.offsetFromOrigin.dy)
+            .clamp(safeMinBottom, maxBottom)
+            .toDouble();
+    setState(() {
+      _agendaButtonRight = right;
+      _agendaButtonBottom = bottom;
+    });
+  }
+
+  void _endAgendaButtonDrag() {
+    final right = _agendaButtonRight;
+    final bottom = _agendaButtonBottom;
+    if (right != null && bottom != null) {
+      unawaited(
+        AppScope.of(
+          context,
+        ).settings.setScheduleAgendaButtonPosition(right, bottom),
+      );
+    }
+    setState(() => _draggingAgendaButton = false);
   }
 
   Future<void> _saveAgendaEntry(AgendaEntry entry) async {
@@ -1767,26 +1850,84 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
               ),
             );
             if (!isLarge) {
+              final settings = AppScope.of(context).settings;
+              final showAgendaButton =
+                  !_dayMode && settings.scheduleAgendaButtonVisible;
+              final approxSize = const Size(160, 44);
+              final maxApproxRight = math.max(
+                8.0,
+                constraints.maxWidth - approxSize.width - 8,
+              );
+              final maxApproxBottom = math.max(
+                8.0,
+                constraints.maxHeight - approxSize.height - 8,
+              );
+              final minBottom = math.min(bottomObstructed + 8, maxApproxBottom);
+              final right = _draggingAgendaButton && _agendaButtonRight != null
+                  ? _agendaButtonRight!
+                  : (settings.scheduleAgendaButtonRight ?? 16)
+                        .clamp(8.0, maxApproxRight)
+                        .toDouble();
+              final bottom =
+                  _draggingAgendaButton && _agendaButtonBottom != null
+                  ? _agendaButtonBottom!
+                  : (settings.scheduleAgendaButtonBottom ??
+                            bottomObstructed + 10)
+                        .clamp(minBottom, maxApproxBottom)
+                        .toDouble();
+              final today = AgendaEntry.dayOnly(agenda.today);
+              final weekEnd = trayWeekStart.add(const Duration(days: 6));
+              final todoDate =
+                  !today.isBefore(trayWeekStart) && !today.isAfter(weekEnd)
+                  ? today
+                  : trayWeekStart;
               return Stack(
                 children: [
                   Positioned.fill(child: scheduleBody),
-                  if (!_dayMode)
+                  if (showAgendaButton)
                     Positioned(
-                      right: 16,
-                      bottom: bottomObstructed + 10,
-                      child: ScheduleAgendaButton(
-                        weekStart: trayWeekStart,
-                        onPressed: () => unawaited(
-                          showScheduleAgendaSheet(
-                            context,
-                            weekStart: trayWeekStart,
-                            onOpenEntry: (entry) =>
-                                _openAgendaEditor(entry, allowDelete: true),
-                            onToggleEntry: (entry) =>
-                                unawaited(agenda.toggleDone(entry.id)),
-                            onOpenAgenda: () => unawaited(
-                              _openAgendaCalendar(
-                                initialMode: AgendaViewMode.grouped,
+                      right: right,
+                      bottom: bottom,
+                      child: GestureDetector(
+                        key: _agendaButtonKey,
+                        behavior: HitTestBehavior.opaque,
+                        onLongPressStart: (_) =>
+                            _startAgendaButtonDrag(right, bottom),
+                        onLongPressMoveUpdate: (details) =>
+                            _updateAgendaButtonDrag(
+                              details,
+                              constraints,
+                              minBottom,
+                            ),
+                        onLongPressEnd: (_) => _endAgendaButtonDrag(),
+                        child: ScheduleAgendaButton(
+                          weekStart: trayWeekStart,
+                          onDelete: () => unawaited(
+                            _setAgendaButtonVisible(visible: false),
+                          ),
+                          onPressed: () => unawaited(
+                            showScheduleAgendaSheet(
+                              context,
+                              weekStart: trayWeekStart,
+                              onOpenEntry: (entry) =>
+                                  _openAgendaEditor(entry, allowDelete: true),
+                              onToggleEntry: (entry) =>
+                                  unawaited(agenda.toggleDone(entry.id)),
+                              onAddTodo: () {
+                                WidgetsBinding.instance.addPostFrameCallback((
+                                  _,
+                                ) {
+                                  if (mounted) {
+                                    unawaited(
+                                      _createAgendaTodoFromTray(todoDate),
+                                    );
+                                  }
+                                });
+                              },
+                              onOpenAgenda: () => unawaited(
+                                _openAgendaCalendar(
+                                  initialMode: AgendaViewMode.grouped,
+                                ),
                               ),
                             ),
                           ),

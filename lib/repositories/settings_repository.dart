@@ -282,6 +282,15 @@ abstract class SettingsRepository extends Repository {
   bool get scheduleExtraScroll;
   Future<void> setScheduleExtraScroll(bool value);
 
+  /// 课表右下角待办悬浮按钮是否显示；隐藏后可从「更多」菜单重新显示。
+  bool get scheduleAgendaButtonVisible;
+  Future<void> setScheduleAgendaButtonVisible(bool value);
+
+  /// 待办悬浮按钮距离右 / 底边的位置（逻辑像素）；空值表示使用默认位置。
+  double? get scheduleAgendaButtonRight;
+  double? get scheduleAgendaButtonBottom;
+  Future<void> setScheduleAgendaButtonPosition(double right, double bottom);
+
   /// 课表行高的取值方式：均分（一屏显示，默认）、自适应或自定义比例。
   ScheduleRowHeightMode get scheduleRowHeightMode;
   Future<void> setScheduleRowHeightMode(ScheduleRowHeightMode value);
@@ -698,6 +707,15 @@ class LocalSettingsRepository extends SettingsRepository {
   bool get scheduleExtraScroll => _scheduleExtraScroll;
 
   @override
+  bool get scheduleAgendaButtonVisible => _scheduleAgendaButtonVisible;
+
+  @override
+  double? get scheduleAgendaButtonRight => _scheduleAgendaButtonRight;
+
+  @override
+  double? get scheduleAgendaButtonBottom => _scheduleAgendaButtonBottom;
+
+  @override
   bool get overlapOffsetEnabled => _overlapOffsetEnabled;
 
   @override
@@ -875,6 +893,9 @@ class LocalSettingsRepository extends SettingsRepository {
   NavBarStyle _navBarStyle = NavBarStyle.floating;
   bool _contentUnderNavBar = true;
   bool _scheduleExtraScroll = false;
+  bool _scheduleAgendaButtonVisible = true;
+  double? _scheduleAgendaButtonRight;
+  double? _scheduleAgendaButtonBottom;
 
   /// 合法的进度底色值。
   static const _progressFillStyleValues = {'none', 'solid', 'gradient'};
@@ -1025,6 +1046,12 @@ class LocalSettingsRepository extends SettingsRepository {
       _contentUnderNavBar = false;
     }
     _scheduleExtraScroll = prefs.getBool(_scheduleExtraScrollKey) ?? false;
+    _scheduleAgendaButtonVisible =
+        prefs.getBool(_scheduleAgendaButtonVisibleKey) ?? true;
+    _scheduleAgendaButtonRight = prefs.getDouble(_scheduleAgendaButtonRightKey);
+    _scheduleAgendaButtonBottom = prefs.getDouble(
+      _scheduleAgendaButtonBottomKey,
+    );
     _showNowIndicator = prefs.getBool(_showNowIndicatorKey) ?? true;
     // 迁移：旧「四选一方案」拆分为「全列底色开关 + 进度底色」两个正交选项。
     final legacyStyle = prefs.getString(_todayColumnStyleKey);
@@ -1420,6 +1447,10 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _navBarStyleKey = 'nav_bar_style';
   static const _contentUnderNavBarKey = 'content_under_nav_bar';
   static const _scheduleExtraScrollKey = 'schedule_extra_scroll';
+  static const _scheduleAgendaButtonVisibleKey =
+      'schedule_agenda_button_visible';
+  static const _scheduleAgendaButtonRightKey = 'schedule_agenda_button_right';
+  static const _scheduleAgendaButtonBottomKey = 'schedule_agenda_button_bottom';
   static const _showNoteStarKey = 'show_note_star';
   static const _courseColorSchemeKey = 'course_color_scheme';
   static const _customCourseColorSetsKey = 'course_color_sets';
@@ -1960,6 +1991,30 @@ class LocalSettingsRepository extends SettingsRepository {
 
     final prefs = await _storage.open();
     await prefs.setBool(_scheduleExtraScrollKey, value);
+  }
+
+  @override
+  Future<void> setScheduleAgendaButtonVisible(bool value) async {
+    if (_scheduleAgendaButtonVisible == value) return;
+    _scheduleAgendaButtonVisible = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_scheduleAgendaButtonVisibleKey, value);
+  }
+
+  @override
+  Future<void> setScheduleAgendaButtonPosition(
+    double right,
+    double bottom,
+  ) async {
+    _scheduleAgendaButtonRight = right;
+    _scheduleAgendaButtonBottom = bottom;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setDouble(_scheduleAgendaButtonRightKey, right);
+    await prefs.setDouble(_scheduleAgendaButtonBottomKey, bottom);
   }
 
   @override

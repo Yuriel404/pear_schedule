@@ -28,6 +28,9 @@ enum ScheduleMoreAction {
   /// 新建日程。
   createAgenda,
 
+  /// 显示 / 隐藏课表右下角待办按钮。
+  toggleAgendaButton,
+
   /// 显示 / 隐藏姓名。
   toggleStudentName,
 
@@ -48,6 +51,7 @@ List<PopupMenuEntry<ScheduleMoreAction>> scheduleMoreMenuItems(
   bool hideStudentName = false,
   bool canOverlayPeers = false,
   bool peersVisible = false,
+  bool showAgendaButton = true,
 }) {
   return [
     // 周课表留在原页，日 / 月 / 清单进入独立日程页；不再维护第二套单日界面。
@@ -65,6 +69,15 @@ List<PopupMenuEntry<ScheduleMoreAction>> scheduleMoreMenuItems(
     const PopupMenuItem<ScheduleMoreAction>(
       value: ScheduleMoreAction.createAgenda,
       child: _MenuItemRow(icon: Icons.add_task_rounded, label: '新建日程'),
+    ),
+    PopupMenuItem<ScheduleMoreAction>(
+      value: ScheduleMoreAction.toggleAgendaButton,
+      child: _MenuItemRow(
+        icon: showAgendaButton
+            ? Icons.visibility_off_outlined
+            : Icons.visibility_outlined,
+        label: showAgendaButton ? '隐藏待办按钮' : '显示待办按钮',
+      ),
     ),
     // 视图切换放在前三项之内：它是"看什么"，比"怎么分享"更常用，
     // 也给周次栏腾出横向空间。
@@ -143,6 +156,7 @@ class ScheduleMoreMenuButton extends StatelessWidget {
     this.hideStudentName = false,
     this.canOverlayPeers = false,
     this.peersVisible = false,
+    this.showAgendaButton = true,
   });
 
   final bool dayMode;
@@ -154,6 +168,7 @@ class ScheduleMoreMenuButton extends StatelessWidget {
   final bool hideStudentName;
   final bool canOverlayPeers;
   final bool peersVisible;
+  final bool showAgendaButton;
 
   /// 图标颜色。抬头卡上要走 Hero 智能前景色，工具条上走正文色。
   final Color? foreground;
@@ -190,6 +205,7 @@ class ScheduleMoreMenuButton extends StatelessWidget {
           hideStudentName: hideStudentName,
           canOverlayPeers: canOverlayPeers,
           peersVisible: peersVisible,
+          showAgendaButton: showAgendaButton,
         ),
       ),
     );

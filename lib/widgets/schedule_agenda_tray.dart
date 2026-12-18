@@ -15,6 +15,7 @@ class ScheduleAgendaTray extends StatefulWidget {
     required this.onOpenEntry,
     required this.onToggleEntry,
     required this.onOpenAgenda,
+    this.onAddTodo,
     this.initiallyExpanded = false,
   });
 
@@ -23,6 +24,7 @@ class ScheduleAgendaTray extends StatefulWidget {
   final ValueChanged<AgendaEntry> onOpenEntry;
   final ValueChanged<AgendaEntry> onToggleEntry;
   final VoidCallback onOpenAgenda;
+  final VoidCallback? onAddTodo;
   final bool initiallyExpanded;
 
   @override
@@ -197,8 +199,23 @@ class _ScheduleAgendaTrayState extends State<ScheduleAgendaTray> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(10, 0, 8, 4),
                   child: Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
                     children: [
+                      if (widget.onAddTodo != null)
+                        TextButton.icon(
+                          key: const ValueKey('schedule-agenda-tray-add'),
+                          onPressed: widget.onAddTodo,
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(0, 36),
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          icon: const Icon(Icons.add_rounded, size: 16),
+                          label: const Text(
+                            '新建待办',
+                            style: TextStyle(fontSize: 12.5),
+                          ),
+                        ),
+                      const Spacer(),
                       TextButton(
                         key: const ValueKey('schedule-agenda-tray-open'),
                         onPressed: widget.onOpenAgenda,
@@ -357,10 +374,12 @@ class ScheduleAgendaButton extends StatelessWidget {
     super.key,
     required this.weekStart,
     required this.onPressed,
+    this.onDelete,
   });
 
   final DateTime weekStart;
   final VoidCallback onPressed;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -390,55 +409,76 @@ class ScheduleAgendaButton extends StatelessWidget {
           elevation: 4,
           shadowColor: AppColors.shadow(context),
           borderRadius: BorderRadius.circular(999),
-          child: InkWell(
-            key: const ValueKey('schedule-agenda-button'),
-            onTap: onPressed,
-            borderRadius: BorderRadius.circular(999),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.checklist_rounded,
-                    size: 18,
-                    color: AppColors.accentDeep(context),
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textPrimary(context),
-                    ),
-                  ),
-                  if (overdueCount > 0) ...[
-                    const SizedBox(width: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 5,
-                        vertical: 1,
+          clipBehavior: Clip.antiAlias,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              InkWell(
+                key: const ValueKey('schedule-agenda-button'),
+                onTap: onPressed,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(13, 10, 8, 10),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.checklist_rounded,
+                        size: 18,
+                        color: AppColors.accentDeep(context),
                       ),
-                      decoration: BoxDecoration(
-                        color: AppColors.danger(
-                          context,
-                        ).withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        '逾期 $overdueCount',
+                      const SizedBox(width: 6),
+                      Text(
+                        label,
                         style: TextStyle(
-                          fontSize: 10.5,
+                          fontSize: 12.5,
                           fontWeight: FontWeight.w700,
-                          color: AppColors.danger(context),
+                          color: AppColors.textPrimary(context),
                         ),
                       ),
-                    ),
-                  ],
-                ],
+                      if (overdueCount > 0) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5,
+                            vertical: 1,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.danger(
+                              context,
+                            ).withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            '逾期 $overdueCount',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.danger(context),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
               ),
-            ),
+              if (onDelete != null)
+                Tooltip(
+                  message: '隐藏待办按钮',
+                  child: InkWell(
+                    key: const ValueKey('schedule-agenda-delete'),
+                    onTap: onDelete,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(2, 10, 10, 10),
+                      child: Icon(
+                        Icons.close_rounded,
+                        size: 16,
+                        color: AppColors.textSecondary(context),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
           ),
         );
       },
@@ -453,6 +493,7 @@ Future<void> showScheduleAgendaSheet(
   required ValueChanged<AgendaEntry> onOpenEntry,
   required ValueChanged<AgendaEntry> onToggleEntry,
   required VoidCallback onOpenAgenda,
+  VoidCallback? onAddTodo,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -470,6 +511,12 @@ Future<void> showScheduleAgendaSheet(
             onOpenEntry(entry);
           },
           onToggleEntry: onToggleEntry,
+          onAddTodo: onAddTodo == null
+              ? null
+              : () {
+                  Navigator.of(sheetContext).pop();
+                  onAddTodo();
+                },
           onOpenAgenda: () {
             Navigator.of(sheetContext).pop();
             onOpenAgenda();

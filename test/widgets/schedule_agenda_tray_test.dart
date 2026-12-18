@@ -83,6 +83,8 @@ void main() {
     final opened = <String>[];
     final toggled = <String>[];
     var openedAgenda = 0;
+    var addedTodo = 0;
+    var deletedButton = 0;
     await tester.pumpWidget(
       AppScope(
         dependencies: dependencies,
@@ -94,12 +96,17 @@ void main() {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  ScheduleAgendaButton(weekStart: weekStart, onPressed: () {}),
+                  ScheduleAgendaButton(
+                    weekStart: weekStart,
+                    onPressed: () {},
+                    onDelete: () => deletedButton += 1,
+                  ),
                   ScheduleAgendaTray(
                     weekStart: weekStart,
                     onOpenEntry: (entry) => opened.add(entry.id),
                     onToggleEntry: (entry) => toggled.add(entry.id),
                     onOpenAgenda: () => openedAgenda += 1,
+                    onAddTodo: () => addedTodo += 1,
                   ),
                 ],
               ),
@@ -131,6 +138,10 @@ void main() {
       findsOneWidget,
     );
 
+    await tester.tap(find.byKey(const ValueKey('schedule-agenda-delete')));
+    await tester.pump();
+    expect(deletedButton, 1);
+
     await tester.tap(find.byKey(const ValueKey('schedule-agenda-tray-toggle')));
     await tester.pumpAndSettle();
     expect(find.text('本周作业'), findsOneWidget);
@@ -154,6 +165,14 @@ void main() {
     await tester.tap(eventRow);
     await tester.pump();
     expect(opened, [weekEvent.id]);
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('schedule-agenda-tray-add')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('schedule-agenda-tray-add')));
+    await tester.pump();
+    expect(addedTodo, 1);
 
     await tester.tap(find.byKey(const ValueKey('schedule-agenda-tray-open')));
     await tester.pump();

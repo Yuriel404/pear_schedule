@@ -51,6 +51,14 @@ class SettingsViewModel extends ViewModel {
   bool get scheduleExtraScroll => _settings.scheduleExtraScroll;
   Future<void> Function(bool) get setScheduleExtraScroll =>
       _settings.setScheduleExtraScroll;
+  bool get scheduleAgendaButtonVisible => _settings.scheduleAgendaButtonVisible;
+  double? get scheduleAgendaButtonRight => _settings.scheduleAgendaButtonRight;
+  double? get scheduleAgendaButtonBottom =>
+      _settings.scheduleAgendaButtonBottom;
+  Future<void> Function(bool) get setScheduleAgendaButtonVisible =>
+      _settings.setScheduleAgendaButtonVisible;
+  Future<void> Function(double, double) get setScheduleAgendaButtonPosition =>
+      _settings.setScheduleAgendaButtonPosition;
   Future<void> Function(ScheduleRowHeightMode) get setScheduleRowHeightMode =>
       _settings.setScheduleRowHeightMode;
   Future<void> Function(double) get setScheduleRowHeightScale =>
