@@ -290,6 +290,8 @@ class _ScoresPageState extends State<ScoresPage> {
       );
     }
 
+    final cetScore = viewModel.isGraduateAccount ? null : viewModel.cetScore;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -344,19 +346,9 @@ class _ScoresPageState extends State<ScoresPage> {
           ),
         ],
         if (!viewModel.isGraduateAccount) ...[
-          _GlobalStatsPanel(
-            stats: globalStats,
-            cetScore: viewModel.cetScore,
-            includeCetScore: viewModel.includeCetScore,
-            onCetChanged: (value) {
-              if (!mounted) {
-                return;
-              }
-              setState(() {
-                viewModel.includeCetScore = value;
-              });
-            },
-          ),
+          // 只固定「已勾选课程统计」；四六级成绩放在下面的滚动列表顶部，
+          // 跟随学期卡片一起滚动。
+          _GlobalStatsPanel(stats: globalStats),
           const SizedBox(height: 14),
         ],
         Expanded(
@@ -366,9 +358,24 @@ class _ScoresPageState extends State<ScoresPage> {
             onRefresh: _syncCourseTeachers,
             child: ListView.builder(
               physics: const AlwaysScrollableScrollPhysics(),
-              itemCount: semesters.length,
+              itemCount: semesters.length + (cetScore != null ? 1 : 0),
               itemBuilder: (context, index) {
-                final semester = semesters[index];
+                if (cetScore != null && index == 0) {
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 20),
+                    child: _CetScoreCard(
+                      cetScore: cetScore,
+                      includeCetScore: viewModel.includeCetScore,
+                      onCetChanged: (value) {
+                        if (!mounted) return;
+                        setState(() {
+                          viewModel.includeCetScore = value;
+                        });
+                      },
+                    ),
+                  );
+                }
+                final semester = semesters[index - (cetScore != null ? 1 : 0)];
                 final entries = groupedScores[semester] ?? const <ScoreEntry>[];
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 20),
@@ -389,7 +396,7 @@ class _ScoresPageState extends State<ScoresPage> {
   }
 }
 
-class _SemesterSection extends StatefulWidget {
+class _SemesterSection extends StatelessWidget {
   const _SemesterSection({
     required this.semester,
     required this.entries,
@@ -405,24 +412,14 @@ class _SemesterSection extends StatefulWidget {
   final Future<void> Function(ScoreEntry entry) onEdit;
 
   @override
-  State<_SemesterSection> createState() => _SemesterSectionState();
-}
-
-class _SemesterSectionState extends State<_SemesterSection> {
-  late final ScoresViewModel viewModel = AppScope.of(context).scores;
-
-  // 默认展开：学期卡点开之后，用户最先想看的就是本学期的均分与 GPA，
-  // 再点多一次「成绩统计」反而多此一举；需要腾空间时仍可手动收起。
-  bool _statsExpanded = true;
-
-  @override
   Widget build(BuildContext context) {
+    final viewModel = AppScope.of(context).scores;
     final isGraduateAccount = viewModel.isGraduateAccount;
     final cardColor = AppColors.card(context);
     final textPrimary = AppColors.textPrimary(context);
     final textSecondary = AppColors.textSecondary(context);
     final dividerColor = AppColors.divider(context);
-    final stats = viewModel.buildStats(widget.entries);
+    final stats = viewModel.buildStats(entries);
     return Container(
       decoration: BoxDecoration(
         color: cardColor,
@@ -457,7 +454,7 @@ class _SemesterSectionState extends State<_SemesterSection> {
             children: [
               Expanded(
                 child: Text(
-                  widget.semester,
+                  semester,
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
@@ -469,8 +466,8 @@ class _SemesterSectionState extends State<_SemesterSection> {
               Text(
                 // 「显示全部记录」时这里是记录条数，按门称呼会误导。
                 viewModel.showAllScoreRecords
-                    ? '${widget.entries.length} 条'
-                    : '${widget.entries.length} 门',
+                    ? '${entries.length} 条'
+                    : '${entries.length} 门',
                 style: TextStyle(
                   fontSize: 11,
                   color: textSecondary,
@@ -481,92 +478,41 @@ class _SemesterSectionState extends State<_SemesterSection> {
           ),
           children: [
             if (!isGraduateAccount) ...[
-              InkWell(
-                borderRadius: BorderRadius.circular(12),
-                onTap: () {
-                  if (!mounted) {
-                    return;
-                  }
-                  setState(() {
-                    _statsExpanded = !_statsExpanded;
-                  });
-                },
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.calculate_outlined,
-                        size: 16,
-                        color: textSecondary,
+              // 直接展示三个统计胶囊：不再用「成绩统计」折叠行包一层，
+              // 学期卡展开后一眼就能看到总学分 / 平均分 / GPA。
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    _StatChip(
+                      label: '总学分',
+                      value: stats.totalCredits.toStringAsFixed(
+                        stats.totalCredits % 1 == 0 ? 0 : 1,
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          '成绩统计',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: textPrimary,
-                          ),
-                        ),
-                      ),
-                      Text(
-                        stats.averageScore == null
-                            ? '--'
-                            : '均分 ${stats.averageScore!.toStringAsFixed(2)}',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: textSecondary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      Icon(
-                        _statsExpanded
-                            ? Icons.expand_less_rounded
-                            : Icons.expand_more_rounded,
-                        color: textSecondary,
-                        size: 18,
-                      ),
-                    ],
-                  ),
+                    ),
+                    _StatChip(
+                      label: '平均分',
+                      value: stats.averageScore == null
+                          ? '--'
+                          : stats.averageScore!.toStringAsFixed(2),
+                    ),
+                    _StatChip(
+                      label: 'GPA',
+                      value: stats.gpa == null
+                          ? '--'
+                          : stats.gpa!.toStringAsFixed(2),
+                    ),
+                  ],
                 ),
               ),
-              if (_statsExpanded)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      _StatChip(
-                        label: '总学分',
-                        value: stats.totalCredits.toStringAsFixed(
-                          stats.totalCredits % 1 == 0 ? 0 : 1,
-                        ),
-                      ),
-                      _StatChip(
-                        label: '平均分',
-                        value: stats.averageScore == null
-                            ? '--'
-                            : stats.averageScore!.toStringAsFixed(2),
-                      ),
-                      _StatChip(
-                        label: 'GPA',
-                        value: stats.gpa == null
-                            ? '--'
-                            : stats.gpa!.toStringAsFixed(2),
-                      ),
-                    ],
-                  ),
-                ),
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Divider(height: 1, thickness: 0.6, color: dividerColor),
               ),
             ],
-            for (var index = 0; index < widget.entries.length; index++) ...[
+            for (var index = 0; index < entries.length; index++) ...[
               if (index > 0)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
@@ -577,12 +523,12 @@ class _SemesterSectionState extends State<_SemesterSection> {
                   ),
                 ),
               _ScoreRow(
-                entry: widget.entries[index],
-                selected: widget.isSelected(widget.entries[index]),
+                entry: entries[index],
+                selected: isSelected(entries[index]),
                 onChanged: (selected) {
-                  widget.onChanged(widget.entries[index], selected);
+                  onChanged(entries[index], selected);
                 },
-                onEdit: () => widget.onEdit(widget.entries[index]),
+                onEdit: () => onEdit(entries[index]),
               ),
             ],
           ],
@@ -700,7 +646,6 @@ class _ScoreRow extends StatelessWidget {
                         courseCode: entry.courseCode,
                         courseName: entry.title,
                         compact: true,
-                        showIcon: false,
                       ),
                   ],
                 ),
@@ -793,17 +738,9 @@ class _StatChip extends StatelessWidget {
 }
 
 class _GlobalStatsPanel extends StatelessWidget {
-  const _GlobalStatsPanel({
-    required this.stats,
-    required this.cetScore,
-    required this.includeCetScore,
-    required this.onCetChanged,
-  });
+  const _GlobalStatsPanel({required this.stats});
 
   final SemesterStats stats;
-  final CetScoreEntry? cetScore;
-  final bool includeCetScore;
-  final ValueChanged<bool> onCetChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -871,63 +808,76 @@ class _GlobalStatsPanel extends StatelessWidget {
               ),
             ],
           ),
-          if (cetScore != null) ...[
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              decoration: BoxDecoration(
-                color: AppColors.cardSoft(context),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Row(
-                children: [
-                  Checkbox(
-                    value: includeCetScore,
-                    onChanged: (value) => onCetChanged(value ?? false),
-                    visualDensity: const VisualDensity(
-                      horizontal: -4,
-                      vertical: -4,
-                    ),
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ],
+      ),
+    );
+  }
+}
+
+/// 四六级成绩卡片：放在滚动内容最顶部，跟随学期列表一起滚动。
+///
+/// 勾选状态仍计入上方固定的「已勾选课程统计」总学分 / 平均分 / GPA。
+class _CetScoreCard extends StatelessWidget {
+  const _CetScoreCard({
+    required this.cetScore,
+    required this.includeCetScore,
+    required this.onCetChanged,
+  });
+
+  final CetScoreEntry cetScore;
+  final bool includeCetScore;
+  final ValueChanged<bool> onCetChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppColors.cardSoft(context),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [
+          Checkbox(
+            value: includeCetScore,
+            onChanged: (value) => onCetChanged(value ?? false),
+            visualDensity: const VisualDensity(horizontal: -4, vertical: -4),
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '四六级成绩',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary(context),
                   ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '四六级成绩',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.textPrimary(context),
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${cetScore!.examLevel} ${cetScore!.totalScore} | 折算 ${cetScore!.normalizedScore.toStringAsFixed(2)} | 学分 8',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.textSecondary(context),
-                          ),
-                        ),
-                      ],
-                    ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${cetScore.examLevel} ${cetScore.totalScore} | 折算 ${cetScore.normalizedScore.toStringAsFixed(2)} | 学分 8',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textSecondary(context),
                   ),
-                  if (cetScore!.examDate.isNotEmpty)
-                    Text(
-                      cetScore!.examDate,
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.textSecondary(context),
-                      ),
-                    ),
-                ],
+                ),
+              ],
+            ),
+          ),
+          if (cetScore.examDate.isNotEmpty)
+            Text(
+              cetScore.examDate,
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textSecondary(context),
               ),
             ),
-          ],
         ],
       ),
     );

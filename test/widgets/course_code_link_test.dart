@@ -22,7 +22,7 @@ void main() {
     );
 
     expect(find.text('课程编号 10063001'), findsOneWidget);
-    expect(find.byIcon(Icons.menu_book_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.menu_book_outlined), findsNothing);
 
     await tester.tap(find.text('课程编号 10063001'));
     await tester.pumpAndSettle();
@@ -65,7 +65,7 @@ void main() {
     expect(button.style?.alignment, Alignment.centerLeft);
   });
 
-  testWidgets('可以关掉书本图标，只保留编号链接', (tester) async {
+  testWidgets('紧凑样式只保留编号链接，不带书本图标', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(
         home: Scaffold(
@@ -73,7 +73,6 @@ void main() {
             courseCode: '10063001',
             courseName: '数据结构',
             compact: true,
-            showIcon: false,
           ),
         ),
       ),

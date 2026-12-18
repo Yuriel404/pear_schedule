@@ -6,7 +6,7 @@ import 'package:njust_schedule/services/njust_jwc_service.dart';
 import 'package:njust_schedule/services/preferences_service.dart';
 
 /// 考试「考完就消失」的防护：
-/// - 教务不再返回的已考完考试继续留在列表里，供置灰/划线展示；
+/// - 教务不再返回的已考完考试继续留在列表里，供弱化展示；
 /// - 尚未考完的考试若被教务移除（取消/改期），不应当作历史记录留着；
 /// - 教务偶发空列表时不能抹掉本地已有记录。
 void main() {

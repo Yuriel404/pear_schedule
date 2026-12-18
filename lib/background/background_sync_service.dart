@@ -465,7 +465,7 @@ class BackgroundSyncService {
     }
 
     _fetchedExams = latest.length;
-    // 教务可能在考试结束后不再返回该场；保留已考完的旧记录，列表里置灰
+    // 教务可能在考试结束后不再返回该场；保留已考完的旧记录，列表里弱化
     // 展示，而不是让它们随下一次刷新消失。前台刷新走同一份合并逻辑。
     await _writeExams(
       LocalExamsRepository.mergeRetainedPastExams(
