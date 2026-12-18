@@ -9,6 +9,7 @@ import '../viewmodels/custom_courses_view_model.dart';
 import '../viewmodels/schedule_view_model.dart' show ScheduleViewModel;
 import '../data/schedule_data.dart';
 import '../models/course_block_data.dart';
+import '../models/course_schedule_dates.dart';
 import '../models/section_clock.dart';
 import '../models/week_spec.dart';
 import '../widgets/app_empty_state.dart';
@@ -432,17 +433,24 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
   late final TextEditingController _teacherController;
   late final TextEditingController _weeksController;
 
+  /// 当前选中的教学周；它和 [_weeksController] 保持同一份内容，
+  /// 但界面只提供可点选的周按钮 / 日期，不再让用户手写 `1-8,10`。
+  late Set<int> _selectedWeeks;
+
+  _WeekPickMode _weekPickMode = _WeekPickMode.weeks;
+
+  /// 底部日期预览是否展开全部上课日期。
+  bool _showAllPreviewDates = false;
+
   // 每个输入框显式持有焦点节点：保存、返回、折叠选填区时可以直接释放它们，
   // 也让「下一项」的焦点顺序与屏幕上的阅读顺序一致。
   final FocusNode _titleFocus = FocusNode(debugLabel: 'course-title');
   final FocusNode _locationFocus = FocusNode(debugLabel: 'course-location');
   final FocusNode _teacherFocus = FocusNode(debugLabel: 'course-teacher');
-  final FocusNode _weeksFocus = FocusNode(debugLabel: 'course-weeks');
   final FocusNode _noteFocus = FocusNode(debugLabel: 'course-note');
   final FocusNode _noteWeekFocus = FocusNode(debugLabel: 'course-note-weeks');
 
-  /// 备注是唯一的选填长文本区。新增课程时默认收起，避免把地点、时间这些
-  /// 重要字段挤到屏幕外；编辑已有备注的课程时自动展开。
+  /// 备注输入框默认隐藏，只有用户点「添加备注」才出现。
   bool _showNotes = false;
 
   /// 已收集的备注条目：全学期一条 + 若干按周备注。
@@ -536,12 +544,12 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
         _noteEntries.add(_NoteEntry(text: entry.key, weeks: entry.value));
       }
     }
-    _showNotes = _noteEntries.isNotEmpty;
     _weeksController = TextEditingController(
       text: course != null
           ? viewModel.weeksToInput(course.activeWeeks)
           : viewModel.weeksToInput(widget.initialWeeks ?? const [1]),
     );
+    _selectedWeeks = viewModel.parseWeeks(_weeksController.text).toSet();
     _dayIndex = course?.dayIndex ?? widget.initialDayIndex ?? 0;
     _initSchedule(course);
     // 初值确定后再算指纹，作为「尚未修改」的基准。
@@ -574,7 +582,6 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
       _titleFocus,
       _locationFocus,
       _teacherFocus,
-      _weeksFocus,
       _noteFocus,
       _noteWeekFocus,
     ]) {
@@ -633,14 +640,6 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
                   onSelected: (value) =>
                       _applySuggestion(_teacherController, value),
                 ),
-              const SizedBox(height: 12),
-              _Field(
-                controller: _weeksController,
-                focusNode: _weeksFocus,
-                label: '上课周次',
-                hintText: '例如 1-8,10,12-16',
-                textInputAction: TextInputAction.done,
-              ),
             ],
           ),
         ),
@@ -660,14 +659,18 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
                 ],
                 onChanged: (value) => setState(() => _dayIndex = value!),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
+              _buildWeekSelector(context),
+              const SizedBox(height: 16),
               _buildTimeFields(),
             ],
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 10),
         _buildNotesSection(),
-        const SizedBox(height: 18),
+        const SizedBox(height: 10),
+        _buildPreviewCard(context),
+        const SizedBox(height: 16),
         SizedBox(
           width: double.infinity,
           child: FilledButton(
@@ -719,76 +722,503 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
     _dismissKeyboard();
   }
 
-  /// 备注是唯一的选填长文本区：标题行常驻，内容默认收起。
+  DateTime? _semesterStartDateOf(BuildContext context) =>
+      AppScope.maybeOf(context)?.schedule.semesterStartDate;
+
+  List<CourseOccurrenceDate> _selectedOccurrenceDates(BuildContext context) =>
+      CourseScheduleDates.datesFor(
+        semesterStartDate: _semesterStartDateOf(context),
+        weeks: _selectedWeeks,
+        dayIndex: _dayIndex,
+      );
+
+  void _setSelectedWeeks(Set<int> weeks) {
+    final normalized = weeks
+        .where((week) => week >= 1 && week <= ScheduleViewModel.maxWeek)
+        .toSet();
+    final text = WeekSpec.format(normalized);
+    _weeksController.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    setState(() {
+      _selectedWeeks = normalized;
+      if (normalized.isEmpty) _showAllPreviewDates = false;
+    });
+  }
+
+  void _toggleWeek(int week) {
+    final next = {..._selectedWeeks};
+    if (!next.add(week)) next.remove(week);
+    _setSelectedWeeks(next);
+  }
+
+  bool _isWeekRange(int end) =>
+      _selectedWeeks.length == end &&
+      _selectedWeeks.every((week) => week >= 1 && week <= end);
+
+  /// 周次与日期两种入口共用 [_selectedWeeks]：切到按日期时展示的仍是
+  /// 同一批课，只是把「第 3 周」翻译成「9月21日」，方便核对真实日期。
+  Widget _buildWeekSelector(BuildContext context) {
+    final startDate = _semesterStartDateOf(context);
+    final currentWeek = AppScope.maybeOf(context)?.schedule.selectedWeek;
+    final dates = _selectedOccurrenceDates(context);
+    final selectedText = _selectedWeeks.isEmpty
+        ? '尚未选择'
+        : '已选 ${_selectedWeeks.length} 周';
+    final labelStyle = TextStyle(
+      fontSize: 13,
+      fontWeight: FontWeight.w600,
+      color: AppColors.textPrimary(context),
+    );
+    final hintStyle = TextStyle(
+      fontSize: 12,
+      height: 1.4,
+      color: AppColors.textSecondary(context),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text('上课周次', style: labelStyle),
+            const Spacer(),
+            Text(selectedText, style: hintStyle),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            if (currentWeek != null)
+              _QuickChoiceChip(
+                key: const ValueKey('week-preset-current'),
+                label: '本周 · 第$currentWeek周',
+                selected:
+                    _selectedWeeks.length == 1 &&
+                    _selectedWeeks.contains(currentWeek),
+                onSelected: (_) => _setSelectedWeeks({currentWeek}),
+              ),
+            _QuickChoiceChip(
+              key: const ValueKey('week-preset-1-16'),
+              label: '1-16周',
+              selected: _isWeekRange(16),
+              onSelected: (_) => _setSelectedWeeks({
+                for (var week = 1; week <= 16; week++) week,
+              }),
+            ),
+            _QuickChoiceChip(
+              key: const ValueKey('week-preset-1-18'),
+              label: '1-18周',
+              selected: _isWeekRange(18),
+              onSelected: (_) => _setSelectedWeeks({
+                for (var week = 1; week <= 18; week++) week,
+              }),
+            ),
+            if (_selectedWeeks.isNotEmpty)
+              TextButton(
+                key: const ValueKey('week-clear'),
+                onPressed: () => _setSelectedWeeks({}),
+                child: const Text('清空'),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          width: double.infinity,
+          child: SegmentedButton<_WeekPickMode>(
+            showSelectedIcon: false,
+            style: _segmentStyle(context),
+            segments: [
+              const ButtonSegment(
+                value: _WeekPickMode.weeks,
+                label: Text('按周'),
+              ),
+              ButtonSegment(
+                value: _WeekPickMode.dates,
+                label: const Text('按日期'),
+                enabled: startDate != null,
+              ),
+            ],
+            selected: {_weekPickMode},
+            onSelectionChanged: (selection) {
+              final mode = selection.first;
+              if (mode == _WeekPickMode.dates && startDate == null) return;
+              setState(() => _weekPickMode = mode);
+            },
+          ),
+        ),
+        const SizedBox(height: 10),
+        if (_weekPickMode == _WeekPickMode.weeks)
+          _buildWeekChips()
+        else
+          _buildDateMode(context, startDate, dates),
+        if (startDate == null) ...[
+          const SizedBox(height: 6),
+          Text('未设置学期开始日期，暂时只能按周选择；设置后可切换「按日期」。', style: hintStyle),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildWeekChips() {
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (var week = 1; week <= ScheduleViewModel.maxWeek; week++)
+          _QuickChoiceChip(
+            key: ValueKey('week-chip-$week'),
+            label: '第$week周',
+            selected: _selectedWeeks.contains(week),
+            onSelected: (_) => _toggleWeek(week),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildDateMode(
+    BuildContext context,
+    DateTime? startDate,
+    List<CourseOccurrenceDate> dates,
+  ) {
+    if (startDate == null) {
+      return Text(
+        '先设置学期开始日期，才能把日期换算成教学周。',
+        style: TextStyle(fontSize: 12, color: AppColors.textSecondary(context)),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (dates.isEmpty)
+          Text(
+            '还没有选择日期。点「添加日期」从日历中选，选过的日期可逐个删除。',
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.4,
+              color: AppColors.textSecondary(context),
+            ),
+          )
+        else
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final occurrence in dates)
+                InputChip(
+                  key: ValueKey('date-chip-${occurrence.week}'),
+                  visualDensity: VisualDensity.compact,
+                  backgroundColor: AppColors.cardSoft(context),
+                  selectedColor: AppColors.accentTint(context),
+                  side: BorderSide.none,
+                  shape: const StadiumBorder(),
+                  label: Text(
+                    '${CourseScheduleDates.dateLabel(occurrence.date)} '
+                    '${CourseScheduleDates.weekdayLabel(_dayIndex)}',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  deleteButtonTooltipMessage:
+                      '移除 ${CourseScheduleDates.dateLabel(occurrence.date)}',
+                  onDeleted: () => _setSelectedWeeks(
+                    {..._selectedWeeks}..remove(occurrence.week),
+                  ),
+                ),
+            ],
+          ),
+        const SizedBox(height: 6),
+        Text(
+          '只可选择${CourseScheduleDates.weekdayLabel(_dayIndex)}的日期；'
+          '要换星期请先改上方「星期」。',
+          style: TextStyle(
+            fontSize: 11.5,
+            height: 1.4,
+            color: AppColors.textSecondary(context),
+          ),
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          key: const ValueKey('course-add-date'),
+          onPressed: _pickCourseDate,
+          icon: const Icon(Icons.calendar_month_outlined, size: 18),
+          label: const Text('添加日期'),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _pickCourseDate() async {
+    final startDate = _semesterStartDateOf(context);
+    if (startDate == null) {
+      _showError('请先在设置中同步学期开始日期');
+      return;
+    }
+    final firstDate = DateTime(startDate.year, startDate.month, startDate.day);
+    final lastDate = firstDate.add(
+      const Duration(days: CourseScheduleDates.maxWeek * 7 - 1),
+    );
+    // 日历默认停在当前星期对应的下一天：新课程落在当前周或下一周，
+    // 选过的课程则从最后一个已选周的下一周继续往后选。
+    final sortedWeeks = _selectedWeeks.toList()..sort();
+    var initialWeek = sortedWeeks.isEmpty
+        ? 1
+        : (sortedWeeks.last < CourseScheduleDates.maxWeek
+              ? sortedWeeks.last + 1
+              : sortedWeeks.first);
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    if (sortedWeeks.isEmpty) {
+      initialWeek =
+          CourseScheduleDates.locate(
+            semesterStartDate: firstDate,
+            date: today,
+          )?.week ??
+          1;
+      final sameWeekDate = CourseScheduleDates.dateFor(
+        semesterStartDate: firstDate,
+        week: initialWeek,
+        dayIndex: _dayIndex,
+      );
+      if (sameWeekDate != null &&
+          sameWeekDate.isBefore(today) &&
+          initialWeek < CourseScheduleDates.maxWeek) {
+        initialWeek++;
+      }
+    }
+    var initial =
+        CourseScheduleDates.dateFor(
+          semesterStartDate: firstDate,
+          week: initialWeek,
+          dayIndex: _dayIndex,
+        ) ??
+        firstDate;
+    if (initial.isAfter(lastDate)) initial = firstDate;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: firstDate,
+      lastDate: lastDate,
+      helpText: '选择上课日期',
+      cancelText: '取消',
+      confirmText: '确定',
+    );
+    if (picked == null || !mounted) return;
+    final located = CourseScheduleDates.locate(
+      semesterStartDate: firstDate,
+      date: picked,
+    );
+    if (located == null) {
+      _showError('日期超出第 1-${CourseScheduleDates.maxWeek} 周范围');
+      return;
+    }
+    if (located.dayIndex != _dayIndex) {
+      final pickedWeekday = CourseScheduleDates.weekdayLabel(located.dayIndex);
+      final courseWeekday = CourseScheduleDates.weekdayLabel(_dayIndex);
+      _showError(
+        '${CourseScheduleDates.dateLabel(picked)}是$pickedWeekday，'
+        '当前课程是$courseWeekday；请先改星期，或选择$courseWeekday',
+      );
+      return;
+    }
+    if (_selectedWeeks.contains(located.week)) {
+      _showError('${CourseScheduleDates.dateLabel(picked)}已经在课程里了');
+      return;
+    }
+    _setSelectedWeeks({..._selectedWeeks, located.week});
+  }
+
+  /// 上课时间的统一预览文本；时间不合法时明确写「时间待调整」。
+  String _previewClockText() {
+    if (_onlineCourse) return '网课';
+    final end = _endMinuteResolved;
+    if (end <= _startMinute) return '时间待调整';
+    return SectionClock.clockText(_startMinute, end);
+  }
+
+  /// 底部常驻预览：第一条始终是完整的「M月D日 星期X HH:mm-HH:mm」。
   ///
-  /// 地点、老师、持续时间、周次都留在主表单里，不因为「精简」被藏起来。
-  Widget _buildNotesSection() {
-    final hasContent =
-        _noteEntries.isNotEmpty ||
-        _noteController.text.trim().isNotEmpty ||
-        _noteWeekController.text.trim().isNotEmpty;
-    final summary = _noteEntries.isNotEmpty
-        ? '已添加 ${_noteEntries.length} 条备注，点开可继续编辑'
-        : hasContent
-        ? '有尚未添加的备注草稿，点开继续填写'
-        : '全学期或按周备注，可不填';
-    final color = AppColors.textSecondary(context);
+  /// 多周时不把十几行堆在摘要里：主行给首课，次行给总次数与末课，需要时
+  /// 再展开全部日期。这样一眼能确认“到底哪一天、几点上”，又不会淹没表单。
+  Widget _buildPreviewCard(BuildContext context) {
+    final startDate = _semesterStartDateOf(context);
+    final occurrences = _selectedOccurrenceDates(context);
+    final weekday = CourseScheduleDates.weekdayLabel(_dayIndex);
+    final clock = _previewClockText();
+    final timeText = _onlineCourse ? '网课' : clock;
+    final String primaryText;
+    if (occurrences.isNotEmpty) {
+      primaryText = CourseScheduleDates.fullLine(
+        occurrences.first.date,
+        dayIndex: _dayIndex,
+        timeText: timeText,
+      );
+    } else if (startDate == null && _selectedWeeks.isNotEmpty) {
+      primaryText =
+          '第${WeekSpec.format(_selectedWeeks)}周  $weekday'
+          '${timeText.isEmpty ? '' : ' $timeText'}';
+    } else {
+      primaryText =
+          '请选择上课日期  $weekday'
+          '${timeText.isEmpty ? '' : ' $timeText'}';
+    }
+    final hintStyle = TextStyle(
+      fontSize: 12,
+      height: 1.4,
+      color: AppColors.textSecondary(context),
+    );
     return _EditorCard(
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          InkWell(
-            key: const ValueKey('custom-course-notes-toggle'),
-            borderRadius: BorderRadius.circular(12),
-            onTap: () {
-              // 收起前先释放备注框的焦点，避免输入框被移出树后键盘还停着。
-              _dismissKeyboard();
-              setState(() => _showNotes = !_showNotes);
-            },
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.sticky_note_2_outlined,
-                    size: 20,
-                    color: AppColors.accentDeep(context),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '备注（选填）',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.textPrimary(context),
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          summary,
-                          style: TextStyle(
-                            fontSize: 12,
-                            height: 1.4,
-                            color: color,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Icon(
-                    _showNotes
-                        ? Icons.expand_less_rounded
-                        : Icons.expand_more_rounded,
-                    color: color,
-                  ),
-                ],
+          Row(
+            children: [
+              Icon(
+                Icons.event_available_outlined,
+                size: 19,
+                color: AppColors.accentDeep(context),
               ),
+              const SizedBox(width: 8),
+              Text(
+                '上课日期预览',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary(context),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            primaryText,
+            key: const ValueKey('course-preview-primary'),
+            style: TextStyle(
+              fontSize: 15,
+              height: 1.35,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textPrimary(context),
             ),
           ),
-          if (_showNotes) ...[const SizedBox(height: 14), _buildNoteArea()],
+          if (occurrences.length > 1) ...[
+            const SizedBox(height: 4),
+            Text(
+              '共 ${occurrences.length} 次 · 末次 '
+              '${CourseScheduleDates.dateLabel(occurrences.last.date)} '
+              '${CourseScheduleDates.weekdayLabel(_dayIndex)}',
+              key: const ValueKey('course-preview-count'),
+              style: hintStyle,
+            ),
+            TextButton.icon(
+              key: const ValueKey('course-preview-toggle'),
+              onPressed: () =>
+                  setState(() => _showAllPreviewDates = !_showAllPreviewDates),
+              icon: Icon(
+                _showAllPreviewDates
+                    ? Icons.expand_less_rounded
+                    : Icons.expand_more_rounded,
+                size: 18,
+              ),
+              label: Text(
+                _showAllPreviewDates
+                    ? '收起全部日期'
+                    : '展开全部 ${occurrences.length} 个日期',
+              ),
+            ),
+            if (_showAllPreviewDates)
+              for (final occurrence in occurrences)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Text(
+                    CourseScheduleDates.fullLine(
+                      occurrence.date,
+                      dayIndex: _dayIndex,
+                      timeText: timeText,
+                    ),
+                    style: const TextStyle(fontSize: 13),
+                  ),
+                ),
+          ],
+          if (startDate == null && _selectedWeeks.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              '未设置学期开始日期，无法换算具体月日；可在设置里同步开学日期。',
+              key: const ValueKey('course-preview-missing-start'),
+              style: hintStyle,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// 备注输入区默认完全隐藏，只有点「添加备注」才出现。
+  ///
+  /// 已有备注仍以标签列出，便于删除；但不会一进页面就摆出两个输入框。
+  Widget _buildNotesSection() {
+    final color = AppColors.textSecondary(context);
+    if (!_showNotes && _noteEntries.isEmpty) {
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          key: const ValueKey('custom-course-notes-toggle'),
+          onPressed: () => setState(() => _showNotes = true),
+          icon: const Icon(Icons.add_comment_outlined, size: 18),
+          label: const Text('添加备注'),
+        ),
+      );
+    }
+    return _EditorCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '备注（选填）',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textPrimary(context),
+                  ),
+                ),
+              ),
+              TextButton(
+                key: const ValueKey('custom-course-notes-toggle'),
+                onPressed: () {
+                  // 收起前先释放备注框的焦点，避免输入框被移出树后键盘还停着。
+                  _dismissKeyboard();
+                  setState(() => _showNotes = !_showNotes);
+                },
+                child: Text(_showNotes ? '收起' : '添加备注'),
+              ),
+            ],
+          ),
+          if (_noteEntries.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (var index = 0; index < _noteEntries.length; index++)
+                  InputChip(
+                    label: Text(_noteEntryLabel(_noteEntries[index])),
+                    onDeleted: () =>
+                        setState(() => _noteEntries.removeAt(index)),
+                  ),
+              ],
+            ),
+          ],
+          if (_showNotes) ...[
+            const SizedBox(height: 10),
+            _buildNoteArea(),
+          ] else if (_noteEntries.isEmpty)
+            Text(
+              '点「添加备注」后可填写全学期或按周备注。',
+              style: TextStyle(fontSize: 12, height: 1.4, color: color),
+            ),
         ],
       ),
     );
@@ -916,22 +1346,7 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
         label: label,
         unit: _endUnit,
         onUnitChanged: _changeEndUnit,
-        child: _BareDropdown<int>(
-          value: _durationSections.clamp(1, maxCount),
-          items: [
-            for (var count = 1; count <= maxCount; count++)
-              DropdownMenuItem<int>(
-                value: count,
-                child: Text(
-                  _durationSectionsLabel(count),
-                  style: const TextStyle(fontSize: 15),
-                ),
-              ),
-          ],
-          onChanged: (value) {
-            if (value != null) _setDurationSections(value);
-          },
-        ),
+        child: _buildDurationSectionsPicker(maxCount),
       );
     }
     return _TimeValueField(
@@ -943,6 +1358,85 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
         onChanged: _setEndSection,
         showEndClock: true,
       ),
+    );
+  }
+
+  /// 持续节数：1/2/3/4 节直接点，超过 4 节从「更多」里选。
+  ///
+  /// 原来只给一个下拉，用户得先点开、再在一长列里找。常用长度铺成一排，
+  /// 一眼就知道两节连堂点是哪个；当前值下面仍写明下课时刻，避免只看数字。
+  Widget _buildDurationSectionsPicker(int maxCount) {
+    final current = _durationSections.clamp(1, maxCount);
+    final quickMax = maxCount < 4 ? maxCount : 4;
+    final secondary = AppColors.textSecondary(context);
+    final accent = AppColors.accentDeep(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            for (var count = 1; count <= quickMax; count++)
+              _QuickChoiceChip(
+                key: ValueKey('duration-preset-$count'),
+                label: '$count 节',
+                selected: current == count,
+                onSelected: (_) => _setDurationSections(count),
+              ),
+            if (maxCount > 4)
+              PopupMenuButton<int>(
+                key: const ValueKey('duration-more'),
+                initialValue: current > 4 ? current : null,
+                tooltip: '选择更多节数',
+                onSelected: _setDurationSections,
+                itemBuilder: (context) => [
+                  for (var count = 5; count <= maxCount; count++)
+                    PopupMenuItem<int>(
+                      value: count,
+                      child: Text(_durationSectionsLabel(count)),
+                    ),
+                ],
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: current > 4
+                        ? AppColors.accentTint(context)
+                        : AppColors.cardSoft(context),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        current > 4 ? '$current 节' : '更多',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: current > 4 ? accent : secondary,
+                        ),
+                      ),
+                      Icon(
+                        Icons.arrow_drop_down_rounded,
+                        size: 18,
+                        color: current > 4 ? accent : secondary,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Text(
+          _durationSectionsLabel(current),
+          style: TextStyle(fontSize: 12, color: secondary),
+        ),
+      ],
     );
   }
 
@@ -1304,7 +1798,10 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
       _noteEntries.add(_NoteEntry(text: text, weeks: weeks));
       _noteController.clear();
       _noteWeekController.clear();
+      // 收进一条备注后重新隐藏输入区，避免两个空输入框一直占着页面。
+      _showNotes = false;
     });
+    _dismissKeyboard();
     return true;
   }
 
@@ -1362,6 +1859,10 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
       setState(() => _timeError = timeError);
       return;
     }
+    if (_selectedWeeks.isEmpty) {
+      _showError('请至少选择一周或一个上课日期');
+      return;
+    }
     // 没点「添加」的备注内容在保存时自动收进列表，避免输入丢失。
     if (_noteController.text.trim().isNotEmpty && !await _addNoteEntry()) {
       return;
@@ -1410,6 +1911,9 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
     AppToast.show(context, message, error: true);
   }
 }
+
+/// 周次区的两种入口：按教学周点选，或按具体日期增删。
+enum _WeekPickMode { weeks, dates }
 
 /// 一个时间字段的输入单位：按钟点，或按节次。
 enum _TimeUnit { clock, section }
@@ -1483,6 +1987,48 @@ class _Field extends StatelessWidget {
         context,
         labelText: label,
         hintText: hintText,
+      ),
+    );
+  }
+}
+
+/// 一键选项胶囊：周次、常用时长共用，选中状态沿用全项目的强调色浅底。
+class _QuickChoiceChip extends StatelessWidget {
+  const _QuickChoiceChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onSelected,
+  });
+
+  final String label;
+  final bool selected;
+  final ValueChanged<bool> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = AppColors.accentDeep(context);
+    final secondary = AppColors.textSecondary(context);
+    return ChoiceChip(
+      label: Text(label),
+      selected: selected,
+      showCheckmark: false,
+      onSelected: onSelected,
+      visualDensity: VisualDensity.compact,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      backgroundColor: AppColors.cardSoft(context),
+      selectedColor: AppColors.accentTint(context),
+      side: BorderSide(
+        color: selected
+            ? accent.withValues(alpha: 0.45)
+            : AppColors.divider(context),
+      ),
+      shape: const StadiumBorder(),
+      labelPadding: const EdgeInsets.symmetric(horizontal: 2),
+      labelStyle: TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w600,
+        color: selected ? accent : secondary,
       ),
     );
   }

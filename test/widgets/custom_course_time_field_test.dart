@@ -151,17 +151,102 @@ void main() {
     expect(tester.testTextInput.isVisible, isTrue);
   });
 
-  testWidgets('地点与持续时间常驻主表单，只有备注默认收起且可展开', (tester) async {
+  testWidgets('地点与持续时间常驻主表单，备注默认完全隐藏，点添加备注才出现', (tester) async {
     await _pumpEditor(tester);
     expect(find.text('上课地点'), findsOneWidget);
     expect(find.text('持续时长'), findsOneWidget);
-    expect(find.text('备注（选填）'), findsOneWidget);
+    expect(find.text('添加备注'), findsOneWidget);
+    expect(find.text('备注（选填）'), findsNothing);
     expect(find.text('备注内容'), findsNothing);
+    expect(find.text('适用周次'), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('custom-course-notes-toggle')));
     await tester.pumpAndSettle();
     expect(find.text('备注内容'), findsOneWidget);
     expect(find.text('适用周次'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('custom-course-notes-toggle')));
+    await tester.pumpAndSettle();
+    expect(find.text('备注内容'), findsNothing);
+  });
+
+  testWidgets('持续 1/2/3/4 节可一键点选，并同步更新下课时间', (tester) async {
+    await _pumpEditor(
+      tester,
+      initialStartSection: 2,
+      size: const Size(400, 2400),
+    );
+    for (final count in [1, 2, 3, 4]) {
+      expect(find.byKey(ValueKey('duration-preset-$count')), findsOneWidget);
+    }
+    await tester.tap(find.byKey(const ValueKey('duration-preset-3')));
+    await tester.pump();
+    expect(find.text('3 节  12:15'), findsOneWidget);
+    expect(find.text('第 3-5 节，09:40-12:15，共 2 小时 35 分'), findsOneWidget);
+  });
+
+  testWidgets('周次可点选，底部始终显示具体日期；多周显示首课、次数与可展开列表', (tester) async {
+    await _pumpEditor(
+      tester,
+      size: const Size(400, 2600),
+      beforeOpen: (dependencies) async {
+        await dependencies.settingsRepository.setSemesterStartDate(
+          DateTime(2026, 9, 7),
+        );
+      },
+    );
+    expect(find.text('9月7日  星期一 08:00-09:35'), findsOneWidget);
+    expect(find.text('1-16周'), findsOneWidget);
+    expect(find.text('1-18周'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('week-chip-2')));
+    await tester.pump();
+    expect(find.text('9月7日  星期一 08:00-09:35'), findsOneWidget);
+    final countLine = tester.widget<Text>(
+      find.byKey(const ValueKey('course-preview-count')),
+    );
+    expect(countLine.data, contains('共 2 次'));
+    expect(countLine.data, contains('末次 9月14日 星期一'));
+
+    final toggle = find.byKey(const ValueKey('course-preview-toggle'));
+    await tester.ensureVisible(toggle);
+    await tester.pumpAndSettle();
+    await tester.tap(toggle);
+    await tester.pump();
+    expect(find.text('9月14日  星期一 08:00-09:35'), findsOneWidget);
+  });
+
+  testWidgets('按日期模式复用已选周次，可移除具体日期并打开日历', (tester) async {
+    await _pumpEditor(
+      tester,
+      size: const Size(400, 2600),
+      beforeOpen: (dependencies) async {
+        await dependencies.settingsRepository.setSemesterStartDate(
+          DateTime(2026, 9, 7),
+        );
+      },
+    );
+    await tester.tap(find.text('按日期'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('date-chip-1')), findsOneWidget);
+    expect(find.text('9月7日 星期一'), findsOneWidget);
+
+    final remove = find.byTooltip('移除 9月7日');
+    await tester.ensureVisible(remove);
+    await tester.pumpAndSettle();
+    await tester.tap(remove);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('date-chip-1')), findsNothing);
+    expect(find.text('还没有选择日期。点「添加日期」从日历中选，选过的日期可逐个删除。'), findsOneWidget);
+
+    final addDate = find.byKey(const ValueKey('course-add-date'));
+    await tester.ensureVisible(addDate);
+    await tester.pumpAndSettle();
+    await tester.tap(addDate);
+    await tester.pumpAndSettle();
+    expect(find.byType(DatePickerDialog), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
   });
 
   testWidgets('已有的地点做成最近使用，一键带入且不弹键盘', (tester) async {
