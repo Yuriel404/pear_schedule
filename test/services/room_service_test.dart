@@ -48,6 +48,14 @@ Map<String, Object?> roomJson({
   };
 }
 
+http.Response directUnavailable() => http.Response(
+  jsonEncode({
+    'error': {'code': 'direct_unavailable', 'message': '当前未启用 S3 直传'},
+  }),
+  400,
+  headers: {'content-type': 'application/json; charset=utf-8'},
+);
+
 RoomService build(MockClient client) =>
     RoomService(api: ShareApiClient(client: client, baseUrl: baseUrl));
 
@@ -60,6 +68,9 @@ void main() {
     late Map<String, dynamic> body;
     final service = build(
       MockClient((request) async {
+        if (request.url.path == '/api/v1/rooms/upload-url') {
+          return directUnavailable();
+        }
         expect(request.method, 'POST');
         expect(request.url.toString(), '$baseUrl/api/v1/rooms');
         body = jsonDecode(request.body) as Map<String, dynamic>;
@@ -90,6 +101,116 @@ void main() {
     expect(snapshot['c'], isA<List>());
   });
 
+  test('请求携带同一进程内稳定的匿名客户端标识', () async {
+    final ids = <String>[];
+    final service = build(
+      MockClient((request) async {
+        ids.add(request.headers['X-Client-Id'] ?? '');
+        return http.Response(
+          jsonEncode(roomJson()),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }),
+    );
+
+    await service.fetch('123456');
+    await service.fetch('123456');
+
+    expect(ids, hasLength(2));
+    expect(ids.first, matches(RegExp(r'^[0-9a-f]{32}$')));
+    expect(ids.last, ids.first);
+  });
+
+  test('创建房间时快照直传对象存储', () async {
+    late String uploadedBody;
+    late Map<String, dynamic> body;
+    final service = build(
+      MockClient((request) async {
+        if (request.url.path == '/api/v1/rooms/upload-url') {
+          return http.Response(
+            jsonEncode({
+              'uploadId': 'f' * 32,
+              'uploadUrl': 'https://s3.example.com/snapshots/uploads/${'f' * 32}.json',
+              'fields': {
+                'key': 'base/content/rooms/snapshots/uploads/${'f' * 32}.json',
+                'Content-Type': 'application/json',
+                'policy': 'policy',
+                'x-amz-signature': 'sig',
+              },
+              'expiresAt': 1795760000,
+            }),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+        if (request.url.host == 's3.example.com') {
+          expect(request.method, 'POST');
+          uploadedBody = utf8.decode(request.bodyBytes, allowMalformed: true);
+          return http.Response('', 204);
+        }
+        expect(request.url.path, '/api/v1/rooms');
+        body = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response(
+          jsonEncode({
+            'code': '123456',
+            'memberId': 'me',
+            'token': 'tok',
+            'expiresAt': 1795760200,
+            'room': roomJson(),
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }),
+    );
+
+    final session = await service.create(
+      nickname: '我',
+      snapshot: snapshotOf('电机学'),
+    );
+    expect(session.code, '123456');
+    expect(body['snapshotUploadId'], 'f' * 32);
+    expect(body.containsKey('snapshot'), isFalse);
+    expect(uploadedBody, contains('"t":"电机学"'));
+  });
+
+  test('读取房间时从 snapshotUrl 直下成员快照', () async {
+    final service = build(
+      MockClient((request) async {
+        if (request.url.path == '/api/v1/rooms/123456') {
+          return http.Response(
+            jsonEncode({
+              'code': '123456',
+              'createdAt': 1795717000,
+              'expiresAt': 1795760200,
+              'ownerId': 'me',
+              'members': [
+                {
+                  'id': 'me',
+                  'nickname': '我',
+                  'owner': true,
+                  'snapshotUrl': 'https://s3.example.com/snapshots/me.json?X-Amz-Signature=x',
+                },
+              ],
+            }),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+        expect(request.url.host, 's3.example.com');
+        return http.Response(
+          jsonEncode(snapshotOf('离散数学').toJson()),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }),
+    );
+
+    final room = await service.fetch('123456');
+    expect(room.members.single.snapshot.courses.single.title, '离散数学');
+  });
+
   test('房间号必须是 6 位数字才能加入', () async {
     final service = build(
       MockClient((request) async {
@@ -111,6 +232,9 @@ void main() {
   test('加入房间解析成员列表', () async {
     final service = build(
       MockClient((request) async {
+        if (request.url.path == '/api/v1/rooms/upload-url') {
+          return directUnavailable();
+        }
         expect(request.url.path, '/api/v1/rooms/123456/members');
         return http.Response(
           jsonEncode({

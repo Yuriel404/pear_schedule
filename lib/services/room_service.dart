@@ -25,10 +25,24 @@ class RoomService {
   Future<SharedPreferences> get _prefs => SharedPreferences.getInstance();
 
   /// 创建房间，创建者自动成为房主与第一位成员。
+  ///
+  /// 快照优先直传到 S3，服务端未启用直传时退回内联 JSON 上传。
   Future<RoomSession> create({
     required String nickname,
     required ScheduleSnapshot snapshot,
   }) async {
+    final uploadId = await _tryUploadSnapshot(snapshot);
+    if (uploadId != null) {
+      try {
+        final body = await _api.post('/api/v1/rooms', {
+          'nickname': nickname,
+          'snapshotUploadId': uploadId,
+        });
+        return _sessionFrom(body, nickname);
+      } on ShareCodeException {
+        // 走下面的内联上传，由服务端给出最终结果或错误。
+      }
+    }
     final body = await _api.post('/api/v1/rooms', {
       'nickname': nickname,
       'snapshot': snapshot.toJson(),
@@ -46,6 +60,18 @@ class RoomService {
     if (!RegExp(r'^\d{6}$').hasMatch(normalized)) {
       throw const ShareCodeException('房间号是 6 位数字');
     }
+    final uploadId = await _tryUploadSnapshot(snapshot);
+    if (uploadId != null) {
+      try {
+        final body = await _api.post('/api/v1/rooms/$normalized/members', {
+          'nickname': nickname,
+          'snapshotUploadId': uploadId,
+        });
+        return _sessionFrom(body, nickname);
+      } on ShareCodeException {
+        // 走下面的内联上传。
+      }
+    }
     final body = await _api.post('/api/v1/rooms/$normalized/members', {
       'nickname': nickname,
       'snapshot': snapshot.toJson(),
@@ -56,6 +82,7 @@ class RoomService {
   /// 读取房间全部成员与课表。
   Future<RoomInfo> fetch(String code) async {
     final body = await _api.get('/api/v1/rooms/${code.trim()}');
+    await _hydrateRoom(body);
     final room = RoomInfo.fromJson(body);
     if (room == null) {
       throw const ShareCodeException('房间数据不完整');
@@ -68,15 +95,68 @@ class RoomService {
     required RoomSession session,
     required ScheduleSnapshot snapshot,
   }) async {
+    final uploadId = await _tryUploadSnapshot(snapshot);
+    if (uploadId != null) {
+      try {
+        final body = await _api.put(
+          '/api/v1/rooms/${session.code}/members/${session.memberId}',
+          {'token': session.token, 'snapshotUploadId': uploadId},
+        );
+        await _hydrateRoom(body);
+        final room = RoomInfo.fromJson(body);
+        if (room != null) return room;
+      } on ShareCodeException {
+        // 走下面的内联上传。
+      }
+    }
     final body = await _api.put(
       '/api/v1/rooms/${session.code}/members/${session.memberId}',
       {'token': session.token, 'snapshot': snapshot.toJson()},
     );
+    await _hydrateRoom(body);
     final room = RoomInfo.fromJson(body);
     if (room == null) {
       throw const ShareCodeException('房间数据不完整');
     }
     return room;
+  }
+
+  Future<String?> _tryUploadSnapshot(ScheduleSnapshot snapshot) async {
+    try {
+      final ticket = await _api.post('/api/v1/rooms/upload-url', const {});
+      final uploadId = ticket['uploadId']?.toString() ?? '';
+      final uploadUrl = ticket['uploadUrl']?.toString() ?? '';
+      final rawFields = ticket['fields'];
+      if (uploadId.isEmpty || uploadUrl.isEmpty || rawFields is! Map) return null;
+      final fields = <String, String>{
+        for (final entry in rawFields.entries)
+          entry.key.toString(): entry.value.toString(),
+      };
+      await _api.uploadToPresignedPost(
+        Uri.parse(uploadUrl),
+        fields,
+        utf8.encode(jsonEncode(snapshot.toJson())),
+      );
+      return uploadId;
+    } on ShareCodeException {
+      return null;
+    }
+  }
+
+  /// 成员只带 snapshotUrl 时，直接向对象存储下载并补回内联快照。
+  Future<void> _hydrateRoom(Map<String, dynamic> body) async {
+    final members = body['members'];
+    if (members is! List) return;
+    await Future.wait([
+      for (final member in members)
+        if (member is Map && (member['snapshotUrl']?.toString() ?? '').isNotEmpty)
+          () async {
+            final snapshot = await _api.getJsonFromUrl(
+              Uri.parse(member['snapshotUrl'].toString()),
+            );
+            member['snapshot'] = snapshot;
+          }(),
+    ]);
   }
 
   /// 退出房间；房主退出时服务端会把房主转给最早加入的人。

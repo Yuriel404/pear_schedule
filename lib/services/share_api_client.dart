@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 
 import 'diagnostic_http_client.dart';
 import 'managed_http_client.dart';
+import 'share_client_id.dart';
 import 'share_service_base.dart';
 
 /// 分享服务的 HTTP 底座。
@@ -51,6 +52,48 @@ class ShareApiClient {
   Future<Map<String, dynamic>> delete(String path, Map<String, dynamic> body) =>
       _send('DELETE', path, body: body);
 
+  /// 用预签名 POST 凭证直接上传到对象存储，不经过分享服务域名。
+  Future<void> uploadToPresignedPost(
+    Uri url,
+    Map<String, String> fields,
+    List<int> bytes,
+  ) async {
+    final request = http.MultipartRequest('POST', url);
+    request.fields.addAll(fields);
+    request.files.add(http.MultipartFile.fromBytes('file', bytes, filename: 'upload'));
+    final response = await _sendExternal(request);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ShareCodeException('上传内容失败（${response.statusCode}）');
+    }
+  }
+
+  /// 直接 GET 预签名对象存储地址上的 JSON，不经过分享服务域名。
+  Future<Map<String, dynamic>> getJsonFromUrl(Uri url) async {
+    final response = await _sendExternal(http.Request('GET', url));
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ShareCodeException('下载内容失败（${response.statusCode}）');
+    }
+    final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+    if (decoded is! Map<String, dynamic>) {
+      throw const ShareCodeException('内容存储返回内容异常');
+    }
+    return decoded;
+  }
+
+  Future<http.Response> _sendExternal(http.BaseRequest request) async {
+    try {
+      final streamed = await _client.send(request).timeout(_timeout);
+      return await http.Response.fromStream(streamed);
+    } on TimeoutException {
+      throw const ShareCodeException('内容存储请求超时，请检查网络后重试');
+    } on ShareCodeException {
+      rethrow;
+    } catch (error) {
+      debugPrint('内容存储请求失败：$error');
+      throw const ShareCodeException('连接内容存储失败，请检查网络');
+    }
+  }
+
   Future<Map<String, dynamic>> _send(
     String method,
     String path, {
@@ -60,6 +103,8 @@ class ShareApiClient {
     try {
       final request = http.Request(method, _uri(path));
       request.headers['Content-Type'] = 'application/json';
+      // 仅用于限流分摊；服务端缺失或格式不合法时回退到按 IP 限流。
+      request.headers['X-Client-Id'] = shareClientId;
       if (body != null) {
         request.body = jsonEncode(body);
       }
