@@ -1,0 +1,7 @@
+njust-cli
+njust-cli.exe
+.tmp-home/
+.live-home/
+.tui-home/
+*.test
+captcha-*.png
