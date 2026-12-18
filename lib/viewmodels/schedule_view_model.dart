@@ -1,6 +1,6 @@
 import '../repositories/exams_repository.dart';
 import '../repositories/schedule_repository.dart';
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show ValueNotifier, visibleForTesting;
 import 'package:flutter/material.dart' show Color;
 import '../data/schedule_data.dart';
 import '../models/course_adjustment.dart';
@@ -525,6 +525,43 @@ class ScheduleViewModel extends ViewModel {
       selectedWeek = week;
       weekTransitionDirection = 1;
     });
+  }
+
+  /// 日程页点「周」时发一次切回周课表的请求；课表页监听它退出单日视图。
+  final ValueNotifier<int> weekViewRequest = ValueNotifier<int>(0);
+
+  /// 从日程页的某个日期回到原课表周视图：对齐到该日期所在周并退出整学期。
+  ///
+  /// 没有开学日期时无法换算周次，仍保留当前周，只把课表页从单日 / 整学期
+  /// 拉回单周课表。
+  void requestWeekView(DateTime date) {
+    final start = semesterStartDate;
+    if (start != null) {
+      final offset = _epochDay(date) - _epochDay(start);
+      final week = (offset ~/ 7 + 1).clamp(minWeek, maxWeek).toInt();
+      if (week != selectedWeek || _showWholeSemester) {
+        updateState(() {
+          weekTransitionDirection = week >= selectedWeek ? 1 : -1;
+          selectedWeek = week;
+          _showWholeSemester = false;
+        });
+      }
+    } else if (_showWholeSemester) {
+      updateState(() => _showWholeSemester = false);
+    }
+    weekViewRequest.value += 1;
+  }
+
+  static int _epochDay(DateTime date) {
+    final day = DateTime(date.year, date.month, date.day);
+    return DateTime.utc(day.year, day.month, day.day).millisecondsSinceEpoch ~/
+        Duration.millisecondsPerDay;
+  }
+
+  @override
+  void dispose() {
+    weekViewRequest.dispose();
+    super.dispose();
   }
 }
 

@@ -1,5 +1,6 @@
 import 'package:njust_schedule/data/agenda_database.dart';
 import 'package:drift/native.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/app/app_scope.dart';
@@ -92,6 +93,9 @@ void main() {
     ValueChanged<AgendaEntry>? onEntryTap,
     ValueChanged<AgendaEntry>? onEntryToggle,
     ValueChanged<CourseBlockData>? onCourseTap,
+    void Function(int startMinute, int endMinute)? onEmptyRangeSelected,
+    void Function(AgendaEntry entry, DateTime date, int start, int end)?
+    onEntryRescheduled,
   }) async {
     tester.view.physicalSize = const Size(360, 800) * 3;
     tester.view.devicePixelRatio = 3;
@@ -119,7 +123,9 @@ void main() {
                 allDayEntries: allDay,
                 onEntryTap: onEntryTap,
                 onEntryToggle: onEntryToggle,
+                onEntryRescheduled: onEntryRescheduled,
                 onCourseTap: onCourseTap,
+                onEmptyRangeSelected: onEmptyRangeSelected,
               ),
             ),
           ),
@@ -272,5 +278,132 @@ void main() {
 
     expect(find.text('08:00'), findsOneWidget);
     expect(find.text('22:00'), findsOneWidget);
+  });
+
+  testWidgets('长按并拖动空白时间轴，按 15 分钟选出任意时间段', (tester) async {
+    var range = (start: -1, end: -1);
+    await pumpView(
+      tester,
+      timed: const [],
+      allDay: const [],
+      onEmptyRangeSelected: (start, end) => range = (start: start, end: end),
+    );
+
+    final topLeft = tester.getTopLeft(find.byType(DayAgendaView));
+    final x = topLeft.dx + 120;
+    // 时间轴从 08:00 开始，1 分钟 = 1.15 逻辑像素；长按 09:00 拖到 10:30。
+    final gesture = await tester.startGesture(
+      Offset(x, topLeft.dy + 60 * kAgendaMinuteHeight),
+    );
+    await tester.pump(kLongPressTimeout + const Duration(milliseconds: 20));
+    await gesture.moveTo(Offset(x, topLeft.dy + 150 * kAgendaMinuteHeight));
+    await tester.pump();
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    expect(range.start, 9 * 60);
+    expect(range.end, 10 * 60 + 30);
+    expect(find.text('09:00-10:30'), findsNothing);
+  });
+
+  testWidgets('长按拖动已有日程到新时间，时长保持不变', (tester) async {
+    AgendaEntry? movedEntry;
+    DateTime? movedDate;
+    var range = (start: -1, end: -1);
+    await pumpView(
+      tester,
+      timed: [_entry(id: 'e1', title: '小组讨论', start: 9 * 60, end: 10 * 60)],
+      allDay: const [],
+      onEntryRescheduled: (entry, date, start, end) {
+        movedEntry = entry;
+        movedDate = date;
+        range = (start: start, end: end);
+      },
+    );
+
+    final topLeft = tester.getTopLeft(find.byType(DayAgendaView));
+    final x = topLeft.dx + 120;
+    final gesture = await tester.startGesture(Offset(x, topLeft.dy + 100));
+    await tester.pump(kLongPressTimeout + const Duration(milliseconds: 20));
+    // 从 09:00 拖到 14:30，指针保持按下时的块内偏移。
+    await gesture.moveBy(Offset(0, 330 * kAgendaMinuteHeight));
+    await tester.pump();
+    expect(find.text('14:30-15:30'), findsOneWidget);
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    expect(movedEntry?.id, 'e1');
+    expect(movedDate, _date);
+    expect(range.start, 14 * 60 + 30);
+    expect(range.end, 15 * 60 + 30);
+  });
+
+  testWidgets('长按日程块底部向下拖动，可以延长结束时刻', (tester) async {
+    AgendaEntry? movedEntry;
+    var range = (start: -1, end: -1);
+    await pumpView(
+      tester,
+      timed: [_entry(id: 'e1', title: '小组讨论', start: 9 * 60, end: 10 * 60)],
+      allDay: const [],
+      onEntryRescheduled: (entry, date, start, end) {
+        movedEntry = entry;
+        range = (start: start, end: end);
+      },
+    );
+
+    final topLeft = tester.getTopLeft(find.byType(DayAgendaView));
+    final x = topLeft.dx + 120;
+    // 09:00-10:00 的块底部约在 137，按在底部 14 像素内进入调时长模式。
+    final gesture = await tester.startGesture(Offset(x, topLeft.dy + 127));
+    await tester.pump(kLongPressTimeout + const Duration(milliseconds: 20));
+    await gesture.moveTo(
+      Offset(x, topLeft.dy + (11.5 * 60 - 8 * 60) * kAgendaMinuteHeight),
+    );
+    await tester.pump();
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    expect(movedEntry?.id, 'e1');
+    expect(range.start, 9 * 60);
+    expect(range.end, 11 * 60 + 30);
+  });
+
+  testWidgets('长按已有日程块不会误触新建时间段', (tester) async {
+    var called = false;
+    await pumpView(
+      tester,
+      timed: [_entry(id: 'e1', title: '小组讨论', start: 9 * 60, end: 10 * 60)],
+      allDay: const [],
+      onEmptyRangeSelected: (_, _) => called = true,
+    );
+
+    final topLeft = tester.getTopLeft(find.byType(DayAgendaView));
+    await tester.longPressAt(
+      Offset(topLeft.dx + 120, topLeft.dy + 75 * kAgendaMinuteHeight),
+    );
+    await tester.pumpAndSettle();
+
+    expect(called, isFalse);
+  });
+
+  testWidgets('只长按不拖时沿用 60 分钟的默认日程时长', (tester) async {
+    var range = (start: -1, end: -1);
+    await pumpView(
+      tester,
+      timed: const [],
+      allDay: const [],
+      onEmptyRangeSelected: (start, end) => range = (start: start, end: end),
+    );
+
+    final topLeft = tester.getTopLeft(find.byType(DayAgendaView));
+    final gesture = await tester.startGesture(
+      Offset(topLeft.dx + 120, topLeft.dy + 60 * kAgendaMinuteHeight),
+    );
+    await tester.pump(kLongPressTimeout + const Duration(milliseconds: 20));
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    expect(range.start, 9 * 60);
+    expect(range.end, 10 * 60);
   });
 }

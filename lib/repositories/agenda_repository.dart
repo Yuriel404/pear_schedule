@@ -45,6 +45,7 @@ abstract class AgendaRepository extends Repository {
   List<AgendaEntry> _entries = const [];
   List<AgendaRecurrenceOverride> _overrides = const [];
   AgendaViewMode _viewMode = AgendaViewMode.timeline;
+  AgendaCalendarDensity _calendarDensity = AgendaCalendarDensity.comfortable;
   bool _loaded = false;
   final StreamController<void> _changes = StreamController<void>.broadcast();
 
@@ -78,6 +79,8 @@ abstract class AgendaRepository extends Repository {
   }
 
   AgendaViewMode get viewMode => _viewMode;
+
+  AgendaCalendarDensity get calendarDensity => _calendarDensity;
 
   bool get isLoaded => _loaded;
 
@@ -114,6 +117,16 @@ abstract class AgendaRepository extends Repository {
   @protected
   Future<void> writeViewModeValue(AgendaViewMode mode);
 
+  /// 月视图密度。默认实现给舒适档，具体仓库可在偏好里持久化。
+  @protected
+  Future<AgendaCalendarDensity> readCalendarDensity() async =>
+      AgendaCalendarDensity.comfortable;
+
+  @protected
+  Future<void> writeCalendarDensityValue(AgendaCalendarDensity density) async {
+    // 内存仓库没有额外存储，保留默认空实现即可。
+  }
+
   // ---------------------------------------------------------------------------
   // 生命周期
   // ---------------------------------------------------------------------------
@@ -125,6 +138,7 @@ abstract class AgendaRepository extends Repository {
     _rows = kept..sort(AgendaEntry.compareEntries);
     _overrides = await readOverrides(_accountId);
     _viewMode = await readViewMode();
+    _calendarDensity = await readCalendarDensity();
     _loaded = true;
     if (kept.length != loaded.length) {
       // 墓碑过期只影响存档体积，写失败不影响本次使用。
@@ -356,6 +370,13 @@ abstract class AgendaRepository extends Repository {
     _viewMode = mode;
     notifyListeners();
     await writeViewModeValue(mode);
+  }
+
+  Future<void> setCalendarDensity(AgendaCalendarDensity density) async {
+    if (_calendarDensity == density) return;
+    _calendarDensity = density;
+    notifyListeners();
+    await writeCalendarDensityValue(density);
   }
 
   // ---------------------------------------------------------------------------

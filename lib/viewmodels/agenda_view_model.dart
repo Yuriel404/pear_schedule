@@ -46,6 +46,34 @@ class AgendaSaveResult {
   DateTime? get date => entry.date;
 }
 
+/// 一次拖拽改期的结果，供界面给出可撤销提示。
+///
+/// 普通条目直接覆盖；重复系列里的某一次会从系列中脱离成独立条目，原系列
+/// 只取消那一天，因此撤回时要把新建条目删掉并恢复那一天的覆写。
+class AgendaRescheduleResult {
+  const AgendaRescheduleResult({
+    required this.before,
+    required this.after,
+    this.detachedEntryId,
+    this.seriesId,
+    this.originalInstanceDateKey,
+    this.previousOverride,
+  });
+
+  final AgendaEntry before;
+  final AgendaEntry after;
+
+  /// 重复实例被拆成独立条目时的新 id；普通条目为 null。
+  final String? detachedEntryId;
+  final String? seriesId;
+  final String? originalInstanceDateKey;
+
+  /// 移动前这一天已有的覆写（例如单独改过标题或完成状态），撤销时原样恢复。
+  final AgendaRecurrenceOverride? previousOverride;
+
+  bool get isDetachedInstance => detachedEntryId != null;
+}
+
 /// 日程与待办的界面状态。
 ///
 /// 课程不在这个 ViewModel 里：课程属于课表仓库，日历视图由页面把「当天课程」
@@ -86,6 +114,12 @@ class AgendaViewModel extends ViewModel {
   Future<void> setViewMode(AgendaViewMode mode) =>
       _repository.setViewMode(mode);
 
+  /// 月视图密度，跟随仓库的界面偏好持久化。
+  AgendaCalendarDensity get calendarDensity => _repository.calendarDensity;
+
+  Future<void> setCalendarDensity(AgendaCalendarDensity density) =>
+      _repository.setCalendarDensity(density);
+
   bool get showCompleted => _showCompleted;
 
   set showCompleted(bool value) {
@@ -104,43 +138,60 @@ class AgendaViewModel extends ViewModel {
       );
 
   /// 选中日期的全部条目（已排序）。重复系列在这一天有实例时按实例出现。
-  List<AgendaEntry> get selectedDayEntries =>
-      entriesBetween(_selectedDate, _selectedDate);
+  List<AgendaEntry> get selectedDayEntries => dayEntriesOn(_selectedDate);
 
-  /// 有日期且有时刻的条目。
+  /// 某一天的全部条目。左右滑日时相邻页也要按自己的日期取数，
+  /// 不能依赖当前选中日期。
+  List<AgendaEntry> dayEntriesOn(DateTime date) {
+    final day = AgendaEntry.dayOnly(date);
+    return entriesBetween(day, day);
+  }
+
+  /// 某天有日期且有时刻的条目。
   ///
   /// 这里**不过滤**已完成待办：单日视图要按 `showCompleted` 决定它们的去向。
   /// 实际渲染时，`DayAgendaView` 会把已完成的待办抽到顶部折叠行，
   /// 时间轴上只画未完成的条目。
-  List<AgendaEntry> get selectedDayTimedEntries {
-    final list = selectedDayEntries.where((entry) => entry.isTimed).toList();
+  List<AgendaEntry> timedEntriesOn(DateTime date) {
+    final list = dayEntriesOn(date).where((entry) => entry.isTimed).toList();
     list.sort(AgendaEntry.compareEntries);
     return list;
   }
 
-  /// 落在选中日期顶部固定区的候选：全天日程、没有时刻的当天待办。
+  /// 选中日期的时间轴条目。
+  List<AgendaEntry> get selectedDayTimedEntries =>
+      timedEntriesOn(_selectedDate);
+
+  /// 某天顶部固定区的候选：全天日程、没有时刻的当天待办。
   ///
   /// 同样不过滤已完成待办，由 `DayAgendaView` 按 `showCompleted` 分流：
   /// 已完成的进顶部折叠行，其余才画成普通行。
-  List<AgendaEntry> get selectedDayAllDayEntries {
-    final list = selectedDayEntries.where((entry) => !entry.isTimed).toList();
+  List<AgendaEntry> allDayEntriesOn(DateTime date) {
+    final list = dayEntriesOn(date).where((entry) => !entry.isTimed).toList();
     list.sort(AgendaEntry.compareEntries);
     return list;
   }
 
-  /// 前一天跨零点、延续到当天的日程。
+  /// 选中日期顶部固定区的候选。
+  List<AgendaEntry> get selectedDayAllDayEntries =>
+      allDayEntriesOn(_selectedDate);
+
+  /// 某天跨零点、从昨天延续过来的日程。
   ///
   /// 单日视图把它渲染成 00:00 到结束时刻的一段，块上标明接昨日；
   /// 存储仍然是前一天的一条记录，不复制数据。
-  List<AgendaEntry> get selectedDayPreviousNightEntries {
-    final previous = AgendaEntry.dayOnly(
-      _selectedDate.subtract(const Duration(days: 1)),
-    );
+  List<AgendaEntry> previousNightEntriesOn(DateTime date) {
+    final day = AgendaEntry.dayOnly(date);
+    final previous = AgendaEntry.dayOnly(day.subtract(const Duration(days: 1)));
     return [
       for (final entry in entriesBetween(previous, previous))
         if (entry.crossesMidnight) entry,
     ];
   }
+
+  /// 选中日期前一天延续到当天的日程。
+  List<AgendaEntry> get selectedDayPreviousNightEntries =>
+      previousNightEntriesOn(_selectedDate);
 
   /// 当天已完成的待办。单日视图把它们集中放在顶部，不占时间轴列宽。
   List<AgendaEntry> get selectedDayCompletedTodos => [
@@ -384,6 +435,108 @@ class AgendaViewModel extends ViewModel {
     final moved = date != null && !AgendaEntry.isSameDay(date, _selectedDate);
     notifyListeners();
     return AgendaSaveResult(entry: normalized, movedToOtherDay: moved);
+  }
+
+  /// 把带时刻的日程 / 待办拖到新的日期与时间。
+  ///
+  /// - 普通条目直接覆盖日期与起止时刻。
+  /// - 重复系列里的某一次：取消原日期那一次，并在新位置生成一条不重复的
+  ///   独立条目。这样不会悄悄改掉整个系列，也不会丢掉这一次的临时改动。
+  /// - 返回 null 表示位置没有变化，界面不必写库或弹提示。
+  Future<AgendaRescheduleResult?> rescheduleEntry(
+    AgendaEntry entry, {
+    required DateTime date,
+    required int startMinute,
+    required int endMinute,
+  }) async {
+    final day = AgendaEntry.dayOnly(date);
+    final start = startMinute.clamp(0, 24 * 60 - 1).toInt();
+    final int? end = entry.isTodo
+        ? null
+        : endMinute.clamp(start + 15, 48 * 60).toInt();
+    final unchanged =
+        entry.date != null &&
+        AgendaEntry.isSameDay(entry.date!, day) &&
+        entry.startMinute == start &&
+        !entry.allDay &&
+        (entry.isTodo || entry.effectiveEndMinute == end);
+    if (unchanged) return null;
+
+    final instanceDateKey = recurringInstanceDateKeyOf(entry.id);
+    if (instanceDateKey.isNotEmpty) {
+      final seriesId = recurringSeriesIdOf(entry.id);
+      final previousOverride =
+          _repository.overrideIndex[seriesId]?[instanceDateKey];
+      final detachedId = newId();
+      final after = AgendaEntry(
+        id: detachedId,
+        kind: entry.kind,
+        title: entry.title,
+        note: entry.note,
+        location: entry.location,
+        date: day,
+        startMinute: start,
+        endMinute: end,
+        done: entry.done,
+        courseKey: entry.courseKey,
+        courseTitle: entry.courseTitle,
+        createdAt: entry.createdAt,
+        completedAt: entry.completedAt,
+        deadline: entry.deadline,
+        reminderOffsets: entry.reminderOffsets,
+        updatedAt: _now(),
+      );
+      final now = _now();
+      await _repository.upsertOverride(
+        AgendaRecurrenceOverride(
+          entryId: seriesId,
+          instanceDateKey: instanceDateKey,
+          cancelled: true,
+          updatedAt: now,
+        ),
+      );
+      await _repository.upsert(after);
+      notifyListeners();
+      return AgendaRescheduleResult(
+        before: entry,
+        after: after,
+        detachedEntryId: detachedId,
+        seriesId: seriesId,
+        originalInstanceDateKey: instanceDateKey,
+        previousOverride: previousOverride,
+      );
+    }
+
+    final after = entry.copyWith(
+      date: day,
+      startMinute: start,
+      endMinute: end,
+      allDay: false,
+      clearEndMinute: entry.isTodo,
+    );
+    await _repository.upsert(after);
+    notifyListeners();
+    return AgendaRescheduleResult(before: entry, after: after);
+  }
+
+  /// 撤销拖拽改期。
+  Future<void> undoReschedule(AgendaRescheduleResult change) async {
+    final detachedId = change.detachedEntryId;
+    if (detachedId != null) {
+      await _repository.remove(detachedId);
+      final previous = change.previousOverride;
+      if (previous != null) {
+        await _repository.upsertOverride(previous);
+      } else {
+        await _repository.removeOverride(
+          change.seriesId!,
+          change.originalInstanceDateKey!,
+        );
+      }
+    } else {
+      await _repository.upsert(change.before);
+    }
+    notifyListeners();
   }
 
   /// 删除。重复实例走「取消这一次」，系列走「删除整条系列」。

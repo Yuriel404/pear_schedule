@@ -16,6 +16,7 @@ import '../app/deferred_navigation.dart';
 import '../app/window_size.dart';
 import '../models/agenda_entry.dart';
 import '../models/agenda_schedule_link.dart';
+import '../models/agenda_view_mode.dart';
 import '../models/course_block_data.dart';
 import '../models/course_overlap_order.dart';
 import '../models/peer_overlay_course.dart';
@@ -32,6 +33,7 @@ import '../data/schedule_data.dart';
 // Web 端会被切到独立 chunk，首屏少下一块（自定义课程编辑器同时被课表网格引用，
 // 见 lib/widgets/schedule_grid.dart）。
 import 'custom_courses_page.dart' deferred as custom_courses_page;
+import 'agenda_page.dart' deferred as agenda_page;
 import 'settings_page.dart' deferred as settings_page;
 import 'schedule_fullscreen_page.dart';
 import '../widgets/agenda_course_sheet.dart';
@@ -96,9 +98,35 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
     unawaited(ScreenshotWatch.instance.add(_handleScreenshot));
     unawaited(_reloadPeers());
     widget.selectionRequest?.addListener(_consumeSelectionRequest);
+    viewModel.weekViewRequest.addListener(_consumeWeekViewRequest);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _consumeSelectionRequest();
     });
+  }
+
+  /// 日程页点「周」后回到这里：确保原课表页退出单日 / 整学期，展示单周课表。
+  void _consumeWeekViewRequest() {
+    if (!mounted) return;
+    if (_dayMode) {
+      setState(() {
+        _dayMode = false;
+        _selectedCourse = null;
+      });
+    }
+  }
+
+  /// 日 / 月 / 清单由独立日程页承载，课表页只保留周课表与整学期。
+  Future<void> _openAgendaCalendar({
+    AgendaViewMode initialMode = AgendaViewMode.timeline,
+  }) async {
+    final agenda = AppScope.of(context).agenda;
+    _alignAgendaDate(agenda);
+    await agenda.setViewMode(initialMode);
+    await agenda_page.loadLibrary();
+    if (!mounted) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(builder: (_) => agenda_page.AgendaPage()),
+    );
   }
 
   /// 命令面板选了某门课：切到包含它的周次、退出单日/整学期视图，并选中进右侧面板。
@@ -270,6 +298,7 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
   void dispose() {
     _settings?.removeListener(_onSettingsChanged);
     widget.selectionRequest?.removeListener(_consumeSelectionRequest);
+    viewModel.weekViewRequest.removeListener(_consumeWeekViewRequest);
     ScreenshotWatch.instance.remove(_handleScreenshot);
     appRouteObserver.unsubscribe(this);
     super.dispose();
@@ -579,25 +608,26 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
   /// 以前周课表、单日、整学期由两个布尔量分别维护，从单日直接切整学期时会
   /// 出现两个状态同时为真的中间态。现在所有入口都调用这里，状态只改一次。
   void _setScheduleView(ScheduleViewMode mode) {
+    // 日 / 月 / 清单由独立日程页承载：这里把「单日」当作入口打开它，
+    // 不在原课表页再维护第二套单日界面。
+    if (mode == ScheduleViewMode.day) {
+      unawaited(_openAgendaCalendar(initialMode: AgendaViewMode.timeline));
+      return;
+    }
     if (mode == _scheduleViewMode) return;
     final previous = _scheduleViewMode;
-    final agenda = AppScope.of(context).agenda;
     setState(() {
-      _dayMode = mode == ScheduleViewMode.day;
+      _dayMode = false;
       viewModel.showWholeSemester = mode == ScheduleViewMode.semester;
       _selectedCourse = null;
     });
-    if (mode == ScheduleViewMode.day) _alignAgendaDate(agenda);
-    final action = switch (mode) {
-      ScheduleViewMode.week => '切换到周课表',
-      ScheduleViewMode.day => '切换到单日视图',
-      ScheduleViewMode.semester => '切换为整学期课表',
-    };
-    AppScope.of(context).diagnostics.addAction(action);
+    AppScope.of(context).diagnostics.addAction(
+      mode == ScheduleViewMode.week ? '切换到周课表' : '切换为整学期课表',
+    );
     // 整学期与单周的差别不一定一眼能看出来（整学期视图要滚动才察觉），
-    // 提示文案与诊断日志保持同口径；单日视图的变化足够明显，不再加提示。
-    if (mode == ScheduleViewMode.semester ||
-        previous == ScheduleViewMode.semester) {
+    // 提示文案与诊断日志保持同口径。
+    if (previous == ScheduleViewMode.semester ||
+        mode == ScheduleViewMode.semester) {
       AppToast.show(
         context,
         mode == ScheduleViewMode.semester ? '已切换为整学期课表' : '已切换为单周课表',
@@ -617,15 +647,6 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
           ? ScheduleViewMode.week
           : ScheduleViewMode.semester,
     );
-  }
-
-  /// 周课表与单日视图的切换。
-  ///
-  /// 单日视图仍是课表页自己的一种看法，不新增导航项。进入时把日程模块的
-  /// 选中日期对齐到「正在看的那一周」：看当前周取今天，看别的周取那一周的
-  /// 周一，避免切过去先看到一片空白。
-  void _toggleDayMode() {
-    _setScheduleView(_dayMode ? ScheduleViewMode.week : ScheduleViewMode.day);
   }
 
   /// 回到今天：单日视图跳日期，周视图跳当前周，整学期不需要这个动作。
@@ -965,7 +986,7 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
       case ScheduleMoreAction.oneScreen:
         unawaited(_toggleOneScreenMode());
       case ScheduleMoreAction.dayMode:
-        _toggleDayMode();
+        unawaited(_openAgendaCalendar(initialMode: AgendaViewMode.timeline));
       case ScheduleMoreAction.createAgenda:
         unawaited(_createAgendaEntry());
       case ScheduleMoreAction.toggleStudentName:
@@ -1035,12 +1056,18 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                       onEntryTap: (entry) =>
                           _openAgendaEditor(entry, allowDelete: true),
                       onEntryToggle: (entry) => agenda.toggleDone(entry.id),
+                      onEntryRescheduled: _rescheduleAgendaEntry,
                       onCourseTap: _showAgendaCourseSheet,
                       onEmptySlotTap: (minute) => _openAgendaEditor(
-                        agenda.draftEvent(startMinute: minute),
+                        agenda.draftEvent(date: date, startMinute: minute),
+                      ),
+                      onEmptyRangeSelected: (start, end) => _openAgendaEditor(
+                        agenda
+                            .draftEvent(date: date, startMinute: start)
+                            .copyWith(endMinute: end),
                       ),
                       onEmptyAllDayTap: () => _openAgendaEditor(
-                        agenda.draftEvent().copyWith(allDay: true),
+                        agenda.draftEvent(date: date).copyWith(allDay: true),
                       ),
                     ),
                   ),
@@ -1165,6 +1192,40 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
     // 新建条目的日期跟随正在看的那一周，避免默认落在今天、保存后却看不见。
     _alignAgendaDate(agenda);
     await _openAgendaEditor(agenda.draftEvent());
+  }
+
+  /// 课表单日视图里长按拖动日程后改期；与独立日程页共用同一套仓库规则。
+  Future<void> _rescheduleAgendaEntry(
+    AgendaEntry entry,
+    DateTime date,
+    int startMinute,
+    int endMinute,
+  ) async {
+    final agenda = AppScope.of(context).agenda;
+    final change = await agenda.rescheduleEntry(
+      entry,
+      date: date,
+      startMinute: startMinute,
+      endMinute: endMinute,
+    );
+    if (change == null || !mounted) return;
+    final target = change.after.date ?? date;
+    final scope = change.isDetachedInstance ? '本次' : '';
+    final what = entry.isTodo ? '待办' : '日程';
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            '已移动$scope$what到 ${target.month} 月 ${target.day} 日 '
+            '${AgendaEntry.formatMinute(change.after.startMinute ?? 0)}',
+          ),
+          action: SnackBarAction(
+            label: '撤销',
+            onPressed: () => unawaited(agenda.undoReschedule(change)),
+          ),
+        ),
+      );
   }
 
   Future<void> _openAgendaEditor(

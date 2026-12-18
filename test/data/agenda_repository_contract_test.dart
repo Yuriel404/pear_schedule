@@ -88,20 +88,20 @@ void _contractTests(String label, _HarnessFactory factory) {
     test('清空已完成只软删除已完成的待办', () async {
       await repository.upsert(_todo(id: 'done', date: DateTime(2026, 12, 1)));
       await repository.upsert(_todo(id: 'open', date: DateTime(2026, 12, 1)));
-      await repository.upsert(
-        _event(id: 'event', date: DateTime(2026, 12, 1)),
-      );
+      await repository.upsert(_event(id: 'event', date: DateTime(2026, 12, 1)));
       await repository.toggleDone('done');
 
       final removed = await repository.clearCompleted();
 
       expect(removed, 1);
-      expect(repository.entries.map((entry) => entry.id), containsAll([
-        'open',
-        'event',
-      ]));
-      expect(repository.rows.firstWhere((row) => row.id == 'done').isDeleted,
-          isTrue);
+      expect(
+        repository.entries.map((entry) => entry.id),
+        containsAll(['open', 'event']),
+      );
+      expect(
+        repository.rows.firstWhere((row) => row.id == 'done').isDeleted,
+        isTrue,
+      );
     });
 
     test('不同账号分区互不可见', () async {
@@ -122,9 +122,7 @@ void _contractTests(String label, _HarnessFactory factory) {
       await repository.switchAccount(AgendaAccounts.guest);
 
       expect(repository.entries, isEmpty);
-      await repository.upsert(
-        _event(id: 'guest', date: DateTime(2026, 12, 2)),
-      );
+      await repository.upsert(_event(id: 'guest', date: DateTime(2026, 12, 2)));
       await repository.switchAccount('2026000001');
 
       expect(repository.entries.map((entry) => entry.id), ['student']);
@@ -156,25 +154,13 @@ void _contractTests(String label, _HarnessFactory factory) {
 
     test('按日查询与课程计数只看未删除条目', () async {
       await repository.upsert(
-        _todo(
-          id: 't1',
-          date: DateTime(2026, 12, 1),
-          courseKey: 'code:1101',
-        ),
+        _todo(id: 't1', date: DateTime(2026, 12, 1), courseKey: 'code:1101'),
       );
       await repository.upsert(
-        _todo(
-          id: 't2',
-          date: DateTime(2026, 12, 1),
-          courseKey: 'code:1101',
-        ),
+        _todo(id: 't2', date: DateTime(2026, 12, 1), courseKey: 'code:1101'),
       );
       await repository.upsert(
-        _event(
-          id: 'e1',
-          date: DateTime(2026, 12, 1),
-          courseKey: 'code:1101',
-        ),
+        _event(id: 'e1', date: DateTime(2026, 12, 1), courseKey: 'code:1101'),
       );
       await repository.remove('t2');
 
@@ -197,7 +183,9 @@ void _contractTests(String label, _HarnessFactory factory) {
     });
 
     test('单次覆写按分区保存，可改可删', () async {
-      await repository.upsert(_event(id: 'series', date: DateTime(2026, 12, 1)));
+      await repository.upsert(
+        _event(id: 'series', date: DateTime(2026, 12, 1)),
+      );
       await repository.upsertOverride(
         AgendaRecurrenceOverride(
           entryId: 'series',
@@ -235,13 +223,25 @@ void _contractTests(String label, _HarnessFactory factory) {
       expect(reopened.viewMode, AgendaViewMode.grouped);
     });
 
+    test('月视图密度可持久化', () async {
+      expect(repository.calendarDensity, AgendaCalendarDensity.comfortable);
+      await repository.setCalendarDensity(AgendaCalendarDensity.compact);
+
+      final reopened = harness.repository('2026000001');
+      addTearDown(reopened.dispose);
+      await reopened.restore();
+
+      expect(reopened.calendarDensity, AgendaCalendarDensity.compact);
+    });
+
     test('超过保留期的墓碑在载入时清掉，保留期内的留着', () async {
       final now = DateTime.now();
       // 31 天前删除的一条，超过 30 天保留期。
       await repository.upsert(
-        _event(id: 'stale', date: DateTime(2026, 1, 1)).copyWith(
-          deletedAt: now.subtract(const Duration(days: 31)),
-        ),
+        _event(
+          id: 'stale',
+          date: DateTime(2026, 1, 1),
+        ).copyWith(deletedAt: now.subtract(const Duration(days: 31))),
       );
       // 刚刚删除的一条，撤销窗口还没过。
       await repository.upsert(_event(id: 'fresh', date: DateTime(2026, 1, 2)));
@@ -276,11 +276,7 @@ AgendaEntry _event({
   );
 }
 
-AgendaEntry _todo({
-  required String id,
-  DateTime? date,
-  String courseKey = '',
-}) {
+AgendaEntry _todo({required String id, DateTime? date, String courseKey = ''}) {
   return AgendaEntry(
     id: id,
     kind: AgendaEntryKind.todo,

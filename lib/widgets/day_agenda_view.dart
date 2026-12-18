@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'app_refresh_view.dart';
 
 import '../app/app_colors.dart';
@@ -9,6 +10,7 @@ import '../app/app_scope.dart';
 import '../app/course_color_shading.dart';
 import '../app/motion_spec.dart';
 import '../data/schedule_data.dart';
+import '../models/agenda_day_data.dart';
 import '../models/agenda_entry.dart';
 import '../models/course_block_data.dart';
 import '../models/section_clock.dart';
@@ -39,8 +41,10 @@ class DayAgendaView extends StatefulWidget {
     required this.allDayEntries,
     this.onEntryTap,
     this.onEntryToggle,
+    this.onEntryRescheduled,
     this.onCourseTap,
     this.onEmptySlotTap,
+    this.onEmptyRangeSelected,
     this.onEmptyAllDayTap,
     this.onRefresh,
     this.bottomObstruction = 0,
@@ -63,10 +67,22 @@ class DayAgendaView extends StatefulWidget {
 
   final ValueChanged<AgendaEntry>? onEntryTap;
   final ValueChanged<AgendaEntry>? onEntryToggle;
+
+  /// 长按拖动日程块调整开始时刻，或拖动块底部调整结束时刻。
+  ///
+  /// 只在同一天内移动；跨天改期在三日 / 周视图的多列网格里完成。
+  final AgendaEntryRescheduleCallback? onEntryRescheduled;
+
   final ValueChanged<CourseBlockData>? onCourseTap;
 
   /// 点击时间轴空白处；参数是该位置对应的距零点分钟数。
   final ValueChanged<int>? onEmptySlotTap;
+
+  /// 在时间轴空白处长按并拖动选出一段时间；参数为起止分钟数（距零点）。
+  ///
+  /// 只长按不拖时给出 60 分钟的默认时长，与单击空白处一致；真正拖动后是
+  /// 按 15 分钟吸附的任意区间。不传该回调时保持单击创建的行为，不启用拖选。
+  final void Function(int startMinute, int endMinute)? onEmptyRangeSelected;
 
   /// 点击顶部固定区的空白处。
   final VoidCallback? onEmptyAllDayTap;
@@ -95,20 +111,221 @@ class _DayAgendaViewState extends State<DayAgendaView> {
   DateTime _now = DateTime.now();
   bool _completedExpanded = false;
 
+  final ScrollController _scrollController = ScrollController();
+  String? _autoScrolledDate;
+  bool _autoScrollScheduled = false;
+  int _axisStartMinute = 8 * 60;
+  int _axisEndMinute = 22 * 60;
+  double _minuteHeight = kAgendaMinuteHeight;
+
+  /// 长按拖选区间期间的锚点与当前指针所在刻钟；为空表示未在拖选。
+  int? _dragAnchorMinute;
+  int? _dragCurrentMinute;
+
+  /// 本次布局里已有日程块的屏幕矩形（相对空白区手势层），用来判断长按命中了
+  /// 哪一条：命中日程则拖动改期，命中空白才进入新建时间段。
+  List<_HitBlock> _blockHitRects = const [];
+
+  /// 当前正在拖动的日程块；为空表示没有拖动已有日程。
+  _EntryDrag? _entryDrag;
+
   bool get _isToday => AgendaEntry.isSameDay(widget.date, _now);
 
   @override
   void initState() {
     super.initState();
     _syncTicker();
+    _scheduleAutoScrollIfNeeded();
   }
 
   @override
   void didUpdateWidget(covariant DayAgendaView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!AgendaEntry.isSameDay(oldWidget.date, widget.date)) {
+      _now = DateTime.now();
       _syncTicker();
+      _scheduleAutoScrollIfNeeded();
     }
+  }
+
+  /// 首次进入今天时把「现在」放在视口约三分之一处，避免一打开停在 08:00、
+  /// 还要手动往下找当前安排；同一天再次切回不重复抢滚动位置。
+  void _scheduleAutoScrollIfNeeded() {
+    if (!_isToday) return;
+    final key = AgendaEntry.formatDateKey(widget.date);
+    if (_autoScrolledDate == key || _autoScrollScheduled) return;
+    _autoScrollScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _autoScrollScheduled = false;
+      if (!mounted || !_isToday) return;
+      final dateKey = AgendaEntry.formatDateKey(widget.date);
+      if (_autoScrolledDate == dateKey) return;
+      if (!_scrollController.hasClients) return;
+      final minute = _now.hour * 60 + _now.minute;
+      if (minute < _axisStartMinute || minute > _axisEndMinute) {
+        _autoScrolledDate = dateKey;
+        return;
+      }
+      final position = _scrollController.position;
+      final target =
+          ((minute - _axisStartMinute) * _minuteHeight -
+                  position.viewportDimension * 0.36)
+              .clamp(0.0, position.maxScrollExtent);
+      _scrollController.jumpTo(target);
+      _autoScrolledDate = dateKey;
+    });
+  }
+
+  // ── 长按拖动：拖动已有日程改时间，或划过空白新建时间段 ──────────────
+
+  int _snapQuarter(int minute) => (minute / 15).round() * 15;
+
+  int _minuteAt(double dy) {
+    final raw = _axisStartMinute + (dy / _minuteHeight).round();
+    return _snapQuarter(
+      raw,
+    ).clamp(_axisStartMinute, math.max(_axisStartMinute, _axisEndMinute - 15));
+  }
+
+  _HitBlock? _hitTimedBlock(Offset position) {
+    for (final rect in _blockHitRects) {
+      if (position.dx >= rect.left &&
+          position.dx <= rect.right &&
+          position.dy >= rect.top &&
+          position.dy <= rect.bottom) {
+        return rect;
+      }
+    }
+    return null;
+  }
+
+  void _startLongPress(Offset position) {
+    final hit = _hitTimedBlock(position);
+    if (hit != null) {
+      final entry = hit.block.entry;
+      if (entry != null &&
+          entry.isTimed &&
+          !hit.block.carriesFromPreviousDay &&
+          widget.onEntryRescheduled != null) {
+        final height = hit.bottom - hit.top;
+        final resizing =
+            !entry.isTodo && height >= 42 && position.dy >= hit.bottom - 14;
+        final start = hit.block.startMinute ?? 0;
+        final visibleEnd = _endOf(hit.block);
+        // 跨零点日程在当天只画到 24:00；整体移动时仍要保留真实时长，
+        // 不能拿被截断的可见高度当结束时刻。
+        final end = entry.isTodo
+            ? visibleEnd
+            : math.max(visibleEnd, entry.effectiveEndMinute);
+        HapticFeedback.mediumImpact();
+        setState(() {
+          _entryDrag = _EntryDrag(
+            block: hit.block,
+            resizing: resizing,
+            pressOffsetY: position.dy - hit.top,
+            originalStart: start,
+            originalEnd: end,
+            duration: math.max(15, end - start),
+            previewStart: start,
+            previewEnd: end,
+          );
+        });
+      }
+      return;
+    }
+    if (widget.onEmptyRangeSelected == null) return;
+    final anchor = _minuteAt(position.dy);
+    HapticFeedback.mediumImpact();
+    setState(() {
+      _dragAnchorMinute = anchor;
+      _dragCurrentMinute = anchor;
+    });
+  }
+
+  void _updateLongPress(Offset position) {
+    final entryDrag = _entryDrag;
+    if (entryDrag != null) {
+      if (entryDrag.resizing) {
+        final rawEnd = _snapQuarter(
+          _axisStartMinute + (position.dy / _minuteHeight).round(),
+        );
+        final end = rawEnd
+            .clamp(math.min(24 * 60, entryDrag.originalStart + 15), 24 * 60)
+            .toInt();
+        if (end == entryDrag.previewEnd) return;
+        setState(() => entryDrag.previewEnd = end);
+        return;
+      }
+      final rawStart = _snapQuarter(
+        _axisStartMinute +
+            ((position.dy - entryDrag.pressOffsetY) / _minuteHeight).round(),
+      );
+      final start = rawStart.clamp(0, 24 * 60 - 15).toInt();
+      if (start == entryDrag.previewStart) return;
+      setState(() {
+        entryDrag.previewStart = start;
+        entryDrag.previewEnd = start + entryDrag.duration;
+      });
+      return;
+    }
+    if (_dragAnchorMinute == null) return;
+    final current = _minuteAt(position.dy);
+    if (current == _dragCurrentMinute) return;
+    setState(() => _dragCurrentMinute = current);
+  }
+
+  ({int start, int end})? get _dragSelection {
+    final anchor = _dragAnchorMinute;
+    final current = _dragCurrentMinute;
+    if (anchor == null || current == null) return null;
+    if (anchor == current) {
+      return (start: anchor, end: math.min(_axisEndMinute, anchor + 60));
+    }
+    final start = math.min(anchor, current);
+    var end = math.max(anchor, current);
+    if (end - start < 15) {
+      end = math.min(_axisEndMinute, start + 15);
+    }
+    return (start: start, end: end);
+  }
+
+  void _finishLongPress() {
+    final entryDrag = _entryDrag;
+    if (entryDrag != null) {
+      final entry = entryDrag.block.entry!;
+      final start = entryDrag.previewStart;
+      final end = entryDrag.previewEnd;
+      final changed =
+          entry.startMinute != start ||
+          (!entry.isTodo && entry.effectiveEndMinute != end);
+      setState(() => _entryDrag = null);
+      if (changed) {
+        widget.onEntryRescheduled?.call(
+          entry,
+          AgendaEntry.dayOnly(widget.date),
+          start,
+          end,
+        );
+      }
+      return;
+    }
+    if (_dragAnchorMinute == null) return;
+    final selection = _dragSelection;
+    final callback = widget.onEmptyRangeSelected;
+    setState(() {
+      _dragAnchorMinute = null;
+      _dragCurrentMinute = null;
+    });
+    if (selection != null) callback?.call(selection.start, selection.end);
+  }
+
+  void _cancelLongPress() {
+    if (_entryDrag == null && _dragAnchorMinute == null) return;
+    setState(() {
+      _entryDrag = null;
+      _dragAnchorMinute = null;
+      _dragCurrentMinute = null;
+    });
   }
 
   /// 「现在」线只在看今天时才有意义，别的日期不起定时器。
@@ -125,6 +342,7 @@ class _DayAgendaViewState extends State<DayAgendaView> {
   @override
   void dispose() {
     _ticker?.cancel();
+    _scrollController.dispose();
     super.dispose();
   }
 
@@ -170,9 +388,17 @@ class _DayAgendaViewState extends State<DayAgendaView> {
 
     final range = _axisRange(timed);
     final minuteHeight = kAgendaMinuteHeight;
+    // 长按拖动回调在帧间触发，需要读取本次布局使用的坐标基准。
+    _axisStartMinute = range.start;
+    _axisEndMinute = range.end;
+    _minuteHeight = minuteHeight;
     final totalHeight = (range.end - range.start) * minuteHeight;
+    final canDragRange =
+        widget.onEmptyRangeSelected != null ||
+        widget.onEntryRescheduled != null;
 
     Widget body = SingleChildScrollView(
+      controller: _scrollController,
       physics: const ClampingScrollPhysics(),
       padding: EdgeInsets.only(
         bottom: widget.bottomObstruction > 0 ? widget.bottomObstruction : 24,
@@ -199,6 +425,14 @@ class _DayAgendaViewState extends State<DayAgendaView> {
                       (details.localPosition.dy / minuteHeight).round();
                   handler(_snapMinute(minute));
                 },
+                onLongPressStart: canDragRange
+                    ? (details) => _startLongPress(details.localPosition)
+                    : null,
+                onLongPressMoveUpdate: canDragRange
+                    ? (details) => _updateLongPress(details.localPosition)
+                    : null,
+                onLongPressEnd: canDragRange ? (_) => _finishLongPress() : null,
+                onLongPressCancel: canDragRange ? _cancelLongPress : null,
                 child: LayoutBuilder(
                   builder: (context, constraints) {
                     final laid = _layoutColumns([
@@ -211,32 +445,79 @@ class _DayAgendaViewState extends State<DayAgendaView> {
                     ]);
                     final available = constraints.maxWidth;
                     const gap = 4.0;
-                    return Stack(
-                      children: [
-                        for (final item in laid)
-                          Positioned(
-                            top:
-                                (_startOf(item.block) - range.start) *
-                                    minuteHeight +
-                                1,
-                            height:
-                                ((_endOf(item.block) - _startOf(item.block)) *
-                                            minuteHeight -
-                                        2)
-                                    .clamp(
-                                      kAgendaMinBlockHeight,
-                                      double.infinity,
-                                    ),
-                            left:
-                                (available - gap * (item.columns - 1)) /
-                                item.columns *
-                                item.column,
-                            width:
-                                (available - gap * (item.columns - 1)) /
-                                item.columns,
+                    final entryDrag = _entryDrag;
+                    final dragSelection = entryDrag != null
+                        ? (
+                            start: entryDrag.previewStart,
+                            end: entryDrag.previewEnd,
+                          )
+                        : _dragSelection;
+                    final hitRects = <_HitBlock>[];
+                    final blockWidgets = <Widget>[];
+                    for (final item in laid) {
+                      final top =
+                          (_startOf(item.block) - range.start) * minuteHeight +
+                          1;
+                      final height =
+                          ((_endOf(item.block) - _startOf(item.block)) *
+                                      minuteHeight -
+                                  2)
+                              .clamp(kAgendaMinBlockHeight, double.infinity);
+                      final left =
+                          (available - gap * (item.columns - 1)) /
+                          item.columns *
+                          item.column;
+                      final width =
+                          (available - gap * (item.columns - 1)) / item.columns;
+                      hitRects.add(
+                        _HitBlock(
+                          left: left,
+                          top: top,
+                          right: left + width,
+                          bottom: top + height,
+                          block: item.block,
+                        ),
+                      );
+                      final dragging = entryDrag?.block.id == item.block.id;
+                      blockWidgets.add(
+                        Positioned(
+                          top: top,
+                          height: height,
+                          left: left,
+                          width: width,
+                          child: Opacity(
+                            opacity: dragging ? 0.32 : 1,
                             child: _withHighlight(
                               item.block,
                               _buildBlock(item.block),
+                            ),
+                          ),
+                        ),
+                      );
+                    }
+                    _blockHitRects = hitRects;
+                    return Stack(
+                      children: [
+                        ...blockWidgets,
+                        if (dragSelection != null)
+                          Positioned(
+                            top:
+                                (dragSelection.start - range.start) *
+                                    minuteHeight +
+                                1,
+                            height: math.max(
+                              kAgendaMinBlockHeight,
+                              (dragSelection.end - dragSelection.start) *
+                                      minuteHeight -
+                                  2,
+                            ),
+                            left: 0,
+                            right: 0,
+                            child: IgnorePointer(
+                              child: _buildRangeHighlight(
+                                dragSelection,
+                                title: entryDrag?.block.title,
+                              ),
                             ),
                           ),
                       ],
@@ -264,6 +545,67 @@ class _DayAgendaViewState extends State<DayAgendaView> {
         _buildAllDayStrip(allDay, completed),
         Expanded(child: body),
       ],
+    );
+  }
+
+  /// 长按拖动时的时段预览：空白拖选只显示时间，拖动已有日程时同时显示标题。
+  Widget _buildRangeHighlight(
+    ({int start, int end}) selection, {
+    String? title,
+  }) {
+    final accent = AppColors.navSelected(context);
+    final time =
+        '${AgendaEntry.formatMinute(selection.start)}-'
+        '${AgendaEntry.formatMinute(selection.end)}';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      alignment: Alignment.topLeft,
+      decoration: BoxDecoration(
+        color: AppColors.accentTint(context).withValues(alpha: 0.94),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: accent.withValues(alpha: 0.85), width: 1.3),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.shadow(context),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final showTitle = title != null && constraints.maxHeight >= 42;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (showTitle)
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.2,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary(context),
+                  ),
+                ),
+              Text(
+                time,
+                maxLines: 1,
+                overflow: TextOverflow.clip,
+                style: TextStyle(
+                  fontSize: 11,
+                  height: 1.2,
+                  fontWeight: FontWeight.w700,
+                  color: accent,
+                ),
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 
@@ -718,6 +1060,54 @@ class _DayAgendaViewState extends State<DayAgendaView> {
     final snapped = (minute / 5).round() * 5;
     return snapped.clamp(0, 24 * 60 - 5);
   }
+}
+
+/// 当前布局里某个日程块的矩形与身份，用来把长按位置映射回条目。
+class _HitBlock {
+  const _HitBlock({
+    required this.left,
+    required this.top,
+    required this.right,
+    required this.bottom,
+    required this.block,
+  });
+
+  final double left;
+  final double top;
+  final double right;
+  final double bottom;
+  final _AgendaBlock block;
+}
+
+/// 拖动已有日程块时的瞬时状态。
+class _EntryDrag {
+  _EntryDrag({
+    required this.block,
+    required this.resizing,
+    required this.pressOffsetY,
+    required this.originalStart,
+    required this.originalEnd,
+    required this.duration,
+    required this.previewStart,
+    required this.previewEnd,
+  });
+
+  final _AgendaBlock block;
+
+  /// true = 拖底部改结束时刻；false = 整体拖动改开始时刻。
+  final bool resizing;
+
+  /// 按下点到块顶部的距离；整体移动时保持它不变，块才不会跳到指针中心。
+  final double pressOffsetY;
+
+  final int originalStart;
+  final int originalEnd;
+
+  /// 整体移动时保持的时长。
+  final int duration;
+
+  int previewStart;
+  int previewEnd;
 }
 
 /// 时间轴上的一块（课程 / 日程 / 待办）。

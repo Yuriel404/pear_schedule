@@ -27,6 +27,9 @@ class PreferencesAgendaRepository extends AgendaRepository {
   /// 呈现方式的偏好键。它是一条界面偏好，不属于任何数据分区。
   static const String viewModeKey = 'agenda_view_mode';
 
+  /// 月视图密度的偏好键，同样不随数据分区切换。
+  static const String calendarDensityKey = 'agenda_calendar_density';
+
   /// 单次覆写的分区键前缀。
   static const String overrideKeyPrefix = 'agenda_overrides_v2_';
 
@@ -106,5 +109,21 @@ class PreferencesAgendaRepository extends AgendaRepository {
   Future<void> writeViewModeValue(AgendaViewMode mode) async {
     final prefs = await _storage.open();
     await prefs.setString(viewModeKey, mode.name);
+  }
+
+  @override
+  Future<AgendaCalendarDensity> readCalendarDensity() async {
+    final prefs = await _storage.open();
+    final stored = prefs.getString(calendarDensityKey);
+    return AgendaCalendarDensity.values.firstWhere(
+      (value) => value.name == stored,
+      orElse: () => AgendaCalendarDensity.comfortable,
+    );
+  }
+
+  @override
+  Future<void> writeCalendarDensityValue(AgendaCalendarDensity density) async {
+    final prefs = await _storage.open();
+    await prefs.setString(calendarDensityKey, density.name);
   }
 }

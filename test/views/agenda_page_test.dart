@@ -1,8 +1,11 @@
 import 'package:njust_schedule/data/agenda_database.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/app/app_scope.dart';
+import 'package:njust_schedule/models/agenda_entry.dart';
+import 'package:njust_schedule/models/agenda_view_mode.dart';
 import 'package:njust_schedule/services/preferences_service.dart';
 import 'package:njust_schedule/views/agenda_page.dart';
 
@@ -43,9 +46,22 @@ class _MemoryStorage implements PreferencesService {
   }
 }
 
+DateTime _addDays(DateTime date, int days) =>
+    DateTime(date.year, date.month, date.day + days);
+
+String _dayKey(DateTime date) =>
+    '${date.year}-${date.month.toString().padLeft(2, '0')}-'
+    '${date.day.toString().padLeft(2, '0')}';
+
 void main() {
-  Future<void> pumpPage(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(360, 800) * 3;
+  Future<AppDependencies> pumpPage(
+    WidgetTester tester, {
+    Future<void> Function(AppDependencies dependencies)? beforePump,
+    Size size = const Size(360, 800),
+    double textScale = 1.0,
+    Brightness brightness = Brightness.light,
+  }) async {
+    tester.view.physicalSize = size * 3;
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
 
@@ -57,15 +73,29 @@ void main() {
     addTearDown(dependencies.dispose);
     await dependencies.settingsRepository.restore();
     await dependencies.agenda.ready;
+    await beforePump?.call(dependencies);
     await tester.pumpWidget(
       AppScope(
         dependencies: dependencies,
-        child: const MaterialApp(home: AgendaPage()),
+        child: MaterialApp(
+          theme: ThemeData(useMaterial3: true, brightness: brightness),
+          builder: (context, child) {
+            if (textScale == 1.0) return child!;
+            return MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: TextScaler.linear(textScale)),
+              child: child!,
+            );
+          },
+          home: const AgendaPage(),
+        ),
       ),
     );
     await tester.pump();
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
+    return dependencies;
   }
 
   testWidgets('空日程页可以渲染，显示日期条与新建按钮', (tester) async {
@@ -101,5 +131,279 @@ void main() {
     expect(find.text('截止日期'), findsOneWidget);
     expect(find.text('截止时刻'), findsOneWidget);
     expect(find.text('保存'), findsOneWidget);
+  });
+
+  testWidgets('时间轴内容可以左右滑动按天切换', (tester) async {
+    final dependencies = await pumpPage(tester);
+    final today = dependencies.agenda.today;
+
+    await tester.fling(
+      find.byKey(const ValueKey('agenda-day-pager')),
+      const Offset(-260, 0),
+      1200,
+    );
+    await tester.pumpAndSettle();
+    expect(dependencies.agenda.selectedDate, _addDays(today, 1));
+
+    await tester.fling(
+      find.byKey(const ValueKey('agenda-day-pager')),
+      const Offset(260, 0),
+      1200,
+    );
+    await tester.pumpAndSettle();
+    expect(dependencies.agenda.selectedDate, today);
+  });
+
+  testWidgets('周条左右滑动时保留星期几，并驱动时间轴一起切日', (tester) async {
+    final dependencies = await pumpPage(tester);
+    final today = dependencies.agenda.today;
+
+    await tester.fling(
+      find.byKey(const ValueKey('agenda-week-pager')),
+      const Offset(-260, 0),
+      1200,
+    );
+    await tester.pumpAndSettle();
+
+    expect(dependencies.agenda.selectedDate, _addDays(today, 7));
+    expect(
+      find.byKey(ValueKey('agenda-day-view-${_dayKey(_addDays(today, 7))}')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('点周条某天、前后一天和回到今天都更新同一个日期源', (tester) async {
+    final dependencies = await pumpPage(tester);
+    final today = dependencies.agenda.today;
+    final peer = _addDays(today, today.weekday == DateTime.sunday ? -1 : 1);
+
+    expect(find.byKey(const ValueKey('agenda-today')), findsNothing);
+    await tester.tap(find.byKey(ValueKey('agenda-day-${_dayKey(peer)}')));
+    await tester.pumpAndSettle();
+    expect(dependencies.agenda.selectedDate, peer);
+
+    await tester.tap(find.byKey(const ValueKey('agenda-next-day')));
+    await tester.pumpAndSettle();
+    expect(dependencies.agenda.selectedDate, _addDays(peer, 1));
+
+    await tester.tap(find.byKey(const ValueKey('agenda-today')));
+    await tester.pumpAndSettle();
+    expect(dependencies.agenda.selectedDate, today);
+    expect(find.byKey(const ValueKey('agenda-today')), findsNothing);
+  });
+
+  testWidgets('桌面快捷键支持左右换日、T 回今天、N 新建', (tester) async {
+    final dependencies = await pumpPage(tester);
+    final today = dependencies.agenda.today;
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(dependencies.agenda.selectedDate, _addDays(today, 1));
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(dependencies.agenda.selectedDate, today);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(dependencies.agenda.selectedDate, _addDays(today, -1));
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyT);
+    await tester.pumpAndSettle();
+    expect(dependencies.agenda.selectedDate, today);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyN);
+    await tester.pumpAndSettle();
+    expect(find.text('新建日程'), findsOneWidget);
+    expect(find.text('新建待办'), findsOneWidget);
+  });
+
+  testWidgets('清单为空时给出可操作的空状态', (tester) async {
+    await pumpPage(tester);
+
+    await tester.tap(find.byKey(const ValueKey('agenda-mode-grouped')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('还没有日程或待办'), findsOneWidget);
+    await tester.tap(find.text('新建第一条'));
+    await tester.pumpAndSettle();
+    expect(find.text('新建日程'), findsOneWidget);
+  });
+
+  testWidgets('窄屏配合放大字体和当天摘要时头部仍能完整布局', (tester) async {
+    await pumpPage(
+      tester,
+      size: const Size(320, 700),
+      textScale: 2.0,
+      beforePump: (dependencies) async {
+        final agenda = dependencies.agenda;
+        await agenda.save(
+          agenda
+              .draftEvent(date: agenda.today, startMinute: 9 * 60)
+              .copyWith(title: '组会', endMinute: 10 * 60),
+        );
+        await agenda.save(
+          agenda.draftTodo(date: agenda.today).copyWith(title: '交作业'),
+        );
+      },
+    );
+
+    expect(find.text('日程'), findsOneWidget);
+    expect(find.byKey(const ValueKey('agenda-day-pager')), findsOneWidget);
+    expect(find.textContaining('1 项日程'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('agenda-mode-grouped')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('agenda-mode-grouped')));
+    await tester.pumpAndSettle();
+    expect(find.text('含已完成'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('深色模式下头部与时间轴正常渲染', (tester) async {
+    await pumpPage(tester, brightness: Brightness.dark);
+
+    expect(find.text('日程'), findsOneWidget);
+    expect(find.byKey(const ValueKey('agenda-week-pager')), findsOneWidget);
+    expect(find.byKey(const ValueKey('agenda-day-pager')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('日程页只保留日/月/清单，周入口回到原课表', (tester) async {
+    final dependencies = await pumpPage(tester);
+    expect(find.byKey(const ValueKey('agenda-mode-three-day')), findsNothing);
+    expect(find.byKey(const ValueKey('agenda-mode-week')), findsNothing);
+    expect(find.byKey(const ValueKey('agenda-open-week')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('agenda-mode-month')));
+    await tester.pumpAndSettle();
+    expect(dependencies.agenda.viewMode, AgendaViewMode.month);
+    expect(find.byKey(const ValueKey('agenda-month-pager')), findsOneWidget);
+    expect(find.byKey(const ValueKey('agenda-density-menu')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('agenda-mode-timeline')));
+    await tester.pumpAndSettle();
+    expect(dependencies.agenda.viewMode, AgendaViewMode.timeline);
+    expect(find.byKey(const ValueKey('agenda-day-pager')), findsOneWidget);
+
+    final beforeRequest = dependencies.schedule.weekViewRequest.value;
+    await tester.tap(find.byKey(const ValueKey('agenda-open-week')));
+    await tester.pumpAndSettle();
+    expect(dependencies.root.currentIndex, 1);
+    expect(dependencies.schedule.weekViewRequest.value, beforeRequest + 1);
+  });
+
+  testWidgets('月视图箭头按月跳转并处理月末，回到今天后恢复当前月', (tester) async {
+    final dependencies = await pumpPage(tester);
+    final today = dependencies.agenda.today;
+
+    await tester.tap(find.byKey(const ValueKey('agenda-mode-month')));
+    await tester.pumpAndSettle();
+    final lastDayOfNextMonth = DateTime(today.year, today.month + 2, 0).day;
+    final expectedNext = DateTime(
+      today.year,
+      today.month + 1,
+      today.day <= lastDayOfNextMonth ? today.day : lastDayOfNextMonth,
+    );
+    await tester.tap(find.byKey(const ValueKey('agenda-next-day')));
+    await tester.pumpAndSettle();
+    expect(dependencies.agenda.selectedDate, expectedNext);
+
+    await tester.tap(find.byKey(const ValueKey('agenda-today')));
+    await tester.pumpAndSettle();
+    expect(dependencies.agenda.selectedDate, today);
+  });
+
+  testWidgets('月视图密度菜单可切换到紧凑，点日期与打开时间轴联动', (tester) async {
+    final dependencies = await pumpPage(tester);
+    final today = dependencies.agenda.today;
+
+    await tester.tap(find.byKey(const ValueKey('agenda-mode-month')));
+    await tester.pumpAndSettle();
+    expect(
+      dependencies.agenda.calendarDensity,
+      AgendaCalendarDensity.comfortable,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('agenda-density-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('agenda-density-compact')));
+    await tester.pumpAndSettle();
+    expect(dependencies.agenda.calendarDensity, AgendaCalendarDensity.compact);
+
+    final peer = _addDays(today, 1);
+    await tester.tap(find.byKey(ValueKey('agenda-month-day-${_dayKey(peer)}')));
+    await tester.pumpAndSettle();
+    expect(dependencies.agenda.selectedDate, peer);
+
+    await tester.tap(find.byKey(const ValueKey('agenda-month-open-day')));
+    await tester.pumpAndSettle();
+    expect(dependencies.agenda.viewMode, AgendaViewMode.timeline);
+    expect(dependencies.agenda.selectedDate, peer);
+  });
+
+  testWidgets('AppBar 快速创建解析自然语言并直接保存日程', (tester) async {
+    final dependencies = await pumpPage(tester);
+    final before = DateTime.now();
+    final expectedDate = DateTime(before.year, before.month, before.day + 1);
+
+    await tester.tap(find.byKey(const ValueKey('agenda-quick-add-button')));
+    await tester.pumpAndSettle();
+    expect(find.text('快速创建'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('agenda-quick-add-input')),
+      '明天下午3点 开会 @图书馆302',
+    );
+    await tester.pump();
+    expect(find.byKey(const ValueKey('agenda-quick-preview')), findsOneWidget);
+    expect(find.text('开会'), findsOneWidget);
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('agenda-quick-add-submit')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('agenda-quick-add-submit')));
+    await tester.pumpAndSettle();
+
+    final saved = dependencies.agenda.entries.single;
+    expect(saved.title, '开会');
+    expect(saved.location, '图书馆302');
+    expect(saved.date, expectedDate);
+    expect(saved.startMinute, 15 * 60);
+    expect(saved.endMinute, 16 * 60);
+    expect(saved.kind, AgendaEntryKind.event);
+  });
+
+  testWidgets('快速创建里写「待办」前缀会生成无时刻待办', (tester) async {
+    final dependencies = await pumpPage(tester);
+    final before = DateTime.now();
+    final expectedDate = DateTime(before.year, before.month, before.day + 1);
+
+    await tester.tap(find.byKey(const ValueKey('agenda-quick-add-button')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('agenda-quick-add-input')),
+      '待办 明天 交报告',
+    );
+    await tester.pump();
+    expect(find.text('创建待办'), findsOneWidget);
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('agenda-quick-add-submit')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('agenda-quick-add-submit')));
+    await tester.pumpAndSettle();
+
+    final saved = dependencies.agenda.entries.single;
+    expect(saved.kind, AgendaEntryKind.todo);
+    expect(saved.title, '交报告');
+    expect(saved.date, expectedDate);
+    expect(saved.startMinute, isNull);
+    expect(saved.endMinute, isNull);
   });
 }
