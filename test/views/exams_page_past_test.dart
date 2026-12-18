@@ -10,9 +10,10 @@ import 'package:njust_schedule/repositories/exams_repository.dart';
 import 'package:njust_schedule/services/preferences_service.dart';
 import 'package:njust_schedule/views/exams_page.dart';
 
-/// 已考完的考试不能从列表里消失：保留、划线、并且排在未来的考试之后。
+/// 已考完的考试继续留在列表里：保留、标注「已结束」、并且排在未来的考试之后。
+/// 标题不划线，座位号与教室保持与未结束考试相同的强调色。
 void main() {
-  testWidgets('已考完的考试继续显示并划线，未来的考试排在前面', (tester) async {
+  testWidgets('已考完的考试保留并标注已结束，未来的考试排在前面', (tester) async {
     SharedPreferences.setMockInitialValues({
       'exams_disclaimer_accepted_v1': true,
     });
@@ -67,8 +68,20 @@ void main() {
 
     final pastStyle = tester.widget<Text>(pastTitle).style;
     final futureStyle = tester.widget<Text>(futureTitle).style;
-    expect(pastStyle?.decoration, TextDecoration.lineThrough);
+    expect(pastStyle?.decoration, isNot(TextDecoration.lineThrough));
     expect(futureStyle?.decoration, isNot(TextDecoration.lineThrough));
+    expect(pastStyle?.color, isNot(futureStyle?.color));
+    expect(find.text('已结束'), findsOneWidget);
+
+    // 座位号、教室不随已结束降级：对比度与字重和未来考试一致。
+    final pastSeat = tester.widget<Text>(find.text('1'));
+    final futureSeat = tester.widget<Text>(find.text('2'));
+    expect(pastSeat.style?.color, futureSeat.style?.color);
+    expect(pastSeat.style?.fontWeight, FontWeight.w700);
+    final pastRoom = tester.widget<Text>(find.text('A101'));
+    final futureRoom = tester.widget<Text>(find.text('B202'));
+    expect(pastRoom.style?.color, futureRoom.style?.color);
+    expect(pastRoom.style?.fontWeight, FontWeight.w700);
 
     // 未来的考试排在前，已考完的排在后面。
     expect(

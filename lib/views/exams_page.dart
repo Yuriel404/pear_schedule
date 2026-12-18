@@ -331,7 +331,8 @@ class _ExamCard extends StatelessWidget {
 
   final ExamEntry exam;
 
-  /// 已经考完的历史考试：标题改用次要色并划线，座位/教室同步降为次要色。
+  /// 已经考完的历史考试：标题用次要色并标出「已结束」；
+  /// 座位号、教室等关键信息仍保持正常对比度。
   final bool isPast;
 
   /// 所有考试都能编辑：自建考试改自身字段，教务考试改覆盖值。
@@ -379,15 +380,27 @@ class _ExamCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      exam.title,
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: titleColor,
-                        decoration: isPast ? TextDecoration.lineThrough : null,
-                        decorationColor: titleColor,
-                      ),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            exam.title,
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: titleColor,
+                            ),
+                          ),
+                        ),
+                        if (isPast) ...[
+                          const SizedBox(width: 8),
+                          const Padding(
+                            padding: EdgeInsets.only(top: 1),
+                            child: _ExamPastBadge(),
+                          ),
+                        ],
+                      ],
                     ),
                     if (exam.courseCode.isNotEmpty) ...[
                       const SizedBox(height: 6),
@@ -452,7 +465,6 @@ class _ExamCard extends StatelessWidget {
                     value: exam.displaySeatNumber,
                     label: '座位号',
                     fontSize: 30,
-                    highlighted: !isPast,
                   ),
                   const SizedBox(width: 16),
                   Expanded(
@@ -460,7 +472,6 @@ class _ExamCard extends StatelessWidget {
                       value: exam.displayExamRoom,
                       label: '教室',
                       fontSize: 17,
-                      highlighted: !isPast,
                       alignEnd: true,
                     ),
                   ),
@@ -469,14 +480,12 @@ class _ExamCard extends StatelessWidget {
                     value: exam.displaySeatNumber,
                     label: '座位号',
                     fontSize: 30,
-                    highlighted: !isPast,
                   )
                 else
                   _ExamMetric(
                     value: exam.displayExamRoom,
                     label: '教室',
                     fontSize: 17,
-                    highlighted: !isPast,
                   ),
               ],
             ),
@@ -521,20 +530,19 @@ String _examTimeLabel(ExamEntry exam) {
 
 /// 考试卡片上的重点指标：座位号与教室。
 ///
-/// 未结束的考试用强调色；已考完的降为次要色，避免整页历史场次都很抢眼。
+/// 无论考试是否结束都保持强调色与粗体：已结束不等于作废，
+/// 回查考场和座位时仍要清晰可读。
 class _ExamMetric extends StatelessWidget {
   const _ExamMetric({
     required this.value,
     required this.label,
     required this.fontSize,
-    required this.highlighted,
     this.alignEnd = false,
   });
 
   final String value;
   final String label;
   final double fontSize;
-  final bool highlighted;
   final bool alignEnd;
 
   @override
@@ -551,10 +559,8 @@ class _ExamMetric extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
             fontSize: fontSize,
-            fontWeight: highlighted ? FontWeight.w700 : FontWeight.w500,
-            color: highlighted
-                ? AppColors.accentDeep(context)
-                : AppColors.textSecondary(context),
+            fontWeight: FontWeight.w700,
+            color: AppColors.accentDeep(context),
             height: 1.1,
           ),
         ),
@@ -567,6 +573,31 @@ class _ExamMetric extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// 「已结束」小标签：替代标题划线，明确表示这场考试已经考完而非取消。
+class _ExamPastBadge extends StatelessWidget {
+  const _ExamPastBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: AppColors.cardSoft(context),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        '已结束',
+        style: TextStyle(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w700,
+          height: 1.2,
+          color: AppColors.textSecondary(context),
+        ),
+      ),
     );
   }
 }
