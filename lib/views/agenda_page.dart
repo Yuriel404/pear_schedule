@@ -13,7 +13,6 @@ import '../models/agenda_recurrence.dart';
 import '../models/agenda_view_mode.dart';
 import '../models/agenda_schedule_link.dart';
 import '../models/course_block_data.dart';
-import '../services/agenda_natural_language_parser.dart';
 import '../viewmodels/agenda_view_model.dart';
 import '../widgets/agenda_calendar_header.dart';
 import '../widgets/agenda_course_sheet.dart';
@@ -21,7 +20,6 @@ import '../widgets/agenda_editor_sheet.dart';
 import '../widgets/agenda_month_view.dart';
 import '../widgets/agenda_quick_add_sheet.dart';
 import '../widgets/app_dialog.dart';
-import '../widgets/app_sheet.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/day_agenda_view.dart';
 import '../widgets/reminder_permission_banner.dart';
@@ -335,7 +333,7 @@ class _AgendaPageState extends State<AgendaPage> {
         const SingleActivator(LogicalKeyboardKey.keyT): () =>
             _handleTodayShortcut(viewModel),
         const SingleActivator(LogicalKeyboardKey.keyN): () =>
-            unawaited(_showAddMenu()),
+            unawaited(_showCreate()),
       },
       child: Focus(
         autofocus: true,
@@ -349,8 +347,8 @@ class _AgendaPageState extends State<AgendaPage> {
               backgroundColor: Theme.of(context).scaffoldBackgroundColor,
               appBar: _buildAppBar(context, viewModel),
               floatingActionButton: FloatingActionButton(
-                tooltip: '新建',
-                onPressed: _showAddMenu,
+                tooltip: '创建日程或待办',
+                onPressed: _showCreate,
                 backgroundColor: AppColors.accentButtonSurface(context),
                 foregroundColor: Colors.white,
                 child: const Icon(Icons.add_rounded),
@@ -398,16 +396,6 @@ class _AgendaPageState extends State<AgendaPage> {
       backgroundColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
       actions: [
-        IconButton(
-          key: const ValueKey('agenda-quick-add-button'),
-          tooltip: '快速创建',
-          onPressed: () => unawaited(_showQuickAdd()),
-          icon: Icon(
-            Icons.auto_awesome_rounded,
-            size: 21,
-            color: AppColors.navSelected(context),
-          ),
-        ),
         PopupMenuButton<int>(
           tooltip: '更多操作',
           icon: Icon(
@@ -763,7 +751,7 @@ class _AgendaPageState extends State<AgendaPage> {
   Widget _buildGroupedList(AgendaViewModel viewModel) {
     final groups = viewModel.buildGroups();
     if (groups.isEmpty) {
-      return _AgendaEmptyState(onCreate: _showAddMenu);
+      return _AgendaEmptyState(onCreate: _showCreate);
     }
     return ListView(
       padding: const EdgeInsets.fromLTRB(4, 0, 4, 96),
@@ -933,100 +921,28 @@ class _AgendaPageState extends State<AgendaPage> {
     _announceDate(viewModel, viewModel.selectedDate);
   }
 
-  Future<void> _showAddMenu() async {
+  /// 唯一的创建入口：快速输入为主，面板里的「手动填写」进入完整编辑器。
+  Future<void> _showCreate() async {
     final viewModel = AppScope.of(context).agenda;
-    final choice = await showAppSheet<_AddChoice>(
-      context: context,
-      showDragHandle: false,
-      backgroundColor: Colors.transparent,
-      // 用 Material 而不是带底色的 Container：ListTile 的点击水波画在最近的
-      // Material 上，隔着 DecoratedBox 会看不见（调试模式会直接断言失败）。
-      builder: (context) => Material(
-        color: AppColors.card(context),
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-        clipBehavior: Clip.antiAlias,
-        child: SafeArea(
-          top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SizedBox(height: 10),
-              Container(
-                width: 44,
-                height: 5,
-                decoration: BoxDecoration(
-                  color: AppColors.divider(context),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-              ),
-              ListTile(
-                key: const ValueKey('agenda-add-quick'),
-                leading: Icon(
-                  Icons.auto_awesome_rounded,
-                  color: AppColors.navSelected(context),
-                ),
-                title: const Text('快速创建'),
-                subtitle: const Text('打字安排：明天下午 3 点开会 @图书馆'),
-                onTap: () => Navigator.of(context).pop(_AddChoice.quick),
-              ),
-              ListTile(
-                leading: const Icon(Icons.event_rounded),
-                title: const Text('新建日程'),
-                subtitle: const Text('占用一段时间，可设为全天'),
-                onTap: () => Navigator.of(context).pop(_AddChoice.event),
-              ),
-              ListTile(
-                leading: const Icon(Icons.check_circle_outline_rounded),
-                title: const Text('新建待办'),
-                subtitle: const Text('可以定时，也可以不设时间'),
-                onTap: () => Navigator.of(context).pop(_AddChoice.todo),
-              ),
-              const SizedBox(height: 8),
-            ],
-          ),
-        ),
-      ),
+    final entry = await pickAgendaCreationEntry(
+      context,
+      defaultDate: viewModel.selectedDate,
+      courseOptions: _courseOptions(),
     );
-    if (choice == null || !mounted) return;
-    if (choice == _AddChoice.quick) {
-      await _showQuickAdd();
-      return;
-    }
-    await _openEditor(
-      choice == _AddChoice.event
-          ? viewModel.draftEvent()
-          : viewModel.draftTodo(),
-    );
+    if (entry == null || !mounted) return;
+    await _saveCreatedEntry(entry);
   }
 
-  /// 打开自然语言速记面板，解析成功后直接写入仓库。
-  Future<void> _showQuickAdd() async {
+  Future<void> _saveCreatedEntry(AgendaEntry entry) async {
     final viewModel = AppScope.of(context).agenda;
-    final AgendaQuickParseResult? result = await showAgendaQuickAddSheet(
-      context,
-      now: DateTime.now(),
-    );
-    if (result == null || !mounted) return;
-    final draft = result.isTodo
-        ? viewModel
-              .draftTodo(date: result.date, dueMinute: result.startMinute)
-              .copyWith(title: result.title, location: result.location)
-        : viewModel
-              .draftEvent(date: result.date, startMinute: result.startMinute)
-              .copyWith(
-                title: result.title,
-                endMinute: result.endMinute,
-                allDay: result.allDay,
-                location: result.location,
-              );
     try {
-      final saved = await viewModel.save(draft);
+      final saved = await viewModel.save(entry);
       if (!mounted) return;
       if (saved.movedToOtherDay && saved.date != null) {
         _showMovedSnack(viewModel, saved.date!);
         return;
       }
-      _snack(result.isTodo ? '已保存待办' : '已保存日程');
+      _snack(entry.isTodo ? '已保存待办' : '已保存日程');
     } on FormatException catch (error) {
       _snack(error.message);
     }
@@ -1179,15 +1095,16 @@ class _AgendaPageState extends State<AgendaPage> {
     AgendaEntryKind kind,
   ) async {
     final viewModel = AppScope.of(context).agenda;
-    final key = agendaCourseKeyOf(course);
-    final draft = kind == AgendaEntryKind.event
-        ? viewModel.draftEvent(courseKey: key, courseTitle: course.title)
-        : viewModel.draftTodo(
-            date: viewModel.selectedDate,
-            courseKey: key,
-            courseTitle: course.title,
-          );
-    await _openEditor(draft);
+    final entry = await pickAgendaCreationEntry(
+      context,
+      initialKind: kind,
+      defaultDate: viewModel.selectedDate,
+      courseKey: agendaCourseKeyOf(course),
+      courseTitle: course.title,
+      courseOptions: _courseOptions(),
+    );
+    if (entry == null || !mounted) return;
+    await _saveCreatedEntry(entry);
   }
 
   List<CourseBlockData> _courseOptions() {
@@ -1413,9 +1330,6 @@ class _GroupedRow extends StatelessWidget {
     return parts.join('  ');
   }
 }
-
-/// 快速新建菜单的三条路径。
-enum _AddChoice { quick, event, todo }
 
 /// 重复条目的删除范围。
 enum _RecurringDeleteScope { single, series }

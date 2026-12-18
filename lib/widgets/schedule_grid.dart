@@ -32,6 +32,7 @@ import '../models/course_overlap_order.dart';
 import '../models/peer_overlay_course.dart';
 import '../models/schedule_row_height_mode.dart';
 import 'agenda_editor_sheet.dart';
+import 'agenda_quick_add_sheet.dart';
 import 'app_confirm_dialog.dart';
 import 'course_code_link.dart';
 import 'course_detail_side_panel.dart';
@@ -4184,15 +4185,14 @@ class _CourseAgendaSection extends StatelessWidget {
     DateTime defaultDate,
   ) async {
     final agenda = AppScope.of(context).agenda;
-    final draft = agenda.draftTodo(
-      date: defaultDate,
+    final entry = await pickAgendaCreationEntry(
+      context,
+      initialKind: AgendaEntryKind.todo,
+      defaultDate: defaultDate,
       courseKey: courseKey,
       courseTitle: course.title,
     );
-    final result = await showAgendaEditor(context, initial: draft);
-    if (result == null) return;
-    final entry = result.entry;
-    if (entry == null) return;
+    if (entry == null || !context.mounted) return;
     try {
       await agenda.save(entry);
     } on FormatException {

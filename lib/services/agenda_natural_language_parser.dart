@@ -11,6 +11,7 @@ class AgendaQuickParseResult {
     required this.allDay,
     required this.location,
     required this.matchedTime,
+    required this.matchedDate,
   });
 
   final String title;
@@ -29,7 +30,24 @@ class AgendaQuickParseResult {
   /// 输入里是否写了明确时刻，界面据此决定显示「全天」还是「当天」。
   final bool matchedTime;
 
+  /// 输入里是否写了日期；没写时调用方可在自己的上下文里补默认日期。
+  final bool matchedDate;
+
   bool get isTodo => kind == AgendaEntryKind.todo;
+
+  AgendaQuickParseResult withDate(DateTime date) {
+    return AgendaQuickParseResult(
+      title: title,
+      kind: kind,
+      date: date,
+      startMinute: startMinute,
+      endMinute: endMinute,
+      allDay: allDay,
+      location: location,
+      matchedTime: matchedTime,
+      matchedDate: matchedDate,
+    );
+  }
 }
 
 /// 轻量的中文日程速记解析器。
@@ -58,11 +76,15 @@ class AgendaNaturalLanguageParser {
     r'(?:(?:[零〇一二两三四五六七八九十]{1,3}分)|(?:\d{1,2}分)|半|一刻|三刻)?))',
   );
 
-  AgendaQuickParseResult? parse(String input, {required DateTime now}) {
+  AgendaQuickParseResult? parse(
+    String input, {
+    required DateTime now,
+    AgendaEntryKind defaultKind = AgendaEntryKind.event,
+  }) {
     var text = _normalize(input).trim();
     if (text.isEmpty) return null;
 
-    var kind = AgendaEntryKind.event;
+    var kind = defaultKind;
     final todo = _todoPrefix.firstMatch(text);
     if (todo != null && todo.start == 0) {
       kind = AgendaEntryKind.todo;
@@ -75,6 +97,7 @@ class AgendaNaturalLanguageParser {
       } else {
         final event = _eventPrefix.firstMatch(text);
         if (event != null && event.start == 0) {
+          kind = AgendaEntryKind.event;
           text = text.substring(event.end).trim();
         }
       }
@@ -307,6 +330,7 @@ class AgendaNaturalLanguageParser {
         allDay: false,
         location: location,
         matchedTime: matchedTime,
+        matchedDate: explicitDate,
       );
     }
 
@@ -320,6 +344,7 @@ class AgendaNaturalLanguageParser {
         allDay: true,
         location: location,
         matchedTime: false,
+        matchedDate: explicitDate,
       );
     }
 
@@ -336,6 +361,7 @@ class AgendaNaturalLanguageParser {
       allDay: false,
       location: location,
       matchedTime: true,
+      matchedDate: explicitDate,
     );
   }
 

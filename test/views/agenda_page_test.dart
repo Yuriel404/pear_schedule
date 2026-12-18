@@ -109,28 +109,39 @@ void main() {
     expect(find.text('08:00'), findsOneWidget);
   });
 
-  testWidgets('浮动按钮给出日程与待办两个入口', (tester) async {
+  testWidgets('只保留一个加号入口，打开统一的快速创建面板', (tester) async {
     await pumpPage(tester);
+    expect(find.byKey(const ValueKey('agenda-quick-add-button')), findsNothing);
 
     await tester.tap(find.byType(FloatingActionButton));
     await tester.pumpAndSettle();
 
-    expect(find.text('新建日程'), findsOneWidget);
-    expect(find.text('新建待办'), findsOneWidget);
+    expect(find.text('快速创建'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('agenda-quick-add-input')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('agenda-quick-add-manual')),
+      findsOneWidget,
+    );
+    expect(find.text('新建待办'), findsNothing);
   });
 
-  testWidgets('新建待办打开编辑器，类型为待办', (tester) async {
+  testWidgets('快速创建面板里的手动填写进入完整编辑器', (tester) async {
     await pumpPage(tester);
 
     await tester.tap(find.byType(FloatingActionButton));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('新建待办'));
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('agenda-quick-add-manual')),
+    );
+    await tester.tap(find.byKey(const ValueKey('agenda-quick-add-manual')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
-    expect(find.text('截止日期'), findsOneWidget);
-    expect(find.text('截止时刻'), findsOneWidget);
     expect(find.text('保存'), findsOneWidget);
+    expect(find.text('开始'), findsOneWidget);
   });
 
   testWidgets('时间轴内容可以左右滑动按天切换', (tester) async {
@@ -214,8 +225,11 @@ void main() {
 
     await tester.sendKeyEvent(LogicalKeyboardKey.keyN);
     await tester.pumpAndSettle();
-    expect(find.text('新建日程'), findsOneWidget);
-    expect(find.text('新建待办'), findsOneWidget);
+    expect(find.text('快速创建'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('agenda-quick-add-input')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('清单为空时给出可操作的空状态', (tester) async {
@@ -227,7 +241,11 @@ void main() {
     expect(find.text('还没有日程或待办'), findsOneWidget);
     await tester.tap(find.text('新建第一条'));
     await tester.pumpAndSettle();
-    expect(find.text('新建日程'), findsOneWidget);
+    expect(find.text('快速创建'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('agenda-quick-add-input')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('窄屏配合放大字体和当天摘要时头部仍能完整布局', (tester) async {
@@ -345,12 +363,12 @@ void main() {
     expect(dependencies.agenda.selectedDate, peer);
   });
 
-  testWidgets('AppBar 快速创建解析自然语言并直接保存日程', (tester) async {
+  testWidgets('加号快速创建解析自然语言并直接保存日程', (tester) async {
     final dependencies = await pumpPage(tester);
     final before = DateTime.now();
     final expectedDate = DateTime(before.year, before.month, before.day + 1);
 
-    await tester.tap(find.byKey(const ValueKey('agenda-quick-add-button')));
+    await tester.tap(find.byType(FloatingActionButton));
     await tester.pumpAndSettle();
     expect(find.text('快速创建'), findsOneWidget);
 
@@ -383,7 +401,7 @@ void main() {
     final before = DateTime.now();
     final expectedDate = DateTime(before.year, before.month, before.day + 1);
 
-    await tester.tap(find.byKey(const ValueKey('agenda-quick-add-button')));
+    await tester.tap(find.byType(FloatingActionButton));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('agenda-quick-add-input')),
@@ -405,5 +423,34 @@ void main() {
     expect(saved.date, expectedDate);
     expect(saved.startMinute, isNull);
     expect(saved.endMinute, isNull);
+  });
+
+  testWidgets('加号快速创建未写日期时落在当前浏览日', (tester) async {
+    final dependencies = await pumpPage(tester);
+    final today = dependencies.agenda.today;
+    final browsing = _addDays(today, 1);
+
+    await tester.tap(find.byKey(const ValueKey('agenda-next-day')));
+    await tester.pumpAndSettle();
+    expect(dependencies.agenda.selectedDate, browsing);
+
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('agenda-quick-add-input')),
+      '整理笔记',
+    );
+    await tester.pump();
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('agenda-quick-add-submit')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('agenda-quick-add-submit')));
+    await tester.pumpAndSettle();
+
+    final saved = dependencies.agenda.entries.single;
+    expect(saved.title, '整理笔记');
+    expect(saved.date, browsing);
+    expect(saved.allDay, isTrue);
   });
 }

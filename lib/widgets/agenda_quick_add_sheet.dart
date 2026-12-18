@@ -1,33 +1,152 @@
 import 'package:flutter/material.dart';
 
 import 'app_sheet.dart';
+import 'agenda_editor_sheet.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_dimens.dart';
+import '../app/app_scope.dart';
 import '../models/agenda_entry.dart';
+import '../models/course_block_data.dart';
 import '../services/agenda_natural_language_parser.dart';
+import '../viewmodels/agenda_view_model.dart';
 
-/// 打开自然语言快速创建面板。
+/// 统一创建面板的返回：确认创建时带解析结果；点「手动填写」时 manual 为真。
+class AgendaQuickAddOutcome {
+  const AgendaQuickAddOutcome({this.result, this.manual = false});
+
+  final AgendaQuickParseResult? result;
+  final bool manual;
+}
+
+/// 打开全产品共用的创建面板。
 ///
-/// 返回解析结果，由调用方负责生成 id、写入仓库和展示「保存到别日」提示；
-/// 取消或没有有效标题时返回 null。
-Future<AgendaQuickParseResult?> showAgendaQuickAddSheet(
+/// 默认走自然语言快速输入，底部「手动填写」进入完整编辑器；课程上下文可带
+/// 默认类型、默认日期与关联课名，避免日程页与课程详情出现两套创建体验。
+Future<AgendaQuickAddOutcome?> showAgendaQuickAddSheet(
   BuildContext context, {
   DateTime? now,
+  AgendaEntryKind initialKind = AgendaEntryKind.event,
+  DateTime? defaultDate,
+  String courseTitle = '',
 }) {
-  return showAppSheet<AgendaQuickParseResult>(
+  return showAppSheet<AgendaQuickAddOutcome>(
     context: context,
     isScrollControlled: true,
     showDragHandle: false,
     backgroundColor: Colors.transparent,
-    builder: (context) => _AgendaQuickAddSheet(now: now ?? DateTime.now()),
+    builder: (context) => _AgendaQuickAddSheet(
+      now: now ?? DateTime.now(),
+      initialKind: initialKind,
+      defaultDate: defaultDate,
+      courseTitle: courseTitle,
+    ),
+  );
+}
+
+/// 把解析结果变成可写入的草稿，并保留课程关联。
+AgendaEntry buildAgendaDraftFromQuickResult(
+  AgendaViewModel viewModel,
+  AgendaQuickParseResult result, {
+  String courseKey = '',
+  String courseTitle = '',
+}) {
+  if (result.isTodo) {
+    return viewModel
+        .draftTodo(
+          date: result.date,
+          dueMinute: result.startMinute,
+          courseKey: courseKey,
+          courseTitle: courseTitle,
+        )
+        .copyWith(title: result.title, location: result.location);
+  }
+  return viewModel
+      .draftEvent(
+        date: result.date,
+        startMinute: result.startMinute,
+        courseKey: courseKey,
+        courseTitle: courseTitle,
+      )
+      .copyWith(
+        title: result.title,
+        endMinute: result.endMinute,
+        allDay: result.allDay,
+        location: result.location,
+      );
+}
+
+/// 所有“新建日程 / 待办”入口的统一实现。
+///
+/// 先打开快速创建面板；确认则返回解析后的草稿，点手动填写则打开完整编辑器
+/// 并返回编辑结果。调用方只负责写入仓库和提示，不再各自拼一套入口。
+Future<AgendaEntry?> pickAgendaCreationEntry(
+  BuildContext context, {
+  AgendaEntryKind initialKind = AgendaEntryKind.event,
+  DateTime? defaultDate,
+  String courseKey = '',
+  String courseTitle = '',
+  List<CourseBlockData> courseOptions = const [],
+}) async {
+  final outcome = await showAgendaQuickAddSheet(
+    context,
+    now: DateTime.now(),
+    initialKind: initialKind,
+    defaultDate: defaultDate,
+    courseTitle: courseTitle,
+  );
+  if (outcome == null || !context.mounted) return null;
+  final agenda = AppScope.of(context).agenda;
+  final result = outcome.result;
+
+  if (outcome.manual) {
+    final draft = result != null
+        ? buildAgendaDraftFromQuickResult(
+            agenda,
+            result,
+            courseKey: courseKey,
+            courseTitle: courseTitle,
+          )
+        : initialKind == AgendaEntryKind.todo
+        ? agenda.draftTodo(
+            date: defaultDate,
+            courseKey: courseKey,
+            courseTitle: courseTitle,
+          )
+        : agenda.draftEvent(
+            date: defaultDate,
+            courseKey: courseKey,
+            courseTitle: courseTitle,
+          );
+    final editor = await showAgendaEditor(
+      context,
+      initial: draft,
+      courseOptions: courseOptions,
+    );
+    return editor?.entry;
+  }
+
+  if (result == null) return null;
+  return buildAgendaDraftFromQuickResult(
+    agenda,
+    result,
+    courseKey: courseKey,
+    courseTitle: courseTitle,
   );
 }
 
 class _AgendaQuickAddSheet extends StatefulWidget {
-  const _AgendaQuickAddSheet({required this.now});
+  const _AgendaQuickAddSheet({
+    required this.now,
+    required this.initialKind,
+    required this.defaultDate,
+    required this.courseTitle,
+  });
 
   final DateTime now;
+  final AgendaEntryKind initialKind;
+  final DateTime? defaultDate;
+  final String courseTitle;
 
   @override
   State<_AgendaQuickAddSheet> createState() => _AgendaQuickAddSheetState();
@@ -53,7 +172,16 @@ class _AgendaQuickAddSheetState extends State<_AgendaQuickAddSheet> {
 
   void _update(String value) {
     setState(() {
-      _result = _parser.parse(value, now: widget.now);
+      var parsed = _parser.parse(
+        value,
+        now: widget.now,
+        defaultKind: widget.initialKind,
+      );
+      final defaultDate = widget.defaultDate;
+      if (parsed != null && !parsed.matchedDate && defaultDate != null) {
+        parsed = parsed.withDate(AgendaEntry.dayOnly(defaultDate));
+      }
+      _result = parsed;
     });
   }
 
@@ -68,7 +196,13 @@ class _AgendaQuickAddSheetState extends State<_AgendaQuickAddSheet> {
   void _submit() {
     final result = _result;
     if (result == null) return;
-    Navigator.of(context).pop(result);
+    Navigator.of(context).pop(AgendaQuickAddOutcome(result: result));
+  }
+
+  void _openManual() {
+    Navigator.of(
+      context,
+    ).pop(AgendaQuickAddOutcome(result: _result, manual: true));
   }
 
   @override
@@ -179,7 +313,8 @@ class _AgendaQuickAddSheetState extends State<_AgendaQuickAddSheet> {
                   const SizedBox(height: 8),
                   Text(
                     '可写「今天 / 明天 / 周几 / 12月20日」和「上午 / 下午 / 时间段」；'
-                    '在开头写「待办」会创建待办，地点放在 @ 后面。',
+                    '默认按${widget.initialKind == AgendaEntryKind.todo ? '待办' : '日程'}创建，'
+                    '在开头写「待办」或「日程」可切换类型，地点放在 @ 后面。',
                     style: TextStyle(
                       fontSize: 11.5,
                       height: 1.45,
@@ -219,6 +354,7 @@ class _AgendaQuickAddSheetState extends State<_AgendaQuickAddSheet> {
                             result: _result!,
                             now: widget.now,
                             weekdays: _weekdays,
+                            courseTitle: widget.courseTitle,
                           ),
                   ),
                   const SizedBox(height: 16),
@@ -237,6 +373,20 @@ class _AgendaQuickAddSheetState extends State<_AgendaQuickAddSheet> {
                     ),
                     icon: const Icon(Icons.check_rounded, size: 18),
                     label: Text(_result?.isTodo == true ? '创建待办' : '创建日程'),
+                  ),
+                  const SizedBox(height: 6),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      key: const ValueKey('agenda-quick-add-manual'),
+                      onPressed: _openManual,
+                      style: TextButton.styleFrom(
+                        foregroundColor: secondary,
+                        minimumSize: const Size(0, 44),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                      child: const Text('手动填写'),
+                    ),
                   ),
                 ],
               ),
@@ -293,11 +443,13 @@ class _QuickAddPreview extends StatelessWidget {
     required this.result,
     required this.now,
     required this.weekdays,
+    this.courseTitle = '',
   });
 
   final AgendaQuickParseResult result;
   final DateTime now;
   final List<String> weekdays;
+  final String courseTitle;
 
   String _dayLabel() {
     final date = result.date;
@@ -380,6 +532,19 @@ class _QuickAddPreview extends StatelessWidget {
                     color: secondary,
                   ),
                 ),
+                if (courseTitle.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    '关联课程 · $courseTitle',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: accent,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

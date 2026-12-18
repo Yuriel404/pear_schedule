@@ -100,6 +100,36 @@ void main() {
     expect(late.endMinute, 24 * 60);
   });
 
+  test('创建上下文可指定默认类型，显式前缀能覆盖默认类型', () {
+    final todo = parser.parse(
+      '明天 交作业',
+      now: now,
+      defaultKind: AgendaEntryKind.todo,
+    )!;
+    expect(todo.isTodo, isTrue);
+    expect(todo.startMinute, isNull);
+
+    final event = parser.parse(
+      '日程 明天 开会',
+      now: now,
+      defaultKind: AgendaEntryKind.todo,
+    )!;
+    expect(event.kind, AgendaEntryKind.event);
+    expect(event.title, '开会');
+  });
+
+  test('是否写了日期可供调用方决定是否补默认日期', () {
+    final noDate = parser.parse('下午3点 开会', now: now)!;
+    expect(noDate.matchedDate, isFalse);
+    expect(
+      noDate.withDate(DateTime(2026, 12, 22)).date,
+      DateTime(2026, 12, 22),
+    );
+
+    final explicit = parser.parse('明天下午3点 开会', now: now)!;
+    expect(explicit.matchedDate, isTrue);
+  });
+
   test('空输入、没有标题或非法日期返回 null', () {
     expect(parse('   '), isNull);
     expect(parse('明天下午3点'), isNull);

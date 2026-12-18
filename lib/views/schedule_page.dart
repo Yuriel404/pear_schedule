@@ -38,6 +38,7 @@ import 'settings_page.dart' deferred as settings_page;
 import 'schedule_fullscreen_page.dart';
 import '../widgets/agenda_course_sheet.dart';
 import '../widgets/agenda_editor_sheet.dart';
+import '../widgets/agenda_quick_add_sheet.dart';
 import '../widgets/app_empty_state.dart';
 import '../widgets/app_dialog.dart';
 import '../widgets/app_sheet.dart';
@@ -1186,12 +1187,18 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
     agenda.selectDate(picked);
   }
 
-  /// 直接从课表页新建一条日程（在编辑器里可以切成待办）。
+  /// 从课表页新建日程 / 待办：与日程页共用同一个快速创建面板。
   Future<void> _createAgendaEntry() async {
     final agenda = AppScope.of(context).agenda;
     // 新建条目的日期跟随正在看的那一周，避免默认落在今天、保存后却看不见。
     _alignAgendaDate(agenda);
-    await _openAgendaEditor(agenda.draftEvent());
+    final entry = await pickAgendaCreationEntry(
+      context,
+      defaultDate: agenda.selectedDate,
+      courseOptions: _agendaCourseOptions(),
+    );
+    if (entry == null || !mounted) return;
+    await _saveAgendaEntry(entry);
   }
 
   /// 课表单日视图里长按拖动日程后改期；与独立日程页共用同一套仓库规则。
@@ -1247,6 +1254,11 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
     }
     final entry = result.entry;
     if (entry == null) return;
+    await _saveAgendaEntry(entry);
+  }
+
+  Future<void> _saveAgendaEntry(AgendaEntry entry) async {
+    final agenda = AppScope.of(context).agenda;
     try {
       final saved = await agenda.save(entry);
       if (!mounted) return;
@@ -1276,15 +1288,16 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
     AgendaEntryKind kind,
   ) async {
     final agenda = AppScope.of(context).agenda;
-    final key = agendaCourseKeyOf(course);
-    final draft = kind == AgendaEntryKind.event
-        ? agenda.draftEvent(courseKey: key, courseTitle: course.title)
-        : agenda.draftTodo(
-            date: agenda.selectedDate,
-            courseKey: key,
-            courseTitle: course.title,
-          );
-    await _openAgendaEditor(draft);
+    final entry = await pickAgendaCreationEntry(
+      context,
+      initialKind: kind,
+      defaultDate: agenda.selectedDate,
+      courseKey: agendaCourseKeyOf(course),
+      courseTitle: course.title,
+      courseOptions: _agendaCourseOptions(),
+    );
+    if (entry == null || !mounted) return;
+    await _saveAgendaEntry(entry);
   }
 
   List<CourseBlockData> _agendaCourseOptions() {
