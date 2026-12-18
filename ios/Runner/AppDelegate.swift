@@ -22,6 +22,8 @@ import UIKit
         BaiduOAuthBridge.deliver(url)
       case let path where path.hasPrefix("/github"):
         GitHubOAuthBridge.deliver(url)
+      case let path where path.hasPrefix("/account"):
+        AccountOAuthBridge.deliver(url)
       default:
         break
       }
@@ -49,6 +51,10 @@ import UIKit
       forPlugin: "GitHubOAuth"
     )
     GitHubOAuthBridge.register(with: githubOAuthRegistrar)
+    let accountOAuthRegistrar = engineBridge.pluginRegistry.registrar(
+      forPlugin: "AccountOAuth"
+    )
+    AccountOAuthBridge.register(with: accountOAuthRegistrar)
     let imageSaveRegistrar = engineBridge.pluginRegistry.registrar(
       forPlugin: "ImageSave"
     )
@@ -163,6 +169,38 @@ final class GitHubOAuthBridge {
     guard url.scheme?.lowercased() == "likecheng",
           url.host?.lowercased() == "oauth",
           url.path.hasPrefix("/github") else {
+      return
+    }
+    pending = url.absoluteString
+    channel?.invokeMethod("available", arguments: nil)
+  }
+}
+
+final class AccountOAuthBridge {
+  private static var channel: FlutterMethodChannel?
+  private static var pending: String?
+
+  static func register(with registrar: FlutterPluginRegistrar) {
+    let channel = FlutterMethodChannel(
+      name: "njust_schedule/account_oauth",
+      binaryMessenger: registrar.messenger()
+    )
+    channel.setMethodCallHandler { call, result in
+      switch call.method {
+      case "takeInitial":
+        result(pending)
+        pending = nil
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+    self.channel = channel
+  }
+
+  static func deliver(_ url: URL) {
+    guard url.scheme?.lowercased() == "likecheng",
+          url.host?.lowercased() == "oauth",
+          url.path.hasPrefix("/account") else {
       return
     }
     pending = url.absoluteString

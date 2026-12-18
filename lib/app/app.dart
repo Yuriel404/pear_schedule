@@ -9,6 +9,8 @@ import 'app_colors.dart';
 import 'app_dimens.dart';
 import 'app_typography.dart';
 import 'motion_spec.dart';
+import '../services/account_oauth_link_service.dart';
+import '../services/oauth_callback_params.dart';
 import '../services/opened_backup_service.dart';
 import '../views/backup_page.dart';
 import '../views/root_page.dart';
@@ -38,10 +40,16 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   /// 把路由变化报成网页端 PV（原生端是空实现，挂在哪个平台都没有副作用）。
   final PageViewObserver _pageViewObserver = PageViewObserver();
 
+  /// 原生端账号中心授权回调。Web 端由地址栏捕获，不经过这个通道。
+  late final AccountOAuthLinkService _accountOAuth = AccountOAuthLinkService();
+  StreamSubscription<Uri>? _accountOAuthSubscription;
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     dependencies.accountCenter.removeListener(_onAccountCenterChanged);
+    unawaited(_accountOAuthSubscription?.cancel());
+    _accountOAuth.dispose();
     unawaited(_openedBackupSubscription?.cancel());
     _openedBackups.dispose();
     if (widget.dependencies == null) dependencies.dispose();
@@ -60,6 +68,35 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => _onAccountCenterChanged(),
     );
+    if (!kIsWeb) {
+      _accountOAuthSubscription = _accountOAuth.links.listen(
+        _completeNativeAccountOAuth,
+      );
+      unawaited(_listenForAccountOAuth());
+    }
+  }
+
+  /// 取走原生层在 App 冷启动前暂存的账号中心回调，并开始接收后续通知。
+  Future<void> _listenForAccountOAuth() async {
+    await _accountOAuth.start();
+    await _accountOAuth.consumeInitial();
+  }
+
+  Future<void> _completeNativeAccountOAuth(Uri uri) async {
+    final callback = parseOAuthCallback(uri.queryParameters);
+    if (callback == null) return;
+    if (callback.error.isNotEmpty) {
+      dependencies.accountCenter.recordAuthorizationError(callback.error);
+      return;
+    }
+    if (callback.code.isEmpty) {
+      dependencies.accountCenter.recordAuthorizationError('invalid_callback');
+      return;
+    }
+    await dependencies.accountCenter.completeUserCenterLogin(
+      code: callback.code,
+      state: callback.state,
+    );
   }
 
   bool _verificationGuideShowing = false;
@@ -76,7 +113,10 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       try {
         final context = _navigatorKey.currentContext;
         if (context != null && context.mounted) {
-          await StudentVerificationGuide.show(context);
+          await StudentVerificationGuide.show(
+            context,
+            controller: dependencies.accountCenter,
+          );
         }
       } finally {
         _verificationGuideShowing = false;
@@ -138,6 +178,9 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       // 回到前台时额外校验「还有没有可用更新」：这一步不受上面 30 分钟 TTL
       // 影响，用户装完新版本回到应用后，「发现新版本」胶囊会立刻消失。
       unawaited(dependencies.notices.refreshAvailableUpdate());
+      // 补认证在外部页面完成，回到应用时刷新一次用户中心声明；已绑定账号
+      // 不会因为旧令牌仍是未核验状态而一直停留在引导弹窗。
+      unawaited(dependencies.accountCenter.refreshPendingStudentVerification());
     }
     unawaited(dependencies.courseNotification.sync());
     // 跨过零点后「下一周」会变，回前台必须重算一次。

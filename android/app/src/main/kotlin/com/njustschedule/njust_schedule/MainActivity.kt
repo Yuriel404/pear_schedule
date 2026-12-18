@@ -33,8 +33,10 @@ class MainActivity : FlutterActivity() {
     private var pendingBackupUri: Uri? = null
     private var oauthChannel: MethodChannel? = null
     private var githubOAuthChannel: MethodChannel? = null
+    private var accountOAuthChannel: MethodChannel? = null
     private var pendingBaiduOAuthUri: Uri? = null
     private var pendingGithubOAuthUri: Uri? = null
+    private var pendingAccountOAuthUri: Uri? = null
     private var widgetRouteChannel: MethodChannel? = null
     private var pendingWidgetRoute: String? = null
 
@@ -103,6 +105,23 @@ class MainActivity : FlutterActivity() {
                 "takeInitial" -> {
                     val uri = pendingGithubOAuthUri
                     pendingGithubOAuthUri = null
+                    result.success(uri?.toString())
+                }
+
+                else -> result.notImplemented()
+            }
+        }
+
+        val accountOAuthChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "njust_schedule/account_oauth",
+        )
+        this.accountOAuthChannel = accountOAuthChannel
+        accountOAuthChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "takeInitial" -> {
+                    val uri = pendingAccountOAuthUri
+                    pendingAccountOAuthUri = null
                     result.success(uri?.toString())
                 }
 
@@ -360,6 +379,12 @@ class MainActivity : FlutterActivity() {
             path.startsWith("/github") -> {
                 pendingGithubOAuthUri = uri
                 githubOAuthChannel?.invokeMethod("available", null)
+                true
+            }
+
+            path.startsWith("/account") -> {
+                pendingAccountOAuthUri = uri
+                accountOAuthChannel?.invokeMethod("available", null)
                 true
             }
 

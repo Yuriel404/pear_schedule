@@ -685,6 +685,9 @@ class SessionActions extends ChangeNotifier {
       await _exams.clearRemoteState();
     }
     await _account.logout();
+    // 账号中心与教务是两套凭据，但都属于当前登录的学号。退出后若保留旧的
+    // verify 会话与用户中心令牌，下一个学号登录时会跳过建号并沿用旧档案。
+    await _accountCenter?.clear();
     if (generation != _generation) return;
     _error = null;
     notifyListeners();

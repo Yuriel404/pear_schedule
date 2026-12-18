@@ -20,7 +20,10 @@ class VerifyApiException implements Exception {
   bool get isUnauthenticated => statusCode == 401 || code == 'unauthorized';
 
   /// 会话尚未绑定学号，需要先完成补认证。
-  bool get needsVerification => code == 'verification_required';
+  /// 旧服务端返回 verification_required，新服务端对 bind_only 会话返回 403 NEED_BIND_STUDENT_ID。
+  bool get needsVerification =>
+      code == 'verification_required' ||
+      (statusCode == 403 && code == 'NEED_BIND_STUDENT_ID');
 
   @override
   String toString() => message;
@@ -133,12 +136,23 @@ class VerifyAccountService {
     required String service,
     String? deviceId,
     String? platform,
+    String? bearerToken,
+    String? userCenterToken,
   }) async {
     final body = <String, dynamic>{'ticket': ticket, 'service': service};
     if (deviceId != null && deviceId.isNotEmpty) body['deviceId'] = deviceId;
     if (platform != null && platform.isNotEmpty) body['platform'] = platform;
 
-    final data = await _post('/api/auth/campus-login', body, token: null);
+    final headers = <String, String>{};
+    if (userCenterToken != null && userCenterToken.isNotEmpty) {
+      headers['X-UserCenter-Token'] = userCenterToken;
+    }
+    final data = await _post(
+      '/api/auth/campus-login',
+      body,
+      token: bearerToken,
+      extraHeaders: headers,
+    );
     final student = data['student'];
     final studentMap = student is Map ? student : const <String, dynamic>{};
     final token = (data['token'] ?? '').toString();
@@ -185,13 +199,12 @@ class VerifyAccountService {
     String path,
     Map<String, dynamic> body, {
     String? token,
+    Map<String, String>? extraHeaders,
   }) async {
+    final headers = _headers(token, json: true);
+    if (extraHeaders != null) headers.addAll(extraHeaders);
     final response = await _client
-        .post(
-          _uri(path),
-          headers: _headers(token, json: true),
-          body: jsonEncode(body),
-        )
+        .post(_uri(path), headers: headers, body: jsonEncode(body))
         .timeout(_timeout);
     return _decode(response);
   }

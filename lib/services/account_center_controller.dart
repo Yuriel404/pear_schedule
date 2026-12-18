@@ -105,6 +105,10 @@ class AccountCenterController extends ChangeNotifier {
   /// 是否已持有用户中心官方令牌。
   bool get hasUserCenterToken => (_accessToken ?? '').isNotEmpty;
 
+  /// 用户中心账号已登录，但令牌声明里还没有学籍绑定。
+  bool get needsStudentVerification =>
+      _claims != null && !_claims!.isVerifiedStudent;
+
   /// 是否需要先引导设置密码或绑定微信 / QQ，才能免密进入第三方应用。
   ///
   /// 已持有官方令牌时无需破冰；档案未就绪时也不提示，避免在登录尚未完成时
@@ -130,9 +134,7 @@ class AccountCenterController extends ChangeNotifier {
   /// 记录授权回调带回的错误（例如用户在用户中心点了取消）。
   void recordAuthorizationError(String? error) {
     if (error == null || error.isEmpty) return;
-    _setError(
-      error == 'access_denied' ? '已取消授权' : '账号中心授权失败（$error）',
-    );
+    _setError(error == 'access_denied' ? '已取消授权' : '账号中心授权失败（$error）');
   }
 
   /// 取走一次「需要补学籍认证」的提示标记。
@@ -190,12 +192,16 @@ class AccountCenterController extends ChangeNotifier {
   /// 一次性票据。票据由本机现有会话现场换出，不复用登录教务的那一张，也不把
   /// 会话 Cookie（`CASTGC`）交给任何下游系统。
   ///
-  /// 已持有有效会话时只刷新档案，不重复建号。
+  /// 已持有有效且已绑定学号的会话时只刷新档案，不重复建号；
+  /// 待补认证会话仍需换票，由服务端把它绑定或归并到该学号。
   Future<bool> signInWithCampusSession({
     required ServiceTicketProvider issueTicket,
   }) async {
     await restore();
-    if (hasVerifySession && _profile != null) return await refreshProfile() != null;
+    final currentProfile = _profile;
+    if (hasVerifySession && currentProfile != null && !currentProfile.pending) {
+      return await refreshProfile() != null;
+    }
 
     _setBusy(true);
     String? ticket;
@@ -228,15 +234,38 @@ class AccountCenterController extends ChangeNotifier {
     if (ticket.isEmpty || service.isEmpty) return false;
     _setBusy(true);
     try {
+      // 待补认证会话存在时，用本地令牌让服务端把该账号绑定到票据学号；
+      // 否则把用户中心官方令牌交给服务端识别当前账号（用于绑定或合并）。
+      final pendingToken =
+          _profile?.pending == true && hasVerifySession ? _verifyToken : null;
+      final userCenterToken = pendingToken == null ? _accessToken : null;
       final result = await _verify.campusLogin(
         ticket: ticket,
         service: service,
         deviceId: deviceId,
         platform: platform,
+        bearerToken: pendingToken,
+        userCenterToken: userCenterToken,
       );
       _verifyToken = result.token;
       final prefs = await _preferences.open();
       await prefs.setString(verifyTokenKey, obfuscateCredential(result.token));
+      // 学校登录前可能先用用户中心账号走过一次 OAuth。如果那个账号还没绑定
+      // 学籍，它和本次票据建出的账号不是同一个；继续保留旧令牌会让界面一直
+      // 停留在“待补认证”，甚至把旧账号身份带进生态应用。同一学号且已核验的
+      // 用户中心令牌可以保留，其余一律清掉，等本次登录后重新授权。
+      final currentClaims = _claims;
+      final sameVerifiedAccount =
+          currentClaims?.isVerifiedStudent == true &&
+          currentClaims!.studentId == result.studentId;
+      if (!sameVerifiedAccount) {
+        _accessToken = null;
+        _refreshToken = null;
+        _claims = null;
+        _pendingStudentVerification = false;
+        await prefs.remove(accessTokenKey);
+        await prefs.remove(refreshTokenKey);
+      }
       await refreshProfile();
       _setError(null);
       return true;
@@ -259,7 +288,10 @@ class AccountCenterController extends ChangeNotifier {
       final profile = await _verify.fetchProfile(token);
       _profile = profile;
       final prefs = await _preferences.open();
-      await prefs.setString(profileCacheKey, jsonEncode(_profileToJson(profile)));
+      await prefs.setString(
+        profileCacheKey,
+        jsonEncode(_profileToJson(profile)),
+      );
       notifyListeners();
       return profile;
     } on VerifyApiException catch (error) {
@@ -276,25 +308,26 @@ class AccountCenterController extends ChangeNotifier {
     }
   }
 
-  Map<String, dynamic> _profileToJson(VerifyProfile profile) => <String, dynamic>{
-    'pending': profile.pending,
-    'student': <String, dynamic>{
-      'studentId': profile.studentId,
-      'email': profile.email,
-      'role': profile.role,
-    },
-    'account': <String, dynamic>{
-      'nickname': profile.nickname,
-      'avatarUrl': profile.avatarUrl,
-      'hasCustomPassword': profile.hasCustomPassword,
-    },
-    'bindings': <String, dynamic>{
-      'schoolBound': profile.schoolBound,
-      'emailBound': profile.emailBound,
-      'wechatBound': profile.wechatBound,
-      'qqBound': profile.qqBound,
-    },
-  };
+  Map<String, dynamic> _profileToJson(VerifyProfile profile) =>
+      <String, dynamic>{
+        'pending': profile.pending,
+        'student': <String, dynamic>{
+          'studentId': profile.studentId,
+          'email': profile.email,
+          'role': profile.role,
+        },
+        'account': <String, dynamic>{
+          'nickname': profile.nickname,
+          'avatarUrl': profile.avatarUrl,
+          'hasCustomPassword': profile.hasCustomPassword,
+        },
+        'bindings': <String, dynamic>{
+          'schoolBound': profile.schoolBound,
+          'emailBound': profile.emailBound,
+          'wechatBound': profile.wechatBound,
+          'qqBound': profile.qqBound,
+        },
+      };
 
   UserCenterOAuth _requireOAuth({String clientId = defaultClientId}) {
     return _oauth ??= UserCenterOAuth(clientId: clientId);
@@ -311,8 +344,8 @@ class AccountCenterController extends ChangeNotifier {
     final oauth = _requireOAuth(clientId: clientId);
     final pkce = oauth.createPkcePair();
     final state = oauth.createState();
-    writePkceState(pendingStateKey, state);
-    writePkceState(pendingVerifierKey, pkce.verifier);
+    await writePkceState(pendingStateKey, state);
+    await writePkceState(pendingVerifierKey, pkce.verifier);
     return oauth.buildAuthorizeUrl(
       redirectUri: target,
       state: state,
@@ -327,8 +360,8 @@ class AccountCenterController extends ChangeNotifier {
     Uri? redirectUri,
     String clientId = defaultClientId,
   }) async {
-    final expectedState = readPkceState(pendingStateKey);
-    final verifier = readPkceState(pendingVerifierKey);
+    final expectedState = await readPkceState(pendingStateKey);
+    final verifier = await readPkceState(pendingVerifierKey);
     if (expectedState == null || verifier == null) {
       _setError('授权信息已失效，请重新登录');
       return null;
@@ -357,14 +390,15 @@ class AccountCenterController extends ChangeNotifier {
       if (refresh != null && refresh.isNotEmpty) {
         await prefs.setString(refreshTokenKey, obfuscateCredential(refresh));
       }
-      removePkceState(pendingStateKey);
-      removePkceState(pendingVerifierKey);
+      await removePkceState(pendingStateKey);
+      await removePkceState(pendingVerifierKey);
 
       _claims = decodeUserCenterClaims(token.claimSource);
       _setError(null);
       // 能登录用户中心但不带学籍：这类账号进得了生态应用，却拿不到学生身份。
       // 只置标记，界面就绪后引导一次。
-      _pendingStudentVerification = _claims != null && !_claims!.isVerifiedStudent;
+      _pendingStudentVerification =
+          _claims != null && !_claims!.isVerifiedStudent;
       return _claims;
     } on UserCenterAuthException catch (error) {
       _setError(error.message);
@@ -376,6 +410,18 @@ class AccountCenterController extends ChangeNotifier {
       _setBusy(false);
       notifyListeners();
     }
+  }
+
+  /// 用已保存的 `refresh_token` 重新读取用户中心声明，检查学籍绑定是否完成。
+  ///
+  /// 补认证在 `verify.njust.store` 完成，用户中心侧的用户属性随之更新，但本机
+  /// 旧令牌里的 `tag` 与 `properties.student_id` 不会自己变化。这里刷新一次令牌，
+  /// 让绑定结果立即反映到当前会话。刷新失败保持静默，由界面决定是否提示。
+  Future<bool> refreshPendingStudentVerification() async {
+    if (_claims?.isVerifiedStudent == true) return true;
+    if ((_refreshToken ?? '').isEmpty) return false;
+    final claims = await refreshUserCenterToken();
+    return claims?.isVerifiedStudent ?? false;
   }
 
   /// 用已保存的 `refresh_token` 静默续期用户中心令牌。
@@ -398,7 +444,10 @@ class AccountCenterController extends ChangeNotifier {
       final nextRefresh = token.refreshToken;
       if (nextRefresh != null && nextRefresh.isNotEmpty) {
         _refreshToken = nextRefresh;
-        await prefs.setString(refreshTokenKey, obfuscateCredential(nextRefresh));
+        await prefs.setString(
+          refreshTokenKey,
+          obfuscateCredential(nextRefresh),
+        );
       }
       _claims = decodeUserCenterClaims(token.claimSource);
       return _claims;
@@ -488,13 +537,14 @@ class AccountCenterController extends ChangeNotifier {
     _profile = null;
     _claims = null;
     _lastError = null;
+    _pendingStudentVerification = false;
     final prefs = await _preferences.open();
     await prefs.remove(verifyTokenKey);
     await prefs.remove(accessTokenKey);
     await prefs.remove(refreshTokenKey);
     await prefs.remove(profileCacheKey);
-    removePkceState(pendingStateKey);
-    removePkceState(pendingVerifierKey);
+    await removePkceState(pendingStateKey);
+    await removePkceState(pendingVerifierKey);
     notifyListeners();
   }
 }

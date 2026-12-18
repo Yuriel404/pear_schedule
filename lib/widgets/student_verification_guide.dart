@@ -1,57 +1,94 @@
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../app/app_colors.dart';
-import '../services/account_center_endpoints.dart';
+import '../services/account_center_controller.dart';
 
-/// 引导已登录用户中心、但还没绑定学籍的账号去补一次学籍认证。
+/// 提示用户中心账号尚未绑定学籍。
 ///
-/// 这类账号能进生态应用，但拿不到学生身份，涉及学籍的功能一律用不了。认证
-/// 动作在学籍认证服务里完成（教育邮箱验证码），这里只负责把用户送过去。
-class StudentVerificationGuide extends StatelessWidget {
-  const StudentVerificationGuide({super.key});
+/// 梨课程客户端的正常绑定路径是学校统一身份认证：登录成功后，客户端用本机
+/// CAS 会话静默换一张一次性票据，交给 `verify.njust.store` 建号并回写学籍。
+/// 这里不再把用户引到教育邮箱补认证页面，避免把浏览器侧的后备路径当成主流程。
+class StudentVerificationGuide extends StatefulWidget {
+  const StudentVerificationGuide({super.key, required this.controller});
 
-  /// 返回 true 表示用户点了「去认证」并已发起跳转。
-  static Future<bool> show(BuildContext context) async {
+  final AccountCenterController controller;
+
+  /// 返回 true 表示已检测到学籍绑定。
+  static Future<bool> show(
+    BuildContext context, {
+    required AccountCenterController controller,
+  }) async {
     final result = await showDialog<bool>(
       context: context,
-      builder: (context) => const StudentVerificationGuide(),
+      builder: (context) => StudentVerificationGuide(controller: controller),
     );
     return result ?? false;
   }
 
-  Future<void> _openVerify(BuildContext context) async {
-    final uri = Uri.parse(AccountCenterEndpoints.verifyBaseUrl);
-    final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
-    if (context.mounted) Navigator.of(context).pop(opened);
+  @override
+  State<StudentVerificationGuide> createState() =>
+      _StudentVerificationGuideState();
+}
+
+class _StudentVerificationGuideState extends State<StudentVerificationGuide> {
+  bool _closing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_onAccountCenterChanged);
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onAccountCenterChanged);
+    super.dispose();
+  }
+
+  void _onAccountCenterChanged() {
+    if (_closing || !mounted) return;
+    final claims = widget.controller.claims;
+    final profile = widget.controller.profile;
+    // 绑定成功后可能只更新了 verify 档案、清空了旧的用户中心令牌，
+    // 因此不能只看官方令牌声明，也要看 verify 档案是否已绑定学号。
+    final verifiedByClaims = claims?.isVerifiedStudent == true;
+    final verifiedByProfile =
+        profile != null && !profile.pending && profile.studentId.isNotEmpty;
+    if (!verifiedByClaims && !verifiedByProfile) return;
+    _closing = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    });
+  }
+
+  void _close() {
+    if (_closing) return;
+    _closing = true;
+    Navigator.of(context).pop(false);
   }
 
   @override
   Widget build(BuildContext context) {
+    final secondary = AppColors.textSecondary(context);
     return AlertDialog(
-      title: const Text('补全学籍认证'),
+      title: const Text('完成学校统一身份认证登录'),
       content: SizedBox(
-        width: 360,
+        width: 380,
         child: Text(
-          '这个账号还没有绑定学籍。完成教育邮箱认证后，才能使用需要学生身份的功能。',
-          style: TextStyle(
-            fontSize: 12,
-            height: 1.5,
-            color: AppColors.textSecondary(context),
-          ),
+          '这个用户中心账号还没有绑定学籍。请关闭此提示，在登录页使用学校统一身份认证登录。'
+          '登录成功后，客户端会用当前会话静默换取一次性票据，并由学籍认证服务自动完成绑定，'
+          '不需要再输入邮箱验证码。',
+          style: TextStyle(fontSize: 12, height: 1.6, color: secondary),
         ),
       ),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(false),
-          child: const Text('稍后'),
-        ),
         FilledButton(
-          onPressed: () => _openVerify(context),
+          onPressed: _close,
           style: FilledButton.styleFrom(
             backgroundColor: AppColors.accentDeep(context),
           ),
-          child: const Text('去认证'),
+          child: const Text('去学校登录'),
         ),
       ],
     );
