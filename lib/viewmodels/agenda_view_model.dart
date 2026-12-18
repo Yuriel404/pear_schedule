@@ -276,11 +276,18 @@ class AgendaViewModel extends ViewModel {
     return result;
   }
 
+  /// 逾期未完成的待办（按原日期从早到晚），用于日视图与课表托盘置顶。
+  List<AgendaEntry> get overdueTodoEntries {
+    final list = [
+      for (final entry in entries)
+        if (_isOverdue(entry)) entry,
+    ];
+    list.sort(AgendaEntry.compareEntries);
+    return list;
+  }
+
   /// 逾期未完成的待办条数。
-  int get overdueTodoCount => [
-    for (final entry in entries)
-      if (_isOverdue(entry)) entry,
-  ].length;
+  int get overdueTodoCount => overdueTodoEntries.length;
 
   /// 某门课是否有逾期未完成的待办，用于课程卡圆点换成警示色。
   bool hasOverdueTodoForCourse(String courseKey) {

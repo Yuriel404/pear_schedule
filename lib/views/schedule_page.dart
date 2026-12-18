@@ -39,6 +39,7 @@ import 'schedule_fullscreen_page.dart';
 import '../widgets/agenda_course_sheet.dart';
 import '../widgets/agenda_editor_sheet.dart';
 import '../widgets/agenda_quick_add_sheet.dart';
+import '../widgets/schedule_agenda_tray.dart';
 import '../widgets/app_empty_state.dart';
 import '../widgets/app_dialog.dart';
 import '../widgets/app_sheet.dart';
@@ -1546,6 +1547,19 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
             final isLarge =
                 WindowWidth.of(MediaQuery.sizeOf(context).width) ==
                 WindowWidth.large;
+            final agenda = AppScope.of(context).agenda;
+            final start = viewModel.semesterStartDate;
+            final trayWeekStart = start != null && !viewModel.showWholeSemester
+                ? DateTime(
+                    start.year,
+                    start.month,
+                    start.day,
+                  ).add(Duration(days: (viewModel.selectedWeek - 1) * 7))
+                : DateTime(
+                    agenda.today.year,
+                    agenda.today.month,
+                    agenda.today.day,
+                  ).subtract(Duration(days: agenda.today.weekday - 1));
             // 选中的课程可能是旧对象（切换周次/同步后列表已换了一批），按身份键
             // 在当前可见课程里重新解析；解析不到就退回今日概览。
             CourseBlockData? resolvedSelection;
@@ -1619,6 +1633,21 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                       ),
                     ),
                   const CourseWeekChangeCard(),
+                  if (!isLarge && !_dayMode) ...[
+                    const SizedBox(height: 8),
+                    ScheduleAgendaTray(
+                      weekStart: trayWeekStart,
+                      onOpenEntry: (entry) =>
+                          _openAgendaEditor(entry, allowDelete: true),
+                      onToggleEntry: (entry) =>
+                          unawaited(agenda.toggleDone(entry.id)),
+                      onOpenAgenda: () => unawaited(
+                        _openAgendaCalendar(
+                          initialMode: AgendaViewMode.grouped,
+                        ),
+                      ),
+                    ),
+                  ],
                   SizedBox(height: sectionGap),
                   Expanded(
                     child: Container(

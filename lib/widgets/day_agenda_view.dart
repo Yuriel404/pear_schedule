@@ -46,6 +46,8 @@ class DayAgendaView extends StatefulWidget {
     this.onEmptySlotTap,
     this.onEmptyRangeSelected,
     this.onEmptyAllDayTap,
+    this.onAddTodo,
+    this.overdueTodos = const [],
     this.onRefresh,
     this.bottomObstruction = 0,
     this.showCompleted = false,
@@ -62,7 +64,8 @@ class DayAgendaView extends StatefulWidget {
   /// 当天带时刻的日程与待办。
   final List<AgendaEntry> timedEntries;
 
-  /// 当天不进时间轴的条目：全天日程、没有时刻的待办。
+  /// 当天不进时间轴的条目：全天日程、没有时刻的待办。渲染时会拆成
+  /// 「全天日程」和「待办」两个独立区，避免待办被当成全天日程。
   final List<AgendaEntry> allDayEntries;
 
   final ValueChanged<AgendaEntry>? onEntryTap;
@@ -86,6 +89,12 @@ class DayAgendaView extends StatefulWidget {
 
   /// 点击顶部固定区的空白处。
   final VoidCallback? onEmptyAllDayTap;
+
+  /// 在「待办」区新增一条当天待办。
+  final VoidCallback? onAddTodo;
+
+  /// 逾期未完成待办；只在今天页面由调用方传入，固定在待办区顶部。
+  final List<AgendaEntry> overdueTodos;
 
   final Future<void> Function()? onRefresh;
 
@@ -358,7 +367,8 @@ class _DayAgendaViewState extends State<DayAgendaView> {
 
     final allDay = <_AgendaBlock>[
       for (final entry in widget.allDayEntries)
-        if (!isCompletedTodo(entry)) _entryBlock(entry, timed: false),
+        if (!isCompletedTodo(entry) && !entry.isTodo)
+          _entryBlock(entry, timed: false),
       // 网课没有钟点，放进顶部固定区，否则它在时间轴上没有位置。
       for (final course in widget.courses)
         if (!course.hasClockAnchor &&
@@ -369,6 +379,10 @@ class _DayAgendaViewState extends State<DayAgendaView> {
             subtitle: course.location,
             course: course,
           ),
+    ];
+    final untimedTodos = <_AgendaBlock>[
+      for (final entry in widget.allDayEntries)
+        if (entry.isTodo && !entry.done) _entryBlock(entry, timed: false),
     ];
     final timed = <_AgendaBlock>[
       for (final entry in widget.timedEntries)
@@ -542,7 +556,8 @@ class _DayAgendaViewState extends State<DayAgendaView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _buildAllDayStrip(allDay, completed),
+        _buildAllDayStrip(allDay),
+        _buildTodoSection(untimedTodos, completed),
         Expanded(child: body),
       ],
     );
@@ -609,15 +624,12 @@ class _DayAgendaViewState extends State<DayAgendaView> {
     );
   }
 
-  /// 顶部固定区：全天日程、没有时刻的待办、网课，以及已完成待办的折叠行。
+  /// 顶部固定区：全天日程和网课。
   ///
   /// 没有内容时保留一条 32 像素的「全天」窄条，作为「添加全天日程」的常驻
   /// 入口。以前整块隐藏，用户想加全天条目时在时间轴上找不到落点。
-  Widget _buildAllDayStrip(
-    List<_AgendaBlock> items,
-    List<AgendaEntry> completed,
-  ) {
-    if (items.isEmpty && completed.isEmpty) {
+  Widget _buildAllDayStrip(List<_AgendaBlock> items) {
+    if (items.isEmpty) {
       final onAdd = widget.onEmptyAllDayTap;
       if (onAdd == null) return const SizedBox.shrink();
       return Padding(
@@ -683,7 +695,6 @@ class _DayAgendaViewState extends State<DayAgendaView> {
                   padding: const EdgeInsets.symmetric(vertical: 2),
                   child: _buildAllDayRow(block),
                 ),
-              if (completed.isNotEmpty) _buildCompletedSection(completed),
               if (widget.onEmptyAllDayTap != null)
                 Align(
                   alignment: Alignment.centerLeft,
@@ -706,7 +717,124 @@ class _DayAgendaViewState extends State<DayAgendaView> {
     );
   }
 
-  Widget _buildAllDayRow(_AgendaBlock block) {
+  /// 独立的「待办」区：无时刻待办和逾期项不再混进全天日程。
+  Widget _buildTodoSection(
+    List<_AgendaBlock> untimedTodos,
+    List<AgendaEntry> completed,
+  ) {
+    final overdue = [
+      for (final entry in widget.overdueTodos)
+        if (!entry.done && entry.date != null) entry,
+    ];
+    final count = untimedTodos.length + overdue.length;
+    if (count == 0 && completed.isEmpty && widget.onAddTodo == null) {
+      return const SizedBox.shrink();
+    }
+    final secondary = AppColors.textSecondary(context);
+    final accent = AppColors.accentDeep(context);
+    return Container(
+      key: const ValueKey('day-agenda-todo-section'),
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(10, 6, 8, 8),
+      decoration: BoxDecoration(
+        color: AppColors.cardSoft(context),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.checklist_rounded, size: 18, color: accent),
+              const SizedBox(width: 7),
+              Text(
+                '待办',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary(context),
+                ),
+              ),
+              const SizedBox(width: 7),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: AppColors.card(context),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  '$count',
+                  key: const ValueKey('day-agenda-todo-count'),
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: secondary,
+                  ),
+                ),
+              ),
+              const Spacer(),
+              if (widget.onAddTodo != null)
+                TextButton.icon(
+                  key: const ValueKey('day-agenda-add-todo'),
+                  onPressed: widget.onAddTodo,
+                  style: TextButton.styleFrom(
+                    foregroundColor: accent,
+                    minimumSize: const Size(0, 32),
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  icon: const Icon(Icons.add_rounded, size: 16),
+                  label: const Text('添加', style: TextStyle(fontSize: 12.5)),
+                ),
+            ],
+          ),
+          if (count == 0 && completed.isEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 2, 4, 2),
+              child: Text(
+                '今天没有待办',
+                style: TextStyle(fontSize: 12, color: secondary),
+              ),
+            )
+          else
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 170),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (overdue.isNotEmpty) ...[
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(4, 2, 4, 2),
+                        child: Text(
+                          '已逾期 · ${overdue.length}',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.danger(context),
+                          ),
+                        ),
+                      ),
+                      for (final entry in overdue)
+                        _buildAllDayRow(
+                          _entryBlock(entry, timed: false),
+                          trailing:
+                              '${entry.date!.month}/${entry.date!.day} · ${entry.timeLabel}',
+                        ),
+                    ],
+                    for (final block in untimedTodos) _buildAllDayRow(block),
+                    if (completed.isNotEmpty) _buildCompletedSection(completed),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAllDayRow(_AgendaBlock block, {String? trailing}) {
     final entry = block.entry;
     final isTodo = entry?.isTodo ?? false;
     return InkWell(
@@ -772,7 +900,7 @@ class _DayAgendaViewState extends State<DayAgendaView> {
             ],
             const SizedBox(width: 8),
             Text(
-              block.tag,
+              trailing ?? block.tag,
               style: TextStyle(
                 fontSize: 11.5,
                 color: AppColors.textSecondary(context),

@@ -3885,14 +3885,41 @@ class _CourseTodoDot extends StatelessWidget {
         final accent = agenda.hasOverdueTodoForCourse(courseKey)
             ? Theme.of(context).colorScheme.error
             : AppColors.accentDeep(context);
-        return IgnorePointer(
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (todos > 0) _dot(filled: true, accent: accent),
-              if (todos > 0 && events > 0) const SizedBox(width: 2),
-              if (events > 0) _dot(filled: false, accent: accent),
-            ],
+        final semanticLabel = [
+          if (todos > 0) '$todos 项未完成待办',
+          if (events > 0) '$events 项未过期日程',
+        ].join('，');
+        return Semantics(
+          label: semanticLabel,
+          child: IgnorePointer(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (todos > 0)
+                  Container(
+                    constraints: const BoxConstraints(minWidth: 14),
+                    height: 14,
+                    padding: const EdgeInsets.symmetric(horizontal: 3),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: accent,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      todos > 99 ? '99+' : '$todos',
+                      maxLines: 1,
+                      style: const TextStyle(
+                        fontSize: 8.5,
+                        height: 1,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                if (todos > 0 && events > 0) const SizedBox(width: 2),
+                if (events > 0) _dot(filled: false, accent: accent),
+              ],
+            ),
           ),
         );
       },

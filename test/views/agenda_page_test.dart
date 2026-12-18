@@ -453,4 +453,85 @@ void main() {
     expect(saved.date, browsing);
     expect(saved.allDay, isTrue);
   });
+
+  testWidgets('日视图把无时刻待办放进独立待办区，并置顶逾期待办', (tester) async {
+    await pumpPage(
+      tester,
+      beforePump: (dependencies) async {
+        final agenda = dependencies.agenda;
+        final today = agenda.today;
+        await agenda.save(
+          agenda.draftEvent(date: today).copyWith(title: '全天会议', allDay: true),
+        );
+        await agenda.save(
+          agenda.draftTodo(date: today).copyWith(title: '交实验报告'),
+        );
+        await agenda.save(
+          agenda.draftTodo(date: _addDays(today, -1)).copyWith(title: '补交上周作业'),
+        );
+      },
+    );
+
+    final section = find.byKey(const ValueKey('day-agenda-todo-section'));
+    expect(section, findsOneWidget);
+    expect(
+      find.descendant(of: section, matching: find.text('交实验报告')),
+      findsOneWidget,
+    );
+    expect(find.text('已逾期 · 1'), findsOneWidget);
+    expect(
+      find.descendant(of: section, matching: find.text('补交上周作业')),
+      findsOneWidget,
+    );
+    expect(find.text('全天会议'), findsOneWidget);
+  });
+
+  testWidgets('清单视图可按待办/日程类型和关联课程筛选', (tester) async {
+    await pumpPage(
+      tester,
+      beforePump: (dependencies) async {
+        final agenda = dependencies.agenda;
+        final today = agenda.today;
+        await agenda.save(
+          agenda
+              .draftEvent(date: today, startMinute: 10 * 60)
+              .copyWith(title: '项目讨论'),
+        );
+        await agenda.save(
+          agenda.draftTodo(date: today).copyWith(title: '个人待办'),
+        );
+        await agenda.save(
+          agenda
+              .draftTodo(date: today, courseKey: 'code:cs', courseTitle: '数据结构')
+              .copyWith(title: '课下作业'),
+        );
+      },
+    );
+
+    await tester.tap(find.byKey(const ValueKey('agenda-mode-grouped')));
+    await tester.pumpAndSettle();
+    expect(find.text('个人待办'), findsOneWidget);
+    expect(find.text('项目讨论'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('agenda-list-filter-todo')));
+    await tester.pumpAndSettle();
+    expect(find.text('个人待办'), findsOneWidget);
+    expect(find.text('课下作业'), findsOneWidget);
+    expect(find.text('项目讨论'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('agenda-list-filter-event')));
+    await tester.pumpAndSettle();
+    expect(find.text('项目讨论'), findsOneWidget);
+    expect(find.text('个人待办'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('agenda-list-filter-all')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('agenda-list-course-filter')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('数据结构'));
+    await tester.pumpAndSettle();
+    expect(find.text('课下作业'), findsOneWidget);
+    expect(find.text('个人待办'), findsNothing);
+    expect(find.text('项目讨论'), findsNothing);
+  });
 }

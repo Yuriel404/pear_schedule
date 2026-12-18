@@ -142,10 +142,19 @@ class _AgendaMonthViewState extends State<AgendaMonthView> {
       (widget.density == AgendaCalendarDensity.compact ? 62.0 : 78.0) *
       _gridScale(context);
 
+  static int _weeksForMonth(DateTime month) {
+    final first = DateTime(month.year, month.month, 1);
+    final days = DateTime(month.year, month.month + 1, 0).day;
+    final leading = first.weekday - 1;
+    return (leading + days + 6) ~/ 7;
+  }
+
   @override
   Widget build(BuildContext context) {
     final scale = _gridScale(context);
-    final gridHeight = 28 + _rowHeight(context) * 6;
+    final visibleMonth = _monthOfPage(_visiblePage);
+    final weekRows = _weeksForMonth(visibleMonth);
+    final gridHeight = 28 + _rowHeight(context) * weekRows;
     final data = widget.loader(widget.selectedDate);
     final rows = _dayRows(data, widget.showCompleted);
 
@@ -186,6 +195,7 @@ class _AgendaMonthViewState extends State<AgendaMonthView> {
                         today: widget.today,
                         density: widget.density,
                         rowHeight: _rowHeight(context),
+                        weekRows: weekRows,
                         loader: widget.loader,
                         showCompleted: widget.showCompleted,
                         onSelectDate: widget.onSelectDate,
@@ -335,6 +345,7 @@ class _MonthGridPage extends StatelessWidget {
     required this.today,
     required this.density,
     required this.rowHeight,
+    required this.weekRows,
     required this.loader,
     required this.showCompleted,
     required this.onSelectDate,
@@ -345,6 +356,7 @@ class _MonthGridPage extends StatelessWidget {
   final DateTime today;
   final AgendaCalendarDensity density;
   final double rowHeight;
+  final int weekRows;
   final AgendaDayLoader loader;
   final bool showCompleted;
   final ValueChanged<DateTime> onSelectDate;
@@ -383,7 +395,7 @@ class _MonthGridPage extends StatelessWidget {
           child: GridView.builder(
             padding: EdgeInsets.zero,
             physics: const NeverScrollableScrollPhysics(),
-            itemCount: 42,
+            itemCount: weekRows * 7,
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: 7,
               mainAxisExtent: rowHeight,
@@ -555,6 +567,16 @@ class _MonthMiniItem extends StatelessWidget {
       ),
       child: Row(
         children: [
+          if (item.isTodo) ...[
+            Icon(
+              item.done
+                  ? Icons.check_box_rounded
+                  : Icons.check_box_outline_blank_rounded,
+              size: 9,
+              color: ink,
+            ),
+            const SizedBox(width: 2),
+          ],
           Expanded(
             child: Text(
               item.title,

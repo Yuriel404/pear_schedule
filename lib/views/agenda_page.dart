@@ -56,6 +56,9 @@ class _AgendaPageState extends State<AgendaPage> {
   AgendaViewModel? _agenda;
   DateTime? _lastSyncedDate;
 
+  _AgendaListFilter _listFilter = _AgendaListFilter.all;
+  String _listCourseKey = '';
+
   /// 本次构建内按日期缓存看板数据：月历相邻月份、选中日清单会重复请求同一天。
   Map<int, AgendaDayData>? _dayDataCache;
 
@@ -737,6 +740,10 @@ class _AgendaPageState extends State<AgendaPage> {
               onEmptyAllDayTap: () => _openEditor(
                 viewModel.draftEvent(date: date).copyWith(allDay: true),
               ),
+              onAddTodo: () => _addTodoOn(viewModel, date),
+              overdueTodos: AgendaEntry.isSameDay(date, viewModel.today)
+                  ? viewModel.overdueTodoEntries
+                  : const [],
               highlightEntryId: viewModel.highlightEntryId,
               bottomObstruction: 72,
               showCompleted: viewModel.showCompleted,
@@ -749,82 +756,265 @@ class _AgendaPageState extends State<AgendaPage> {
 
   /// 分组清单：今天、本周、更晚、未安排、已完成。
   Widget _buildGroupedList(AgendaViewModel viewModel) {
-    final groups = viewModel.buildGroups();
-    if (groups.isEmpty) {
+    final allGroups = viewModel.buildGroups();
+    if (allGroups.isEmpty) {
       return _AgendaEmptyState(onCreate: _showCreate);
     }
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(4, 0, 4, 96),
+    final courses = <String, String>{};
+    for (final entry in viewModel.entries) {
+      if (entry.courseKey.isNotEmpty && entry.courseTitle.isNotEmpty) {
+        courses[entry.courseKey] = entry.courseTitle;
+      }
+    }
+    final sortedCourses = courses.entries.toList()
+      ..sort((left, right) => left.value.compareTo(right.value));
+    final groups = [
+      for (final group in allGroups)
+        AgendaGroupData(
+          group.group,
+          group.entries.where(_matchesListFilter).toList(),
+        ),
+    ].where((group) => group.entries.isNotEmpty).toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final group in groups) ...[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(6, 12, 6, 6),
-            child: Row(
-              children: [
-                Text(
-                  group.label,
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
-                    color: group.group == AgendaGroup.overdue
-                        ? AppColors.danger(context)
-                        : AppColors.textPrimary(context),
-                  ),
+        _buildListFilters(viewModel, sortedCourses),
+        Expanded(
+          child: groups.isEmpty
+              ? _buildFilteredEmpty()
+              : ListView(
+                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 96),
+                  children: [
+                    for (final group in groups) ...[
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(6, 12, 6, 6),
+                        child: Row(
+                          children: [
+                            Text(
+                              group.label,
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                color: group.group == AgendaGroup.overdue
+                                    ? AppColors.danger(context)
+                                    : AppColors.textPrimary(context),
+                              ),
+                            ),
+                            const SizedBox(width: 7),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.cardSoft(context),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                '${group.entries.length}',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: group.group == AgendaGroup.overdue
+                                      ? AppColors.danger(context)
+                                      : AppColors.textSecondary(context),
+                                ),
+                              ),
+                            ),
+                            const Spacer(),
+                            if (group.group == AgendaGroup.overdue)
+                              TextButton(
+                                onPressed: () => _shiftOverdue(viewModel),
+                                style: TextButton.styleFrom(
+                                  foregroundColor: AppColors.danger(context),
+                                  minimumSize: const Size(0, 44),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                  ),
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                child: const Text(
+                                  '全部顺延至今天',
+                                  style: TextStyle(fontSize: 12.5),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      for (final entry in group.entries)
+                        _GroupedRow(
+                          entry: entry,
+                          overdueDays: group.group == AgendaGroup.overdue
+                              ? viewModel.today
+                                    .difference(
+                                      AgendaEntry.dayOnly(entry.date!),
+                                    )
+                                    .inDays
+                              : null,
+                          onTap: () => _openEditor(entry, allowDelete: true),
+                          onToggle: entry.isTodo
+                              ? () => viewModel.toggleDone(entry.id)
+                              : null,
+                        ),
+                    ],
+                  ],
                 ),
-                const SizedBox(width: 7),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 7,
-                    vertical: 2,
+        ),
+      ],
+    );
+  }
+
+  bool _matchesListFilter(AgendaEntry entry) {
+    if (_listCourseKey.isNotEmpty && entry.courseKey != _listCourseKey) {
+      return false;
+    }
+    return switch (_listFilter) {
+      _AgendaListFilter.all => true,
+      _AgendaListFilter.todo => entry.isTodo,
+      _AgendaListFilter.event => entry.isEvent,
+    };
+  }
+
+  Widget _buildListFilters(
+    AgendaViewModel viewModel,
+    List<MapEntry<String, String>> courses,
+  ) {
+    var selectedCourse = '全部课程';
+    if (_listCourseKey.isNotEmpty) {
+      selectedCourse = '所选课程';
+      for (final entry in courses) {
+        if (entry.key == _listCourseKey) {
+          selectedCourse = entry.value;
+          break;
+        }
+      }
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(6, 0, 6, 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  _ListFilterChip(
+                    key: const ValueKey('agenda-list-filter-all'),
+                    label: '全部',
+                    selected: _listFilter == _AgendaListFilter.all,
+                    onTap: () =>
+                        setState(() => _listFilter = _AgendaListFilter.all),
                   ),
-                  decoration: BoxDecoration(
-                    color: AppColors.cardSoft(context),
-                    borderRadius: BorderRadius.circular(999),
+                  const SizedBox(width: 6),
+                  _ListFilterChip(
+                    key: const ValueKey('agenda-list-filter-todo'),
+                    label: '待办',
+                    selected: _listFilter == _AgendaListFilter.todo,
+                    onTap: () =>
+                        setState(() => _listFilter = _AgendaListFilter.todo),
                   ),
-                  child: Text(
-                    '${group.entries.length}',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: group.group == AgendaGroup.overdue
-                          ? AppColors.danger(context)
-                          : AppColors.textSecondary(context),
-                    ),
+                  const SizedBox(width: 6),
+                  _ListFilterChip(
+                    key: const ValueKey('agenda-list-filter-event'),
+                    label: '日程',
+                    selected: _listFilter == _AgendaListFilter.event,
+                    onTap: () =>
+                        setState(() => _listFilter = _AgendaListFilter.event),
                   ),
-                ),
-                const Spacer(),
-                if (group.group == AgendaGroup.overdue)
-                  TextButton(
-                    onPressed: () => _shiftOverdue(viewModel),
-                    style: TextButton.styleFrom(
-                      foregroundColor: AppColors.danger(context),
-                      minimumSize: const Size(0, 44),
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    child: const Text(
-                      '全部顺延至今天',
-                      style: TextStyle(fontSize: 12.5),
-                    ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
-          for (final entry in group.entries)
-            _GroupedRow(
-              entry: entry,
-              overdueDays: group.group == AgendaGroup.overdue
-                  ? viewModel.today
-                        .difference(AgendaEntry.dayOnly(entry.date!))
-                        .inDays
-                  : null,
-              onTap: () => _openEditor(entry, allowDelete: true),
-              onToggle: entry.isTodo
-                  ? () => viewModel.toggleDone(entry.id)
-                  : null,
+          const SizedBox(width: 6),
+          PopupMenuButton<String>(
+            key: const ValueKey('agenda-list-course-filter'),
+            tooltip: '按课程筛选',
+            initialValue: _listCourseKey,
+            onSelected: (value) => setState(() => _listCourseKey = value),
+            itemBuilder: (context) => [
+              const PopupMenuItem<String>(value: '', child: Text('全部课程')),
+              for (final course in courses)
+                PopupMenuItem<String>(
+                  value: course.key,
+                  child: Text(
+                    course.value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              decoration: BoxDecoration(
+                color: AppColors.cardSoft(context),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.school_outlined,
+                    size: 14,
+                    color: AppColors.textSecondary(context),
+                  ),
+                  const SizedBox(width: 4),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 88),
+                    child: Text(
+                      selectedCourse,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textPrimary(context),
+                      ),
+                    ),
+                  ),
+                  Icon(
+                    Icons.arrow_drop_down_rounded,
+                    size: 16,
+                    color: AppColors.textSecondary(context),
+                  ),
+                ],
+              ),
             ),
+          ),
         ],
-      ],
+      ),
+    );
+  }
+
+  Widget _buildFilteredEmpty() {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.filter_list_off_rounded,
+            size: 28,
+            color: AppColors.textSecondary(context),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '当前筛选没有条目',
+            style: TextStyle(
+              fontSize: 13,
+              color: AppColors.textSecondary(context),
+            ),
+          ),
+          const SizedBox(height: 6),
+          TextButton(
+            onPressed: () => setState(() {
+              _listFilter = _AgendaListFilter.all;
+              _listCourseKey = '';
+            }),
+            child: const Text('清除筛选'),
+          ),
+        ],
+      ),
     );
   }
 
@@ -927,6 +1117,17 @@ class _AgendaPageState extends State<AgendaPage> {
     final entry = await pickAgendaCreationEntry(
       context,
       defaultDate: viewModel.selectedDate,
+      courseOptions: _courseOptions(),
+    );
+    if (entry == null || !mounted) return;
+    await _saveCreatedEntry(entry);
+  }
+
+  Future<void> _addTodoOn(AgendaViewModel viewModel, DateTime date) async {
+    final entry = await pickAgendaCreationEntry(
+      context,
+      initialKind: AgendaEntryKind.todo,
+      defaultDate: date,
       courseOptions: _courseOptions(),
     );
     if (entry == null || !mounted) return;
@@ -1333,3 +1534,34 @@ class _GroupedRow extends StatelessWidget {
 
 /// 重复条目的删除范围。
 enum _RecurringDeleteScope { single, series }
+
+enum _AgendaListFilter { all, todo, event }
+
+class _ListFilterChip extends StatelessWidget {
+  const _ListFilterChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return ChoiceChip(
+      label: Text(label),
+      selected: selected,
+      onSelected: (_) => onTap(),
+      showCheckmark: false,
+      visualDensity: VisualDensity.compact,
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      labelStyle: TextStyle(
+        fontSize: 12,
+        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+      ),
+    );
+  }
+}
