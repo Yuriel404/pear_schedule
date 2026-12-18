@@ -247,6 +247,72 @@ void main() {
         isFalse,
       );
     });
+
+    test('待补认证档案手动绑定时会重新换票，不把它当成已绑定', () async {
+      final preferences = _FakePreferences();
+      preferences.values[AccountCenterController.verifyTokenKey] =
+          obfuscateCredential('verify-old');
+      preferences.values[AccountCenterController.profileCacheKey] = jsonEncode(
+        <String, dynamic>{
+          'pending': true,
+          'student': <String, dynamic>{},
+          'account': <String, dynamic>{},
+          'bindings': <String, dynamic>{
+            'schoolBound': false,
+            'emailBound': false,
+          },
+        },
+      );
+      final calls = <String>[];
+      final client = MockClient((request) async {
+        calls.add(request.url.path);
+        if (request.url.path == '/api/auth/campus-login') {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          expect(body['ticket'], 'ST-manual');
+          expect(body['service'], AccountCenterController.campusService);
+          return _json(<String, dynamic>{
+            'ok': true,
+            'data': <String, dynamic>{
+              'token': 'verify-new',
+              'isNewUser': false,
+              'student': <String, dynamic>{'studentId': '2024001'},
+            },
+          });
+        }
+        return _json(_profileData());
+      });
+      final controller = AccountCenterController(
+        preferences: preferences,
+        verify: VerifyAccountService(client: client),
+        issueServiceTicket: (service) async {
+          expect(service, AccountCenterController.campusService);
+          return 'ST-manual';
+        },
+      );
+
+      await controller.restore();
+      expect(controller.profile!.pending, isTrue);
+
+      final ok = await controller.bindCampusIdentity();
+
+      expect(ok, isTrue);
+      expect(calls, <String>['/api/auth/campus-login', '/api/user/profile']);
+      expect(controller.profile!.pending, isFalse);
+      expect(controller.profile!.studentId, '2024001');
+      expect(controller.profile!.schoolBound, isTrue);
+    });
+
+    test('没有当前学校会话的换票能力时给出可读原因', () async {
+      final controller = AccountCenterController(
+        preferences: _FakePreferences(),
+        verify: VerifyAccountService(
+          client: MockClient((request) async => _json(<String, dynamic>{})),
+        ),
+      );
+
+      expect(await controller.bindCampusIdentity(), isFalse);
+      expect(controller.lastError, '请先完成校园身份登录，再绑定学籍');
+    });
   });
 
   group('needsIceBreaking', () {

@@ -163,9 +163,12 @@ class AppDependencies {
     );
     unawaited(credentialManager.restore());
     // 账号中心与教务账号是两套凭据：教务走学校代理，账号中心直连
-    // verify.njust.store 与 auth2.njust.store。这里只装配状态中枢，
-    // 真正的建号动作在登录成功后由登录流程触发。
-    accountCenter = AccountCenterController(preferences: preferences);
+    // verify.njust.store 与 auth2.njust.store。这里装配状态中枢，并把当前
+    // 学校会话的换票能力交给它：登录成功后自动建号，设置页也可手动重试绑定。
+    accountCenter = AccountCenterController(
+      preferences: preferences,
+      issueServiceTicket: account.issueServiceTicket,
+    );
     // 启动即恢复本地账号中心状态：已设过独立密码或已绑定微信 / QQ 的用户，
     // 不必再走一次破冰；不等待，读不到就等价于首次使用。
     unawaited(accountCenter.restore());

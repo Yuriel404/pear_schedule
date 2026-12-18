@@ -6,10 +6,10 @@ import '../services/account_center_controller.dart';
 import '../services/verify_account_service.dart';
 import 'set_password_dialog.dart';
 
-/// 账号安全卡片：展示学号与绑定状态，提供站内设密与账号中心外链。
+/// 账号安全卡片：展示学号与绑定状态，提供手动绑定、站内设密与账号中心外链。
 ///
-/// 只读展示加两个动作，不承载登录流程本身。登录入口在登录页，这里面向已经
-/// 登录进应用的用户。
+/// 登录成功后的自动建号可能失败，这里允许用户用当前学校会话重新静默换票，
+/// 不必退出账号重新登录。登录入口本身仍在登录页。
 class AccountCenterCard extends StatelessWidget {
   const AccountCenterCard({
     super.key,
@@ -20,6 +20,15 @@ class AccountCenterCard extends StatelessWidget {
   final AccountCenterController controller;
   final String centerUrl;
 
+  Future<void> _bind(BuildContext context) async {
+    final bound = await controller.bindCampusIdentity();
+    if (!context.mounted) return;
+    if (!bound) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('学籍绑定完成')));
+  }
+
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
@@ -27,12 +36,16 @@ class AccountCenterCard extends StatelessWidget {
       builder: (context, _) {
         final profile = controller.profile;
         if (profile == null) {
-          return _PlaceholderCard(onRetry: controller.refreshProfile);
+          return _PlaceholderCard(
+            controller: controller,
+            onBind: () => _bind(context),
+          );
         }
         return _ContentCard(
           controller: controller,
           profile: profile,
           centerUrl: centerUrl,
+          onBind: () => _bind(context),
         );
       },
     );
@@ -40,9 +53,10 @@ class AccountCenterCard extends StatelessWidget {
 }
 
 class _PlaceholderCard extends StatelessWidget {
-  const _PlaceholderCard({required this.onRetry});
+  const _PlaceholderCard({required this.controller, required this.onBind});
 
-  final Future<void> Function() onRetry;
+  final AccountCenterController controller;
+  final Future<void> Function() onBind;
 
   @override
   Widget build(BuildContext context) {
@@ -50,17 +64,29 @@ class _PlaceholderCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            '账号中心',
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-              color: AppColors.textPrimary(context),
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '账号中心',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textPrimary(context),
+                  ),
+                ),
+              ),
+              if (controller.isBusy)
+                const SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+            ],
           ),
           const SizedBox(height: 8),
           Text(
-            '尚未获取到学籍档案。完成校园身份登录后可在此查看认证状态。',
+            '尚未获取到学籍档案。点击“绑定学籍”会用当前学校登录态静默换票并同步档案。',
             style: TextStyle(
               fontSize: 12,
               height: 1.5,
@@ -70,11 +96,23 @@ class _PlaceholderCard extends StatelessWidget {
           const SizedBox(height: 4),
           Align(
             alignment: Alignment.centerLeft,
-            child: TextButton(
-              onPressed: () => onRetry(),
-              child: const Text('重新获取'),
+            child: FilledButton.tonal(
+              onPressed: controller.isBusy ? null : onBind,
+              child: const Text('绑定学籍'),
             ),
           ),
+          if (controller.lastError != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              controller.lastError!,
+              style: const TextStyle(
+                fontSize: 12,
+                height: 1.4,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFFB42318),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -86,11 +124,13 @@ class _ContentCard extends StatelessWidget {
     required this.controller,
     required this.profile,
     required this.centerUrl,
+    required this.onBind,
   });
 
   final AccountCenterController controller;
   final VerifyProfile profile;
   final String centerUrl;
+  final Future<void> Function() onBind;
 
   Future<void> _openCenter(BuildContext context) async {
     final uri = Uri.tryParse(centerUrl);
@@ -139,8 +179,7 @@ class _ContentCard extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           _InfoRow(label: '学号', value: studentId.isEmpty ? '未绑定' : studentId),
-          if (nickname.isNotEmpty)
-            _InfoRow(label: '昵称', value: nickname),
+          if (nickname.isNotEmpty) _InfoRow(label: '昵称', value: nickname),
           const SizedBox(height: 10),
           Wrap(
             spacing: 8,
@@ -169,6 +208,14 @@ class _ContentCard extends StatelessWidget {
             spacing: 8,
             runSpacing: 8,
             children: [
+              if (!schoolBound)
+                FilledButton(
+                  onPressed: controller.isBusy ? null : onBind,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.accentDeep(context),
+                  ),
+                  child: const Text('绑定学籍'),
+                ),
               FilledButton.tonal(
                 onPressed: controller.isBusy
                     ? null

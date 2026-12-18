@@ -49,9 +49,11 @@ class AccountCenterController extends ChangeNotifier {
     required PreferencesService preferences,
     VerifyAccountService? verify,
     UserCenterOAuth? oauth,
+    ServiceTicketProvider? issueServiceTicket,
   }) : _preferences = preferences,
        _verify = verify ?? VerifyAccountService(),
-       _oauth = oauth {
+       _oauth = oauth,
+       _issueServiceTicket = issueServiceTicket {
     ShareServiceEndpoints.accessTokenProvider = _shareAccessToken;
   }
 
@@ -82,6 +84,7 @@ class AccountCenterController extends ChangeNotifier {
 
   final PreferencesService _preferences;
   final VerifyAccountService _verify;
+  final ServiceTicketProvider? _issueServiceTicket;
   UserCenterOAuth? _oauth;
 
   VerifyProfile? _profile;
@@ -213,20 +216,42 @@ class AccountCenterController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 用当前学校登录态手动绑定一次学籍。
+  ///
+  /// 登录成功后的自动建号可能因网络或上游临时故障失败，之后学校会话仍在，
+  /// 但不会再触发自动流程。设置页的账号中心卡片通过这里重新换票并调用
+  /// `campus-login`，让用户不必退出重登。已绑定学校认证的档案只刷新，不重签。
+  Future<bool> bindCampusIdentity() async {
+    if (_busy) return false;
+    final issueTicket = _issueServiceTicket;
+    if (issueTicket == null) {
+      _setError('请先完成校园身份登录，再绑定学籍');
+      return false;
+    }
+    _setError(null);
+    return signInWithCampusSession(issueTicket: issueTicket);
+  }
+
   /// 用当前 CAS 会话为学籍认证服务单独签一张票据，然后建号。
   ///
   /// [issueTicket] 由调用方注入：它接收 `service`，返回该 service 专用的
   /// 一次性票据。票据由本机现有会话现场换出，不复用登录教务的那一张，也不把
   /// 会话 Cookie（`CASTGC`）交给任何下游系统。
   ///
-  /// 已持有有效且已绑定学号的会话时只刷新档案，不重复建号；
-  /// 待补认证会话仍需换票，由服务端把它绑定或归并到该学号。
+  /// 已绑定学校认证且持有有效会话时只刷新档案，不重复建号。待补认证档案
+  /// （`pending`）和邮箱已验但学校认证未绑定的档案仍会走一次 `campus-login`。
   Future<bool> signInWithCampusSession({
     required ServiceTicketProvider issueTicket,
   }) async {
     await restore();
-    final currentProfile = _profile;
-    if (hasVerifySession && currentProfile != null && !currentProfile.pending) {
+    final current = _profile;
+    final alreadyBound =
+        hasVerifySession &&
+        current != null &&
+        !current.pending &&
+        current.studentId.isNotEmpty &&
+        current.schoolBound;
+    if (alreadyBound) {
       return await refreshProfile() != null;
     }
 
