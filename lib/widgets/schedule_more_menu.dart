@@ -22,7 +22,7 @@ enum ScheduleMoreAction {
   /// 一屏显示全部课程 / 按内容拉长。
   oneScreen,
 
-  /// 课表 / 日程（单日视图）。
+  /// 打开独立日程页（日 / 月 / 清单）；周课表仍留在当前页。
   dayMode,
 
   /// 新建日程。
@@ -50,15 +50,14 @@ List<PopupMenuEntry<ScheduleMoreAction>> scheduleMoreMenuItems(
   bool peersVisible = false,
 }) {
   return [
-    // 单日视图与周课表是同一个页面的两种看法，放在最前，与下面的整学期切换
-    // 同属「看什么」。
+    // 周课表留在原页，日 / 月 / 清单进入独立日程页；不再维护第二套单日界面。
     PopupMenuItem<ScheduleMoreAction>(
       value: ScheduleMoreAction.dayMode,
       child: _MenuItemRow(
         icon: dayMode
             ? Icons.calendar_view_week_rounded
-            : Icons.view_day_rounded,
-        label: dayMode ? '周课表' : '单日视图',
+            : Icons.calendar_month_rounded,
+        label: dayMode ? '周课表' : '日历视图',
       ),
     ),
     // 在课表页的两个视图里都能直接新建日程；新建待办由编辑器里切换类型完成，

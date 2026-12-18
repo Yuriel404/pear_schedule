@@ -33,6 +33,8 @@ class DriftAgendaRepository extends AgendaRepository {
   final bool _ownsDatabase;
 
   AgendaViewMode _inMemoryViewMode = AgendaViewMode.timeline;
+  AgendaCalendarDensity _inMemoryCalendarDensity =
+      AgendaCalendarDensity.comfortable;
 
   @override
   Future<List<AgendaEntry>> readRows(String accountId) async {
@@ -225,6 +227,32 @@ class DriftAgendaRepository extends AgendaRepository {
     if (preferences == null) return;
     final prefs = await preferences.open();
     await prefs.setString(PreferencesAgendaRepository.viewModeKey, mode.name);
+  }
+
+  @override
+  Future<AgendaCalendarDensity> readCalendarDensity() async {
+    final preferences = _preferences;
+    if (preferences == null) return _inMemoryCalendarDensity;
+    final prefs = await preferences.open();
+    final stored = prefs.getString(
+      PreferencesAgendaRepository.calendarDensityKey,
+    );
+    return AgendaCalendarDensity.values.firstWhere(
+      (value) => value.name == stored,
+      orElse: () => AgendaCalendarDensity.comfortable,
+    );
+  }
+
+  @override
+  Future<void> writeCalendarDensityValue(AgendaCalendarDensity density) async {
+    _inMemoryCalendarDensity = density;
+    final preferences = _preferences;
+    if (preferences == null) return;
+    final prefs = await preferences.open();
+    await prefs.setString(
+      PreferencesAgendaRepository.calendarDensityKey,
+      density.name,
+    );
   }
 
   /// 全文检索。只返回未软删除的条目。

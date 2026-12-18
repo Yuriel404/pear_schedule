@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/models/agenda_entry.dart';
+import 'package:njust_schedule/models/agenda_recurrence.dart';
 import 'package:njust_schedule/models/agenda_view_mode.dart';
 import 'package:njust_schedule/repositories/agenda_repository.dart';
 import 'package:njust_schedule/viewmodels/agenda_view_model.dart';
@@ -161,14 +162,9 @@ void main() {
       await repository.upsert(_event(id: 'a'));
       await repository.upsert(_event(id: 'b', allDay: true));
       await repository.upsert(_todo(id: 'c', date: DateTime(2026, 11, 27)));
-      await repository.upsert(
-        _todo(id: 'd', date: DateTime(2026, 11, 28)),
-      );
+      await repository.upsert(_todo(id: 'd', date: DateTime(2026, 11, 28)));
 
-      expect(
-        viewModel.selectedDayTimedEntries.map((entry) => entry.id),
-        ['a'],
-      );
+      expect(viewModel.selectedDayTimedEntries.map((entry) => entry.id), ['a']);
       expect(
         viewModel.selectedDayAllDayEntries.map((entry) => entry.id).toSet(),
         {'b', 'c'},
@@ -180,10 +176,9 @@ void main() {
       await repository.upsert(
         _todo(id: 'done', date: DateTime(2026, 11, 27), done: true),
       );
-      expect(
-        viewModel.selectedDayAllDayEntries.map((entry) => entry.id),
-        ['done'],
-      );
+      expect(viewModel.selectedDayAllDayEntries.map((entry) => entry.id), [
+        'done',
+      ]);
       expect(viewModel.selectedDayAllDayEntries.single.done, isTrue);
     });
   });
@@ -191,8 +186,12 @@ void main() {
   group('分组', () {
     test('按今天、本周、更晚、未安排划分，已完成的按开关隐藏', () async {
       await repository.upsert(_event(id: 'today'));
-      await repository.upsert(_todo(id: 'overdue', date: DateTime(2026, 11, 25)));
-      await repository.upsert(_todo(id: 'weekend', date: DateTime(2026, 11, 29)));
+      await repository.upsert(
+        _todo(id: 'overdue', date: DateTime(2026, 11, 25)),
+      );
+      await repository.upsert(
+        _todo(id: 'weekend', date: DateTime(2026, 11, 29)),
+      );
       await repository.upsert(_todo(id: 'later', date: DateTime(2026, 12, 20)));
       await repository.upsert(_todo(id: 'none'));
       await repository.upsert(_todo(id: 'done', done: true));
@@ -200,16 +199,13 @@ void main() {
       // 默认是显示已完成的，这里先关掉再验证隐藏行为。
       viewModel.showCompleted = false;
       var groups = viewModel.buildGroups();
-      expect(
-        groups.map((group) => group.group),
-        [
-          AgendaGroup.overdue,
-          AgendaGroup.today,
-          AgendaGroup.thisWeek,
-          AgendaGroup.later,
-          AgendaGroup.unscheduled,
-        ],
-      );
+      expect(groups.map((group) => group.group), [
+        AgendaGroup.overdue,
+        AgendaGroup.today,
+        AgendaGroup.thisWeek,
+        AgendaGroup.later,
+        AgendaGroup.unscheduled,
+      ]);
       // 逾期未完成的待办单独成组，不再并入今天。
       expect(groups.first.entries.map((entry) => entry.id), ['overdue']);
       expect(groups[1].entries.map((entry) => entry.id), ['today']);
@@ -286,8 +282,11 @@ void main() {
   group('跨零点', () {
     test('前一天的隔夜日程进入当天视图', () async {
       await repository.upsert(
-        _event(id: 'late', date: DateTime(2026, 11, 26), start: 22 * 60 + 30)
-            .copyWith(endMinute: 24 * 60 + 60),
+        _event(
+          id: 'late',
+          date: DateTime(2026, 11, 26),
+          start: 22 * 60 + 30,
+        ).copyWith(endMinute: 24 * 60 + 60),
       );
       await repository.upsert(
         _event(id: 'normal', date: DateTime(2026, 11, 26), end: 23 * 60),
@@ -321,9 +320,7 @@ void main() {
   group('逾期', () {
     test('只有未完成的待办算逾期，过期日程从清单退出', () async {
       await repository.upsert(_todo(id: 'late', date: DateTime(2026, 11, 25)));
-      await repository.upsert(
-        _event(id: 'past', date: DateTime(2026, 11, 25)),
-      );
+      await repository.upsert(_event(id: 'past', date: DateTime(2026, 11, 25)));
       expect(viewModel.overdueTodoCount, 1);
       final groups = viewModel.buildGroups();
       final overdue = groups.firstWhere(
@@ -332,9 +329,7 @@ void main() {
       expect(overdue.entries.map((entry) => entry.id), ['late']);
       // 过期日程不进逾期，也不留在「今天」：它从默认清单里自然退出。
       expect(
-        groups.any(
-          (group) => group.entries.any((entry) => entry.id == 'past'),
-        ),
+        groups.any((group) => group.entries.any((entry) => entry.id == 'past')),
         isFalse,
       );
     });
@@ -414,12 +409,14 @@ void main() {
     });
 
     test('已完成分组按完成时间倒序', () async {
-      final older = _todo(id: 'older', done: true).copyWith(
-        completedAt: DateTime(2026, 11, 26, 9),
-      );
-      final newer = _todo(id: 'newer', done: true).copyWith(
-        completedAt: DateTime(2026, 11, 27, 9),
-      );
+      final older = _todo(
+        id: 'older',
+        done: true,
+      ).copyWith(completedAt: DateTime(2026, 11, 26, 9));
+      final newer = _todo(
+        id: 'newer',
+        done: true,
+      ).copyWith(completedAt: DateTime(2026, 11, 27, 9));
       await repository.upsert(older);
       await repository.upsert(newer);
       viewModel.showCompleted = true;
@@ -449,10 +446,9 @@ void main() {
     test('系列在每一天的实例都能被选中日期取到', () async {
       await repository.upsert(weekly('series', DateTime(2026, 11, 20)));
 
-      expect(
-        viewModel.selectedDayEntries.map((entry) => entry.dateKey),
-        ['2026-11-27'],
-      );
+      expect(viewModel.selectedDayEntries.map((entry) => entry.dateKey), [
+        '2026-11-27',
+      ]);
       expect(viewModel.selectedDayEntries.single.done, isFalse);
     });
 
@@ -489,6 +485,204 @@ void main() {
       expect(viewModel.selectedDayEntries.map((e) => e.id), [
         'series@2026-11-27',
       ]);
+    });
+  });
+
+  group('任意日期取数', () {
+    test('相邻日期各自返回当天条目，不改选中日期', () async {
+      await repository.upsert(_event(id: 'friday'));
+      await repository.upsert(
+        _event(id: 'saturday', date: DateTime(2026, 11, 28)),
+      );
+      await repository.upsert(
+        _todo(id: 'sunday', date: DateTime(2026, 11, 29), minute: 18 * 60),
+      );
+
+      expect(
+        viewModel.timedEntriesOn(DateTime(2026, 11, 28)).map((e) => e.id),
+        ['saturday'],
+      );
+      expect(
+        viewModel.timedEntriesOn(DateTime(2026, 11, 29)).map((e) => e.id),
+        ['sunday'],
+      );
+      expect(
+        viewModel.allDayEntriesOn(DateTime(2026, 11, 27)).map((e) => e.id),
+        isEmpty,
+      );
+      expect(viewModel.selectedDate, DateTime(2026, 11, 27));
+    });
+
+    test('任意日期能取到前一天跨零点延续过来的日程', () async {
+      await repository.upsert(
+        _event(
+          id: 'late',
+          date: DateTime(2026, 11, 27),
+          start: 22 * 60 + 30,
+        ).copyWith(endMinute: 24 * 60 + 60),
+      );
+      await repository.upsert(
+        _event(id: 'normal', date: DateTime(2026, 11, 27), end: 23 * 60),
+      );
+
+      expect(
+        viewModel
+            .previousNightEntriesOn(DateTime(2026, 11, 28))
+            .map((e) => e.id),
+        ['late'],
+      );
+      expect(viewModel.previousNightEntriesOn(DateTime(2026, 11, 27)), isEmpty);
+    });
+  });
+
+  group('拖拽改期', () {
+    test('普通日程改日期与时间后可以撤销', () async {
+      await repository.upsert(_event(id: 'move'));
+      final entry = viewModel.entries.single;
+
+      final change = await viewModel.rescheduleEntry(
+        entry,
+        date: DateTime(2026, 11, 28),
+        startMinute: 15 * 60,
+        endMinute: 16 * 60 + 30,
+      );
+
+      expect(change, isNotNull);
+      expect(change!.isDetachedInstance, isFalse);
+      expect(viewModel.entries.single.date, DateTime(2026, 11, 28));
+      expect(viewModel.entries.single.startMinute, 15 * 60);
+      expect(viewModel.entries.single.endMinute, 16 * 60 + 30);
+
+      await viewModel.undoReschedule(change);
+      expect(viewModel.entries.single.date, DateTime(2026, 11, 27));
+      expect(viewModel.entries.single.startMinute, 9 * 60);
+      expect(viewModel.entries.single.endMinute, 10 * 60);
+    });
+
+    test('位置没变时不写库、不返回结果', () async {
+      await repository.upsert(_event(id: 'same'));
+      final change = await viewModel.rescheduleEntry(
+        viewModel.entries.single,
+        date: DateTime(2026, 11, 27),
+        startMinute: 9 * 60,
+        endMinute: 10 * 60,
+      );
+      expect(change, isNull);
+    });
+
+    test('待办只改截止时刻，不产生结束时刻', () async {
+      await repository.upsert(
+        _todo(id: 'todo', date: DateTime(2026, 11, 27), minute: 18 * 60),
+      );
+      final change = await viewModel.rescheduleEntry(
+        viewModel.entries.single,
+        date: DateTime(2026, 11, 28),
+        startMinute: 20 * 60,
+        endMinute: 21 * 60,
+      );
+      expect(change, isNotNull);
+      expect(viewModel.entries.single.isTodo, isTrue);
+      expect(viewModel.entries.single.startMinute, 20 * 60);
+      expect(viewModel.entries.single.endMinute, isNull);
+      expect(viewModel.entries.single.date, DateTime(2026, 11, 28));
+    });
+
+    test('重复系列只移动本次：原日期取消，新位置独立成条并可撤销', () async {
+      await repository.upsert(
+        AgendaEntry(
+          id: 'series',
+          kind: AgendaEntryKind.event,
+          title: '每周例会',
+          date: DateTime(2026, 11, 20),
+          startMinute: 9 * 60,
+          endMinute: 10 * 60,
+          rrule: 'FREQ=WEEKLY;BYDAY=FR',
+          createdAt: DateTime(2026, 11, 1),
+        ),
+      );
+      final instance = viewModel.selectedDayEntries.single;
+
+      final change = await viewModel.rescheduleEntry(
+        instance,
+        date: DateTime(2026, 11, 28),
+        startMinute: 14 * 60,
+        endMinute: 15 * 60,
+      );
+
+      expect(change, isNotNull);
+      expect(change!.isDetachedInstance, isTrue);
+      expect(viewModel.selectedDayEntries, isEmpty, reason: '原日期那一次已取消');
+      expect(
+        viewModel.timedEntriesOn(DateTime(2026, 11, 28)).single.title,
+        '每周例会',
+      );
+      // 系列定义原样保留，新位置只有一条脱离系列的独立条目。
+      expect(repository.entries.length, 2);
+      expect(
+        repository.entries.where((entry) => entry.id == 'series').single.rrule,
+        'FREQ=WEEKLY;BYDAY=FR',
+      );
+      expect(
+        repository.entries.where((entry) => entry.id != 'series').single.rrule,
+        isNull,
+      );
+
+      await viewModel.undoReschedule(change);
+      expect(viewModel.selectedDayEntries.single.title, '每周例会');
+      expect(viewModel.timedEntriesOn(DateTime(2026, 11, 28)), isEmpty);
+    });
+
+    test('移动带既有覆写的重复实例后撤销，原覆写原样恢复', () async {
+      await repository.upsert(
+        AgendaEntry(
+          id: 'series',
+          kind: AgendaEntryKind.event,
+          title: '每周例会',
+          date: DateTime(2026, 11, 20),
+          startMinute: 9 * 60,
+          endMinute: 10 * 60,
+          rrule: 'FREQ=WEEKLY;BYDAY=FR',
+          createdAt: DateTime(2026, 11, 1),
+        ),
+      );
+      await repository.upsertOverride(
+        AgendaRecurrenceOverride(
+          entryId: 'series',
+          instanceDateKey: '2026-11-27',
+          title: '这周改过名字',
+          updatedAt: _now,
+        ),
+      );
+      final instance = viewModel.selectedDayEntries.single;
+      expect(instance.title, '这周改过名字');
+
+      final change = await viewModel.rescheduleEntry(
+        instance,
+        date: DateTime(2026, 11, 28),
+        startMinute: 14 * 60,
+        endMinute: 15 * 60,
+      );
+      expect(change, isNotNull);
+      expect(
+        viewModel.timedEntriesOn(DateTime(2026, 11, 28)).single.title,
+        '这周改过名字',
+      );
+      expect(viewModel.selectedDayEntries, isEmpty);
+
+      await viewModel.undoReschedule(change!);
+      final restored = viewModel.selectedDayEntries.single;
+      expect(restored.title, '这周改过名字');
+      expect(repository.overrides.length, 1);
+    });
+
+    test('月视图密度可设置并通知界面', () async {
+      var notified = 0;
+      viewModel.addListener(() => notified += 1);
+      expect(viewModel.calendarDensity, AgendaCalendarDensity.comfortable);
+
+      await viewModel.setCalendarDensity(AgendaCalendarDensity.compact);
+      expect(viewModel.calendarDensity, AgendaCalendarDensity.compact);
+      expect(notified, 1);
     });
   });
 
