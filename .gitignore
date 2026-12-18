@@ -131,5 +131,6 @@ tool/_probe_out/
 # 本地构建与打包产物
 /dist/
 
-# 本地代理工作树（DSH worktrees）
-/.agents/
+# 本地代理工作树（DSH worktrees）；项目级 skills 入库
+/.agents/*
+!/.agents/skills/
