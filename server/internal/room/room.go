@@ -3,18 +3,19 @@
 package room
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+
+	"njshare/internal/contentstore"
 )
 
 // 房间容量与有效期上限。
@@ -22,6 +23,8 @@ const (
 	MaxMembers       = 12
 	MaxSnapshotBytes = 256 << 10
 	MaxCourses       = 500
+	// snapshotPrefix 是成员课表快照对象在内容存储中的键前缀。
+	snapshotPrefix = "snapshots/"
 )
 
 var (
@@ -53,12 +56,13 @@ type SnapshotCourse struct {
 
 // Member 是房间成员。TokenHash 不下发给任何接口。
 type Member struct {
-	ID        string   `json:"id"`
-	Nickname  string   `json:"nickname"`
-	JoinedAt  int64    `json:"joinedAt"`
-	UpdatedAt int64    `json:"updatedAt"`
-	TokenHash string   `json:"tokenHash"`
-	Snapshot  Snapshot `json:"snapshot"`
+	ID          string   `json:"id"`
+	Nickname    string   `json:"nickname"`
+	JoinedAt    int64    `json:"joinedAt"`
+	UpdatedAt   int64    `json:"updatedAt"`
+	TokenHash   string   `json:"tokenHash"`
+	Snapshot    Snapshot `json:"snapshot"`
+	SnapshotKey string   `json:"snapshotKey,omitempty"`
 }
 
 // Room 是一个房间。
@@ -72,12 +76,14 @@ type Room struct {
 
 // PublicMember 是下发给客户端的成员视图，不含令牌。
 type PublicMember struct {
-	ID        string   `json:"id"`
-	Nickname  string   `json:"nickname"`
-	JoinedAt  int64    `json:"joinedAt"`
-	UpdatedAt int64    `json:"updatedAt"`
-	Owner     bool     `json:"owner"`
-	Snapshot  Snapshot `json:"snapshot"`
+	ID          string   `json:"id"`
+	Nickname    string   `json:"nickname"`
+	JoinedAt    int64    `json:"joinedAt"`
+	UpdatedAt   int64    `json:"updatedAt"`
+	Owner       bool     `json:"owner"`
+	Snapshot    Snapshot `json:"snapshot"`
+	SnapshotKey string   `json:"-"`
+	SnapshotURL string   `json:"snapshotUrl,omitempty"`
 }
 
 // PublicRoom 是下发给客户端的房间视图。
@@ -100,12 +106,13 @@ func (r *Room) View() PublicRoom {
 	}
 	for _, member := range r.Members {
 		view.Members = append(view.Members, PublicMember{
-			ID:        member.ID,
-			Nickname:  member.Nickname,
-			JoinedAt:  member.JoinedAt,
-			UpdatedAt: member.UpdatedAt,
-			Owner:     member.ID == r.OwnerID,
-			Snapshot:  member.Snapshot,
+			ID:          member.ID,
+			Nickname:    member.Nickname,
+			JoinedAt:    member.JoinedAt,
+			UpdatedAt:   member.UpdatedAt,
+			Owner:       member.ID == r.OwnerID,
+			Snapshot:    member.Snapshot,
+			SnapshotKey: member.SnapshotKey,
 		})
 	}
 	sort.SliceStable(view.Members, func(i, j int) bool {
@@ -114,29 +121,39 @@ func (r *Room) View() PublicRoom {
 	return view
 }
 
-// Store 保存房间，一条记录一个文件。
+// Store 保存房间，记录放在本地或兼容 S3 的对象存储后端。
 type Store struct {
-	dir  string
-	mu   sync.RWMutex
-	data map[string]*Room
+	backend contentstore.Backend
+	mu      sync.RWMutex
+	data    map[string]*Room
 }
 
-// NewStore 打开存储目录并重建索引。
+// NewStore 使用本地 data/rooms 目录打开房间存储。
 func NewStore(dir string) (*Store, error) {
-	root := filepath.Join(dir, "rooms")
-	if err := os.MkdirAll(root, 0o750); err != nil {
-		return nil, err
-	}
-	store := &Store{dir: root, data: make(map[string]*Room)}
-	entries, err := os.ReadDir(root)
+	backend, err := contentstore.NewLocal("rooms", dir)
 	if err != nil {
 		return nil, err
 	}
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+	return NewStoreWithBackend(backend)
+}
+
+// NewStoreWithBackend 从指定后端加载全部房间并重建索引。
+func NewStoreWithBackend(backend contentstore.Backend) (*Store, error) {
+	if backend == nil {
+		return nil, errors.New("room: 缺少存储后端")
+	}
+	store := &Store{backend: backend, data: make(map[string]*Room)}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	keys, err := backend.List(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	for _, key := range keys {
+		if strings.HasPrefix(key, snapshotPrefix) || !strings.HasSuffix(key, ".json") {
 			continue
 		}
-		raw, err := os.ReadFile(filepath.Join(root, entry.Name()))
+		raw, err := backend.Get(ctx, key)
 		if err != nil {
 			continue
 		}
@@ -148,25 +165,99 @@ func NewStore(dir string) (*Store, error) {
 	return store, nil
 }
 
+// BackendName 返回当前存储驱动名。
+func (s *Store) BackendName() string { return s.backend.Name() }
+
+// SwitchBackend 把当前内存中的全部房间复制到新后端后切换。
+func snapshotObjectKey(uploadID string) string {
+	return snapshotPrefix + uploadID + ".json"
+}
+
+// snapshotUploadKey 是客户端预签名 POST 的临时对象键。校验通过后服务端
+// 会把内容复制到 snapshotObjectKey，避免预签名地址再次改写已校验快照。
+func snapshotUploadKey(uploadID string) string {
+	return snapshotPrefix + "uploads/" + uploadID + ".json"
+}
+
+// SnapshotUploadURL 为一份待上传的课表快照签发带大小与类型约束的预签名 POST 凭证。
+func (s *Store) SnapshotUploadURL(ctx context.Context, uploadID string, expires time.Duration) (string, map[string]string, error) {
+	return s.backend.PresignedPost(ctx, snapshotUploadKey(uploadID),
+		"application/json", MaxSnapshotBytes, expires)
+}
+
+// SnapshotGetURL 为一份已保存的快照签发预签名 GET 地址。
+func (s *Store) SnapshotGetURL(ctx context.Context, key string, expires time.Duration) (string, error) {
+	return s.backend.PresignGet(ctx, key, expires)
+}
+
+// ReadSnapshot 按对象键读取快照内容，供没有直传能力的后端回退。
+func (s *Store) ReadSnapshot(ctx context.Context, key string) ([]byte, error) {
+	return s.backend.Get(ctx, key)
+}
+
+// DeleteSnapshot 删除一个快照对象，不存在时视为成功。
+func (s *Store) DeleteSnapshot(ctx context.Context, key string) error {
+	if key == "" {
+		return nil
+	}
+	return s.backend.Delete(ctx, key)
+}
+
+func (s *Store) SwitchBackend(ctx context.Context, next contentstore.Backend) error {
+	if next == nil {
+		return errors.New("room: 缺少新的存储后端")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, value := range s.data {
+		body, err := json.Marshal(value)
+		if err != nil {
+			return err
+		}
+		if err := next.Put(ctx, value.Code+".json", body, "application/json; charset=utf-8"); err != nil {
+			return err
+		}
+		for _, member := range value.Members {
+			if member.SnapshotKey == "" {
+				continue
+			}
+			payload, err := s.backend.Get(ctx, member.SnapshotKey)
+			if err != nil {
+				return err
+			}
+			if err := next.Put(ctx, member.SnapshotKey, payload, "application/json; charset=utf-8"); err != nil {
+				return err
+			}
+		}
+	}
+	s.backend = next
+	return nil
+}
+
 func (s *Store) persist(value *Room) error {
 	body, err := json.Marshal(value)
 	if err != nil {
 		return err
 	}
-	final := filepath.Join(s.dir, value.Code+".json")
-	temp := final + ".tmp"
-	if err := os.WriteFile(temp, body, 0o640); err != nil {
-		return err
-	}
-	return os.Rename(temp, final)
+	return s.backend.Put(context.Background(), value.Code+".json", body,
+		"application/json; charset=utf-8")
 }
 
 func (s *Store) remove(code string) error {
-	err := os.Remove(filepath.Join(s.dir, code+".json"))
-	if errors.Is(err, os.ErrNotExist) {
+	return s.backend.Delete(context.Background(), code+".json")
+}
+
+// removeRoom 删除房间记录及其成员引用的快照对象。
+func (s *Store) removeRoom(value *Room) error {
+	if value == nil {
 		return nil
 	}
-	return err
+	for _, member := range value.Members {
+		if member.SnapshotKey != "" {
+			_ = s.backend.Delete(context.Background(), member.SnapshotKey)
+		}
+	}
+	return s.remove(value.Code)
 }
 
 func randomHex(bytes int) (string, error) {
@@ -188,13 +279,30 @@ type Service struct {
 	ttl   func() time.Duration
 }
 
-// NewService 构造服务；ttl 每个请求取一次，便于后台改配置后立即生效。
+// NewService 构造服务并沿用本地 data/rooms 目录。
 func NewService(dataDir string, ttl func() time.Duration) (*Service, error) {
 	store, err := NewStore(dataDir)
 	if err != nil {
 		return nil, err
 	}
 	return &Service{store: store, ttl: ttl}, nil
+}
+
+// NewServiceWithBackend 使用指定对象存储后端构造服务。
+func NewServiceWithBackend(ttl func() time.Duration, backend contentstore.Backend) (*Service, error) {
+	store, err := NewStoreWithBackend(backend)
+	if err != nil {
+		return nil, err
+	}
+	return &Service{store: store, ttl: ttl}, nil
+}
+
+// BackendName 返回当前房间内容存储驱动名。
+func (s *Service) BackendName() string { return s.store.BackendName() }
+
+// SwitchBackend 把现有房间复制到新后端后切换写入目标。
+func (s *Service) SwitchBackend(ctx context.Context, next contentstore.Backend) error {
+	return s.store.SwitchBackend(ctx, next)
 }
 
 // Created 是创建或加入房间的结果。
@@ -206,14 +314,105 @@ type Created struct {
 	Room      PublicRoom `json:"room"`
 }
 
+// UploadSnapshotURL 预分配快照上传标识并签发预签名 POST 凭证。
+func (s *Service) UploadSnapshotURL(ctx context.Context, expires time.Duration) (string, string, map[string]string, error) {
+	uploadID, err := randomHex(16)
+	if err != nil {
+		return "", "", nil, err
+	}
+	url, fields, err := s.store.SnapshotUploadURL(ctx, uploadID, expires)
+	if err != nil {
+		return "", "", nil, err
+	}
+	return uploadID, url, fields, nil
+}
+
+// SnapshotGetURL 返回快照对象的预签名下载地址。
+func (s *Service) SnapshotGetURL(ctx context.Context, key string, expires time.Duration) (string, error) {
+	return s.store.SnapshotGetURL(ctx, key, expires)
+}
+
+// ReadSnapshot 按对象键读取快照，供没有直传能力的后端回退。
+func (s *Service) ReadSnapshot(ctx context.Context, key string) ([]byte, error) {
+	return s.store.ReadSnapshot(ctx, key)
+}
+
+func (s *Service) loadUploadedSnapshot(ctx context.Context, uploadID string) (Snapshot, string, error) {
+	uploadID = strings.ToLower(strings.TrimSpace(uploadID))
+	if len(uploadID) != 32 || !isHexID(uploadID) {
+		return Snapshot{}, "", errors.New("room: 上传标识不合法")
+	}
+	uploadKey := snapshotUploadKey(uploadID)
+	raw, err := s.store.backend.Get(ctx, uploadKey)
+	if err != nil {
+		return Snapshot{}, "", errors.New("room: 上传的课表不存在或已过期")
+	}
+	if len(raw) > MaxSnapshotBytes {
+		_ = s.store.DeleteSnapshot(ctx, uploadKey)
+		return Snapshot{}, "", errors.New("room: 课表快照过大")
+	}
+	var snapshot Snapshot
+	if err := json.Unmarshal(raw, &snapshot); err != nil {
+		_ = s.store.DeleteSnapshot(ctx, uploadKey)
+		return Snapshot{}, "", errors.New("room: 课表快照格式不正确")
+	}
+	if err := validateSnapshot(snapshot); err != nil {
+		_ = s.store.DeleteSnapshot(ctx, uploadKey)
+		return Snapshot{}, "", err
+	}
+	normalized, err := json.Marshal(snapshot)
+	if err != nil {
+		_ = s.store.DeleteSnapshot(ctx, uploadKey)
+		return Snapshot{}, "", errors.New("room: 课表快照格式不正确")
+	}
+	finalKey := snapshotObjectKey(uploadID)
+	if err := s.store.backend.Put(ctx, finalKey, normalized, "application/json; charset=utf-8"); err != nil {
+		return Snapshot{}, "", errors.New("room: 保存课表快照失败")
+	}
+	_ = s.store.DeleteSnapshot(ctx, uploadKey)
+	return snapshot, finalKey, nil
+}
+
+func isHexID(text string) bool {
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
 // Create 新建房间，创建者自动成为第一位成员。
 func (s *Service) Create(nickname string, snapshot Snapshot) (*Created, error) {
+	return s.create(nickname, snapshot, "")
+}
+
+// CreateFromUpload 使用客户端直接上传到对象存储的快照创建房间。
+func (s *Service) CreateFromUpload(ctx context.Context, nickname, uploadID string) (*Created, error) {
+	snapshot, key, err := s.loadUploadedSnapshot(ctx, uploadID)
+	if err != nil {
+		return nil, err
+	}
+	created, err := s.create(nickname, snapshot, key)
+	if err != nil {
+		_ = s.store.DeleteSnapshot(ctx, key)
+		return nil, err
+	}
+	return created, nil
+}
+
+func (s *Service) create(nickname string, snapshot Snapshot, snapshotKey string) (*Created, error) {
 	nickname, err := normalizeNickname(nickname)
 	if err != nil {
 		return nil, err
 	}
-	if err := validateSnapshot(snapshot); err != nil {
-		return nil, err
+	if snapshotKey == "" {
+		if err := validateSnapshot(snapshot); err != nil {
+			return nil, err
+		}
+	} else {
+		snapshot = Snapshot{}
 	}
 	token, err := randomHex(24)
 	if err != nil {
@@ -229,12 +428,13 @@ func (s *Service) Create(nickname string, snapshot Snapshot) (*Created, error) {
 		ExpiresAt: now.Add(s.ttl()).Unix(),
 		OwnerID:   memberID,
 		Members: []Member{{
-			ID:        memberID,
-			Nickname:  nickname,
-			JoinedAt:  now.Unix(),
-			UpdatedAt: now.Unix(),
-			TokenHash: hashToken(token),
-			Snapshot:  snapshot,
+			ID:          memberID,
+			Nickname:    nickname,
+			JoinedAt:    now.Unix(),
+			UpdatedAt:   now.Unix(),
+			TokenHash:   hashToken(token),
+			Snapshot:    snapshot,
+			SnapshotKey: snapshotKey,
 		}},
 	}
 	s.store.mu.Lock()
@@ -277,6 +477,24 @@ func (s *Service) uniqueCodeLocked() (string, error) {
 
 // Join 加入房间。
 func (s *Service) Join(code, nickname string, snapshot Snapshot) (*Created, error) {
+	return s.join(code, nickname, snapshot, "")
+}
+
+// JoinFromUpload 使用客户端直接上传到对象存储的快照加入房间。
+func (s *Service) JoinFromUpload(ctx context.Context, code, nickname, uploadID string) (*Created, error) {
+	snapshot, key, err := s.loadUploadedSnapshot(ctx, uploadID)
+	if err != nil {
+		return nil, err
+	}
+	created, err := s.join(code, nickname, snapshot, key)
+	if err != nil {
+		_ = s.store.DeleteSnapshot(ctx, key)
+		return nil, err
+	}
+	return created, nil
+}
+
+func (s *Service) join(code, nickname string, snapshot Snapshot, snapshotKey string) (*Created, error) {
 	code = strings.TrimSpace(code)
 	if !isRoomCode(code) {
 		return nil, ErrNotFound
@@ -285,8 +503,12 @@ func (s *Service) Join(code, nickname string, snapshot Snapshot) (*Created, erro
 	if err != nil {
 		return nil, err
 	}
-	if err := validateSnapshot(snapshot); err != nil {
-		return nil, err
+	if snapshotKey == "" {
+		if err := validateSnapshot(snapshot); err != nil {
+			return nil, err
+		}
+	} else {
+		snapshot = Snapshot{}
 	}
 	token, err := randomHex(24)
 	if err != nil {
@@ -304,7 +526,7 @@ func (s *Service) Join(code, nickname string, snapshot Snapshot) (*Created, erro
 	}
 	if value.ExpiresAt <= time.Now().Unix() {
 		delete(s.store.data, code)
-		_ = s.store.remove(code)
+		_ = s.store.removeRoom(value)
 		return nil, ErrNotFound
 	}
 	if len(value.Members) >= MaxMembers {
@@ -317,12 +539,13 @@ func (s *Service) Join(code, nickname string, snapshot Snapshot) (*Created, erro
 	}
 	now := time.Now().Unix()
 	value.Members = append(value.Members, Member{
-		ID:        memberID,
-		Nickname:  nickname,
-		JoinedAt:  now,
-		UpdatedAt: now,
-		TokenHash: hashToken(token),
-		Snapshot:  snapshot,
+		ID:          memberID,
+		Nickname:    nickname,
+		JoinedAt:    now,
+		UpdatedAt:   now,
+		TokenHash:   hashToken(token),
+		Snapshot:    snapshot,
+		SnapshotKey: snapshotKey,
 	})
 	if err := s.store.persist(value); err != nil {
 		value.Members = value.Members[:len(value.Members)-1]
@@ -359,6 +582,24 @@ func (s *Service) Get(code string) (*PublicRoom, error) {
 
 // Update 更新自己的昵称或课表快照。
 func (s *Service) Update(code, memberID, token string, nickname *string, snapshot *Snapshot) (*PublicRoom, error) {
+	return s.update(code, memberID, token, nickname, snapshot, "")
+}
+
+// UpdateFromUpload 使用客户端直接上传到对象存储的快照更新成员信息。
+func (s *Service) UpdateFromUpload(ctx context.Context, code, memberID, token, uploadID string) (*PublicRoom, error) {
+	snapshot, key, err := s.loadUploadedSnapshot(ctx, uploadID)
+	if err != nil {
+		return nil, err
+	}
+	view, err := s.update(code, memberID, token, nil, &snapshot, key)
+	if err != nil {
+		_ = s.store.DeleteSnapshot(ctx, key)
+		return nil, err
+	}
+	return view, nil
+}
+
+func (s *Service) update(code, memberID, token string, nickname *string, snapshot *Snapshot, snapshotKey string) (*PublicRoom, error) {
 	code = strings.TrimSpace(code)
 	s.store.mu.Lock()
 	defer s.store.mu.Unlock()
@@ -382,15 +623,24 @@ func (s *Service) Update(code, memberID, token string, nickname *string, snapsho
 		}
 		member.Nickname = cleaned
 	}
+	oldSnapshotKey := member.SnapshotKey
 	if snapshot != nil {
-		if err := validateSnapshot(*snapshot); err != nil {
-			return nil, err
+		if snapshotKey == "" {
+			if err := validateSnapshot(*snapshot); err != nil {
+				return nil, err
+			}
+			member.Snapshot = *snapshot
+		} else {
+			member.Snapshot = Snapshot{}
 		}
-		member.Snapshot = *snapshot
+		member.SnapshotKey = snapshotKey
 	}
 	member.UpdatedAt = time.Now().Unix()
 	if err := s.store.persist(value); err != nil {
 		return nil, err
+	}
+	if oldSnapshotKey != "" && oldSnapshotKey != member.SnapshotKey {
+		_ = s.store.DeleteSnapshot(context.Background(), oldSnapshotKey)
 	}
 	view := value.View()
 	return &view, nil
@@ -413,20 +663,29 @@ func (s *Service) Leave(code, memberID, token string) error {
 		return ErrForbidden
 	}
 	remaining := make([]Member, 0, len(value.Members))
+	removedKey := ""
 	for _, item := range value.Members {
 		if item.ID != memberID {
 			remaining = append(remaining, item)
+			continue
 		}
+		removedKey = item.SnapshotKey
 	}
 	if len(remaining) == 0 {
 		delete(s.store.data, code)
-		return s.store.remove(code)
+		return s.store.removeRoom(value)
 	}
 	value.Members = remaining
 	if value.OwnerID == memberID {
 		value.OwnerID = remaining[0].ID
 	}
-	return s.store.persist(value)
+	if err := s.store.persist(value); err != nil {
+		return err
+	}
+	if removedKey != "" {
+		_ = s.store.DeleteSnapshot(context.Background(), removedKey)
+	}
+	return nil
 }
 
 // Kick 房主移除成员。
@@ -450,9 +709,11 @@ func (s *Service) Kick(code, ownerID, token, targetID string) error {
 	}
 	remaining := make([]Member, 0, len(value.Members))
 	removed := false
+	removedKey := ""
 	for _, item := range value.Members {
 		if item.ID == targetID {
 			removed = true
+			removedKey = item.SnapshotKey
 			continue
 		}
 		remaining = append(remaining, item)
@@ -461,7 +722,13 @@ func (s *Service) Kick(code, ownerID, token, targetID string) error {
 		return ErrNotFound
 	}
 	value.Members = remaining
-	return s.store.persist(value)
+	if err := s.store.persist(value); err != nil {
+		return err
+	}
+	if removedKey != "" {
+		_ = s.store.DeleteSnapshot(context.Background(), removedKey)
+	}
+	return nil
 }
 
 // Dissolve 房主解散房间。
@@ -481,7 +748,7 @@ func (s *Service) Dissolve(code, memberID, token string) error {
 		return ErrForbidden
 	}
 	delete(s.store.data, code)
-	return s.store.remove(code)
+	return s.store.removeRoom(value)
 }
 
 func (s *Service) liveRoomLocked(code string) (*Room, error) {
@@ -491,7 +758,7 @@ func (s *Service) liveRoomLocked(code string) (*Room, error) {
 	}
 	if value.ExpiresAt <= time.Now().Unix() {
 		delete(s.store.data, code)
-		_ = s.store.remove(code)
+		_ = s.store.removeRoom(value)
 		return nil, ErrNotFound
 	}
 	return value, nil
@@ -504,7 +771,7 @@ func (s *Service) DeleteIfExpired(code string) {
 	value, ok := s.store.data[code]
 	if ok && value.ExpiresAt <= time.Now().Unix() {
 		delete(s.store.data, code)
-		_ = s.store.remove(code)
+		_ = s.store.removeRoom(value)
 	}
 }
 
@@ -529,9 +796,13 @@ func (s *Service) Purge(grace time.Duration) int {
 func (s *Service) DissolveByAdmin(code string) error {
 	code = strings.TrimSpace(code)
 	s.store.mu.Lock()
+	value := s.store.data[code]
 	delete(s.store.data, code)
 	s.store.mu.Unlock()
-	return s.store.remove(code)
+	if value == nil {
+		return s.store.remove(code)
+	}
+	return s.store.removeRoom(value)
 }
 
 // Summary 是管理后台的房间摘要。

@@ -4,8 +4,11 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 )
 
@@ -17,9 +20,9 @@ type Settings struct {
 	CreateEnabled bool `json:"createEnabled"`
 	// WakeupImportEnabled 控制是否允许代理解析 WakeUp 口令。
 	WakeupImportEnabled bool `json:"wakeupImportEnabled"`
-	// CreatePerMinute 是单 IP 每分钟创建次数上限。
+	// CreatePerMinute 是单客户端（缺省按 IP）每分钟创建次数上限。
 	CreatePerMinute int `json:"createPerMinute"`
-	// ImportPerMinute 是单 IP 每分钟解析次数上限。
+	// ImportPerMinute 是单客户端（缺省按 IP）每分钟解析次数上限。
 	ImportPerMinute int `json:"importPerMinute"`
 	// MaxCourses 是单次分享允许的课程条目上限。
 	MaxCourses int `json:"maxCourses"`
@@ -31,6 +34,9 @@ type Settings struct {
 	RoomsEnabled bool `json:"roomsEnabled"`
 	// RoomTTLMinutes 是房间有效期，默认 720 分钟（12 小时）。
 	RoomTTLMinutes int `json:"roomTtlMinutes"`
+	// PublicBaseURL 是对外公开访问基址，本地存储时用于拼接 /s/ 日历链接。
+	// 可为空，此时按请求 Host / X-Forwarded-* 推断；可包含反代子路径（如 /files）。
+	PublicBaseURL string `json:"publicBaseUrl"`
 	// Notice 是管理后台下发给客户端的提示文案，空串表示不展示。
 	Notice string `json:"notice"`
 	// AdminToken 是管理后台口令，首次启动自动生成。
@@ -127,6 +133,7 @@ func applySettings(target *Settings, fields map[string]json.RawMessage) {
 	decodeInt("icsTtlMinutes", func(v int) { target.IcsTTLMinutes = v })
 	decodeBool("roomsEnabled", func(v bool) { target.RoomsEnabled = v })
 	decodeInt("roomTtlMinutes", func(v int) { target.RoomTTLMinutes = v })
+	decodeString("publicBaseUrl", func(v string) { target.PublicBaseURL = v })
 	decodeString("notice", func(v string) { target.Notice = v })
 	decodeString("adminToken", func(v string) { target.AdminToken = v })
 }
@@ -159,7 +166,33 @@ func sanitize(value Settings) Settings {
 	if value.RoomTTLMinutes > 1440 {
 		value.RoomTTLMinutes = 1440
 	}
+	if normalized, err := NormalizePublicBaseURL(value.PublicBaseURL); err == nil {
+		value.PublicBaseURL = normalized
+	} else {
+		value.PublicBaseURL = ""
+	}
 	return value
+}
+
+// NormalizePublicBaseURL 校验后台配置的公开访问基址。
+// 允许 http/https 以及反代子路径（例如 https://cxk.njust.store/files），
+// 拒绝查询串、片段和用户信息，并去掉末尾斜杠。
+func NormalizePublicBaseURL(text string) (string, error) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return "", nil
+	}
+	if len(text) > 512 {
+		return "", errors.New("公开访问基址过长")
+	}
+	parsed, err := url.Parse(text)
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return "", errors.New("公开访问基址需要是 http:// 或 https:// 开头的完整地址")
+	}
+	if parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return "", errors.New("公开访问基址不支持用户信息、查询参数或片段")
+	}
+	return strings.TrimRight(parsed.String(), "/"), nil
 }
 
 // Snapshot 返回当前参数副本。

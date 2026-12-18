@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"njshare/internal/ics"
 	"njshare/internal/schedule"
 	"njshare/internal/share"
 	"njshare/internal/wakeup"
@@ -67,6 +68,46 @@ func clientIP(r *http.Request) string {
 	return host
 }
 
+const shareClientIDHeader = "X-Client-Id"
+
+// ipRateMultiplier 是粗粒度 IP 兜底上限相对于单客户端限额的倍数。
+// 校园出口常有数百名学生共用同一公网 IP，IP 只能作为防刷兜底，
+// 不直接充当每个学生的配额。
+const ipRateMultiplier = 100
+
+// shareClientID 返回客户端每次启动随机生成的限流标识。
+// 它只用于分摊限流计数，不作为身份凭证；格式不合法时按缺失处理。
+func shareClientID(r *http.Request) string {
+	id := strings.ToLower(strings.TrimSpace(r.Header.Get(shareClientIDHeader)))
+	if len(id) != 32 || !isHexString(id) {
+		return ""
+	}
+	return id
+}
+
+// allowRequest 先按客户端标识限流，再叠加一层高阈值的 IP 兜底。
+// 客户端未携带标识时退回按 IP 限流。
+func (a *application) allowRequest(r *http.Request, action string, perMinute int) bool {
+	if perMinute < 1 {
+		perMinute = 1
+	}
+	if id := shareClientID(r); id != "" {
+		if !a.limiter.allow(action+":client:"+id, perMinute) {
+			return false
+		}
+	} else if !a.limiter.allow(action+":ip:"+clientIP(r), perMinute) {
+		return false
+	}
+	return a.limiter.allow(action+":ip-cap:"+clientIP(r), perMinute*ipRateMultiplier)
+}
+
+// count 记录一次按天统计；统计组件缺失时（例如单元测试）静默跳过。
+func (a *application) count(metric string, delta int64) {
+	if a.stats != nil {
+		a.stats.Add(metric, delta)
+	}
+}
+
 func (a *application) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":      true,
@@ -101,7 +142,7 @@ func (a *application) handleCreateShare(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	ip := clientIP(r)
-	if !a.limiter.allow("create:"+ip, settings.CreatePerMinute) {
+	if !a.allowRequest(r, "create", settings.CreatePerMinute) {
 		writeError(w, http.StatusTooManyRequests, "rate_limited", "创建过于频繁，请稍后再试")
 		return
 	}
@@ -130,6 +171,122 @@ func (a *application) handleCreateShare(w http.ResponseWriter, r *http.Request) 
 		Action: "create", Code: record.Code, IP: ip,
 		Detail: "课程 " + itoa(record.CourseCount),
 	})
+	a.count("shareCreated", 1)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"code":       record.Code,
+		"expiresAt":  record.ExpiresAt,
+		"ttlSeconds": int(ttl.Seconds()),
+	})
+}
+
+// handleShareUploadURL 预分配分享码并签发正文对象的 S3 PUT 地址。
+func (a *application) handleShareUploadURL(w http.ResponseWriter, r *http.Request) {
+	settings := a.settings.Snapshot()
+	if !settings.CreateEnabled {
+		writeError(w, http.StatusForbidden, "create_disabled", "分享功能已关闭")
+		return
+	}
+	if !a.allowRequest(r, "create", settings.CreatePerMinute) {
+		writeError(w, http.StatusTooManyRequests, "rate_limited", "创建过于频繁，请稍后再试")
+		return
+	}
+	code, err := a.store.AllocateCode()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "allocate_failed", "分配分享码失败")
+		return
+	}
+	uploadURL, fields, err := a.store.PresignPayloadPut(r.Context(), code, 10*time.Minute)
+	if err != nil {
+		if errors.Is(err, ics.ErrDirectUnsupported) {
+			writeError(w, http.StatusBadRequest, "direct_unavailable", "当前未启用 S3 直传")
+			return
+		}
+		writeError(w, http.StatusBadGateway, "presign_failed", "生成上传地址失败")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"code":      code,
+		"uploadUrl": uploadURL,
+		"method":    "POST",
+		"fields":    fields,
+		"expiresAt": time.Now().Add(10 * time.Minute).Unix(),
+	})
+}
+
+// handleCompleteShare 校验客户端直传到 S3 的正文并登记分享码。
+func (a *application) handleCompleteShare(w http.ResponseWriter, r *http.Request) {
+	settings := a.settings.Snapshot()
+	if !settings.CreateEnabled {
+		writeError(w, http.StatusForbidden, "create_disabled", "分享功能已关闭")
+		return
+	}
+	ip := clientIP(r)
+	if !a.allowRequest(r, "share-complete", 30) {
+		writeError(w, http.StatusTooManyRequests, "rate_limited", "请求过于频繁，请稍后再试")
+		return
+	}
+	code := strings.ToLower(strings.TrimSpace(r.PathValue("code")))
+	if len(code) != 32 || !isHexString(code) {
+		writeError(w, http.StatusBadRequest, "bad_code", "分享码格式不正确")
+		return
+	}
+	var request createShareRequest
+	if err := readJSON(w, r, &request); err != nil {
+		return
+	}
+	if _, err := a.store.Peek(code); err == nil {
+		writeError(w, http.StatusConflict, "code_exists", "分享码已存在")
+		return
+	} else if !errors.Is(err, share.ErrNotFound) {
+		writeError(w, http.StatusInternalServerError, "lookup_failed", "读取分享码失败")
+		return
+	}
+	raw, err := a.store.ReadUploadedPayload(r.Context(), code)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "upload_missing", "上传内容不存在或已过期")
+		return
+	}
+	if len(raw) > share.MaxDirectPayloadBytes {
+		_ = a.store.DiscardUploadedPayload(r.Context(), code)
+		writeError(w, http.StatusBadRequest, "invalid_payload", "课表内容过大")
+		return
+	}
+	var payload schedule.Payload
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		_ = a.store.DiscardUploadedPayload(r.Context(), code)
+		writeError(w, http.StatusBadRequest, "invalid_payload", "课表内容不是合法 JSON")
+		return
+	}
+	if len(payload.Courses) > settings.MaxCourses {
+		_ = a.store.DiscardUploadedPayload(r.Context(), code)
+		writeError(w, http.StatusBadRequest, "too_many_courses", "课程条目过多")
+		return
+	}
+	payload.Source = firstNonEmpty(payload.Source, "pear")
+	payload.CreatedAt = time.Now().UnixMilli()
+	payload.Normalize()
+	if err := payload.Validate(); err != nil {
+		_ = a.store.DiscardUploadedPayload(r.Context(), code)
+		writeError(w, http.StatusBadRequest, "invalid_payload", err.Error())
+		return
+	}
+	ttl := time.Duration(settings.ShareTTLMinutes) * time.Minute
+	record, err := a.store.CreateWithPayloadKey(r.Context(), code, &payload, ttl,
+		request.Owner, ip, r.UserAgent())
+	if err != nil {
+		if errors.Is(err, share.ErrCodeExists) {
+			writeError(w, http.StatusConflict, "code_exists", "分享码已存在")
+			return
+		}
+		writeError(w, http.StatusBadGateway, "save_failed", "保存分享失败")
+		return
+	}
+	a.audit.Append(share.AuditEntry{
+		Action: "create", Code: record.Code, IP: ip,
+		Detail: "课程 " + itoa(record.CourseCount),
+	})
+	_ = a.store.DiscardUploadedPayload(r.Context(), code)
+	a.count("shareCreated", 1)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"code":       record.Code,
 		"expiresAt":  record.ExpiresAt,
@@ -144,7 +301,7 @@ func (a *application) handleGetShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ip := clientIP(r)
-	if !a.limiter.allow("get:"+ip, 60) {
+	if !a.allowRequest(r, "get", 60) {
 		writeError(w, http.StatusTooManyRequests, "rate_limited", "请求过于频繁，请稍后再试")
 		return
 	}
@@ -154,7 +311,8 @@ func (a *application) handleGetShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.audit.Append(share.AuditEntry{Action: "get", Code: record.Code, IP: ip})
-	writeJSON(w, http.StatusOK, map[string]any{
+	a.count("shareViewed", 1)
+	response := map[string]any{
 		"code":      record.Code,
 		"owner":     record.Owner,
 		"title":     record.Title,
@@ -162,8 +320,27 @@ func (a *application) handleGetShare(w http.ResponseWriter, r *http.Request) {
 		"createdAt": record.CreatedAt,
 		"expiresAt": record.ExpiresAt,
 		"views":     record.Views,
-		"payload":   json.RawMessage(record.Payload),
-	})
+	}
+	if record.PayloadKey != "" {
+		remaining := time.Until(time.Unix(record.ExpiresAt, 0))
+		if remaining > 10*time.Minute {
+			remaining = 10 * time.Minute
+		}
+		if payloadURL, err := a.store.PresignPayloadGet(r.Context(), record.PayloadKey, remaining); err == nil && payloadURL != "" {
+			response["payloadUrl"] = payloadURL
+			response["payloadExpiresAt"] = time.Now().Add(remaining).Unix()
+		} else {
+			payload, readErr := a.store.ReadPayload(r.Context(), record.PayloadKey)
+			if readErr != nil {
+				writeError(w, http.StatusBadGateway, "payload_failed", "读取分享内容失败")
+				return
+			}
+			response["payload"] = json.RawMessage(payload)
+		}
+	} else {
+		response["payload"] = json.RawMessage(record.Payload)
+	}
+	writeJSON(w, http.StatusOK, response)
 }
 
 type wakeupImportRequest struct {
@@ -183,7 +360,7 @@ func (a *application) handleWakeupImport(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	ip := clientIP(r)
-	if !a.limiter.allow("import:"+ip, settings.ImportPerMinute) {
+	if !a.allowRequest(r, "import", settings.ImportPerMinute) {
 		writeError(w, http.StatusTooManyRequests, "rate_limited", "解析过于频繁，请稍后再试")
 		return
 	}
@@ -193,6 +370,7 @@ func (a *application) handleWakeupImport(w http.ResponseWriter, r *http.Request)
 	}
 	payload, err := a.importWakeup(request.Code)
 	if err != nil {
+		a.count("wakeupFailed", 1)
 		a.audit.Append(share.AuditEntry{Action: "wakeup_import_failed", IP: ip, Detail: err.Error()})
 		switch {
 		case errors.Is(err, wakeup.ErrCodeExpired):
@@ -208,6 +386,7 @@ func (a *application) handleWakeupImport(w http.ResponseWriter, r *http.Request)
 		Action: "wakeup_import", IP: ip,
 		Detail: "课程 " + itoa(len(payload.Courses)),
 	})
+	a.count("wakeupImported", 1)
 	writeJSON(w, http.StatusOK, wakeupImportResponse{
 		Source:   "wakeup",
 		Payload:  payload,

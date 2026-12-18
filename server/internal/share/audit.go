@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -77,6 +78,79 @@ func (l *AuditLog) trimIfNeeded() {
 	}
 	_ = os.WriteFile(l.path+".tmp", raw[start:], 0o640)
 	_ = os.Rename(l.path+".tmp", l.path)
+}
+
+// AuditFilter 是审计日志筛选条件。字符串条件按包含匹配，动作按精确匹配。
+type AuditFilter struct {
+	Action string
+	Code   string
+	IP     string
+	Query  string
+	From   int64
+	To     int64
+	Limit  int
+	Offset int
+}
+
+// Filter 返回符合条件的最新在前记录与总数。
+func (l *AuditLog) Filter(filter AuditFilter) ([]AuditEntry, int) {
+	l.mu.Lock()
+	raw, err := os.ReadFile(l.path)
+	l.mu.Unlock()
+	if err != nil {
+		return []AuditEntry{}, 0
+	}
+	lines := splitLines(raw)
+	action := strings.ToLower(strings.TrimSpace(filter.Action))
+	code := strings.ToLower(strings.TrimSpace(filter.Code))
+	ip := strings.ToLower(strings.TrimSpace(filter.IP))
+	query := strings.ToLower(strings.TrimSpace(filter.Query))
+	matched := make([]AuditEntry, 0, len(lines))
+	for _, line := range lines {
+		var entry AuditEntry
+		if json.Unmarshal(line, &entry) != nil {
+			continue
+		}
+		if action != "" && strings.ToLower(entry.Action) != action {
+			continue
+		}
+		if code != "" && !strings.Contains(strings.ToLower(entry.Code), code) {
+			continue
+		}
+		if ip != "" && !strings.Contains(strings.ToLower(entry.IP), ip) {
+			continue
+		}
+		if filter.From > 0 && entry.Time < filter.From {
+			continue
+		}
+		if filter.To > 0 && entry.Time > filter.To {
+			continue
+		}
+		if query != "" {
+			haystack := strings.ToLower(entry.Action + " " + entry.Code + " " + entry.IP + " " + entry.Detail)
+			if !strings.Contains(haystack, query) {
+				continue
+			}
+		}
+		matched = append(matched, entry)
+	}
+	// 最新在前。
+	for i, j := 0, len(matched)-1; i < j; i, j = i+1, j-1 {
+		matched[i], matched[j] = matched[j], matched[i]
+	}
+	total := len(matched)
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+	if offset >= total {
+		return []AuditEntry{}, total
+	}
+	end := total
+	if filter.Limit > 0 && offset+filter.Limit < end {
+		end = offset + filter.Limit
+	}
+	return matched[offset:end], total
 }
 
 // Tail 读取最近 limit 条。

@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/subtle"
 	"embed"
+	"encoding/csv"
 	"encoding/json"
 	"net/http"
 	"strconv"
@@ -75,6 +76,19 @@ func (s *sessionStore) purge() {
 	s.mu.Unlock()
 }
 
+// requestIsHTTPS 判断请求是否来自 HTTPS 客户端或反向代理。
+// 生产环境的 TLS 在反向代理终止，因此需要同时检查 X-Forwarded-Proto。
+func requestIsHTTPS(r *http.Request) bool {
+	if r.TLS != nil {
+		return true
+	}
+	proto := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto"))
+	if index := strings.IndexByte(proto, ','); index >= 0 {
+		proto = proto[:index]
+	}
+	return strings.EqualFold(strings.TrimSpace(proto), "https")
+}
+
 // requireAdmin 校验管理会话，未登录返回 401。
 func (a *application) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -119,9 +133,10 @@ func (a *application) handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     adminCookieName,
 		Value:    session,
-		Path:     "/admin",
+		Path:     adminCookiePath(r),
 		HttpOnly: true,
 		SameSite: http.SameSiteStrictMode,
+		Secure:   requestIsHTTPS(r),
 		MaxAge:   int((12 * time.Hour).Seconds()),
 	})
 	a.audit.Append(share.AuditEntry{Action: "admin_login", IP: clientIP(r)})
@@ -133,7 +148,7 @@ func (a *application) handleAdminLogout(w http.ResponseWriter, r *http.Request) 
 		a.sessions.remove(cookie.Value)
 	}
 	http.SetCookie(w, &http.Cookie{
-		Name: adminCookieName, Value: "", Path: "/admin", MaxAge: -1, HttpOnly: true,
+		Name: adminCookieName, Value: "", Path: adminCookiePath(r), MaxAge: -1, HttpOnly: true,
 	})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
@@ -143,6 +158,8 @@ func (a *application) handleAdminOverview(w http.ResponseWriter, r *http.Request
 	settings.AdminToken = ""
 	writeJSON(w, http.StatusOK, map[string]any{
 		"stats":          a.store.Stats(),
+		"icsStats":       a.ics.Store().Stats(),
+		"roomStats":      a.rooms.Stats(),
 		"settings":       settings,
 		"actions":        a.audit.Stats(),
 		"uptimeSeconds":  int64(time.Since(a.started).Seconds()),
@@ -150,6 +167,18 @@ func (a *application) handleAdminOverview(w http.ResponseWriter, r *http.Request
 		"wakeupPackage":  a.wakeup.App.Package,
 		"serverTimeUnix": time.Now().Unix(),
 	})
+}
+
+func (a *application) handleAdminStats(w http.ResponseWriter, r *http.Request) {
+	days, _ := parsePositive(r.URL.Query().Get("days"), 30)
+	if days > 366 {
+		days = 366
+	}
+	writeJSON(w, http.StatusOK, a.stats.Trend(days))
+}
+
+func (a *application) handleAdminMetrics(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, a.runtimeMetrics())
 }
 
 func (a *application) handleAdminShares(w http.ResponseWriter, r *http.Request) {
@@ -217,12 +246,29 @@ func (a *application) handleAdminPutSettings(w http.ResponseWriter, r *http.Requ
 		CreatePerMinute     *int    `json:"createPerMinute"`
 		ImportPerMinute     *int    `json:"importPerMinute"`
 		MaxCourses          *int    `json:"maxCourses"`
+		IcsEnabled          *bool   `json:"icsEnabled"`
+		IcsTTLMinutes       *int    `json:"icsTtlMinutes"`
+		RoomsEnabled        *bool   `json:"roomsEnabled"`
+		RoomTTLMinutes      *int    `json:"roomTtlMinutes"`
+		PublicBaseURL       *string `json:"publicBaseUrl"`
 		Notice              *string `json:"notice"`
 	}
 	if err := readJSON(w, r, &request); err != nil {
 		return
 	}
+	var publicBaseURL string
+	if request.PublicBaseURL != nil {
+		normalized, err := share.NormalizePublicBaseURL(*request.PublicBaseURL)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_public_base_url", err.Error())
+			return
+		}
+		publicBaseURL = normalized
+	}
 	err := a.settings.Update(func(s *share.Settings) {
+		if request.PublicBaseURL != nil {
+			s.PublicBaseURL = publicBaseURL
+		}
 		if request.ShareTTLMinutes != nil {
 			s.ShareTTLMinutes = *request.ShareTTLMinutes
 		}
@@ -241,6 +287,18 @@ func (a *application) handleAdminPutSettings(w http.ResponseWriter, r *http.Requ
 		if request.MaxCourses != nil {
 			s.MaxCourses = *request.MaxCourses
 		}
+		if request.IcsEnabled != nil {
+			s.IcsEnabled = *request.IcsEnabled
+		}
+		if request.IcsTTLMinutes != nil {
+			s.IcsTTLMinutes = *request.IcsTTLMinutes
+		}
+		if request.RoomsEnabled != nil {
+			s.RoomsEnabled = *request.RoomsEnabled
+		}
+		if request.RoomTTLMinutes != nil {
+			s.RoomTTLMinutes = *request.RoomTTLMinutes
+		}
 		if request.Notice != nil {
 			s.Notice = strings.TrimSpace(*request.Notice)
 		}
@@ -255,12 +313,82 @@ func (a *application) handleAdminPutSettings(w http.ResponseWriter, r *http.Requ
 	writeJSON(w, http.StatusOK, settings)
 }
 
-func (a *application) handleAdminAudit(w http.ResponseWriter, r *http.Request) {
-	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+func auditFilterFromRequest(r *http.Request) share.AuditFilter {
+	query := r.URL.Query()
+	limit, _ := strconv.Atoi(query.Get("limit"))
 	if limit < 1 || limit > 1000 {
 		limit = 200
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": a.audit.Tail(limit)})
+	offset, _ := strconv.Atoi(query.Get("offset"))
+	if offset < 0 {
+		offset = 0
+	}
+	return share.AuditFilter{
+		Action: query.Get("action"),
+		Code:   query.Get("code"),
+		IP:     query.Get("ip"),
+		Query:  query.Get("q"),
+		From:   parseUnixTime(query.Get("from")),
+		To:     parseUnixTime(query.Get("to")),
+		Limit:  limit,
+		Offset: offset,
+	}
+}
+
+func parseUnixTime(text string) int64 {
+	value, err := strconv.ParseInt(strings.TrimSpace(text), 10, 64)
+	if err != nil || value < 0 {
+		return 0
+	}
+	return value
+}
+
+func (a *application) handleAdminAudit(w http.ResponseWriter, r *http.Request) {
+	filter := auditFilterFromRequest(r)
+	items, total := a.audit.Filter(filter)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items":  items,
+		"total":  total,
+		"limit":  filter.Limit,
+		"offset": filter.Offset,
+	})
+}
+
+// handleAdminAuditExport 按当前筛选条件导出 CSV（不分页）。
+func (a *application) handleAdminAuditExport(w http.ResponseWriter, r *http.Request) {
+	filter := auditFilterFromRequest(r)
+	filter.Limit = 0
+	filter.Offset = 0
+	items, _ := a.audit.Filter(filter)
+
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition",
+		`attachment; filename="audit-`+time.Now().Format("20060102-150405")+`.csv"`)
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte{0xEF, 0xBB, 0xBF})
+	writer := csv.NewWriter(w)
+	_ = writer.Write([]string{"时间", "动作", "分享码/房间号", "IP", "说明"})
+	for _, entry := range items {
+		_ = writer.Write([]string{
+			time.Unix(entry.Time, 0).Format("2006-01-02 15:04:05"),
+			csvSafe(entry.Action),
+			csvSafe(entry.Code),
+			csvSafe(entry.IP),
+			csvSafe(entry.Detail),
+		})
+	}
+	writer.Flush()
+}
+
+func csvSafe(value string) string {
+	if value == "" {
+		return value
+	}
+	switch value[0] {
+	case '=', '+', '-', '@', '\t', '\r':
+		return "'" + value
+	}
+	return value
 }
 
 func (a *application) handleAdminImportTest(w http.ResponseWriter, r *http.Request) {

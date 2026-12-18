@@ -9,7 +9,11 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 )
+
+// ErrDirectUnsupported 表示当前存储后端不支持客户端直传/直下。
+var ErrDirectUnsupported = errors.New("ics: 当前存储后端不支持直接传输")
 
 // StorageConfig 描述 .ics 文件的存放方式。
 //
@@ -18,7 +22,11 @@ import (
 //   - s3：兼容 S3 协议的对象存储，服务端用 AWS Signature V4 上传，
 //     需要具备 PutObject、GetObject、DeleteObject 权限。
 type StorageConfig struct {
-	Driver           string `json:"driver"`
+	Driver string `json:"driver"`
+	// ContentDriver 控制分享码与房间数据的存放位置：local 或 s3。
+	// s3 时复用本配置的 endpoint、bucket、region 与密钥，对象放在
+	// <s3PathPrefix>/content/shares 与 <s3PathPrefix>/content/rooms 下。
+	ContentDriver    string `json:"contentDriver"`
 	LocalDir         string `json:"localDir"`
 	S3Endpoint       string `json:"s3Endpoint"`
 	S3Region         string `json:"s3Region"`
@@ -34,9 +42,10 @@ type StorageConfig struct {
 // DefaultStorageConfig 返回本地存储配置。
 func DefaultStorageConfig() StorageConfig {
 	return StorageConfig{
-		Driver:   "local",
-		LocalDir: "ics-files",
-		S3Region: "auto",
+		Driver:        "local",
+		ContentDriver: "local",
+		LocalDir:      "ics-files",
+		S3Region:      "auto",
 	}
 }
 
@@ -71,6 +80,9 @@ func mergeStorage(defaults, loaded StorageConfig) StorageConfig {
 	if loaded.Driver != "" {
 		defaults.Driver = loaded.Driver
 	}
+	if loaded.ContentDriver != "" {
+		defaults.ContentDriver = loaded.ContentDriver
+	}
 	if loaded.LocalDir != "" {
 		defaults.LocalDir = loaded.LocalDir
 	}
@@ -98,6 +110,10 @@ func sanitizeStorage(value StorageConfig) StorageConfig {
 	value.Driver = strings.ToLower(strings.TrimSpace(value.Driver))
 	if value.Driver != "s3" {
 		value.Driver = "local"
+	}
+	value.ContentDriver = strings.ToLower(strings.TrimSpace(value.ContentDriver))
+	if value.ContentDriver != "s3" {
+		value.ContentDriver = "local"
 	}
 	value.LocalDir = strings.Trim(strings.TrimSpace(value.LocalDir), "/")
 	if value.LocalDir == "" {
@@ -196,18 +212,32 @@ func tail(text string, count int) string {
 	return string(runes[len(runes)-count:])
 }
 
-// Backend 是 .ics 内容的存储抽象。
+// PutOptions 是写入对象时可选的响应头。
+type PutOptions struct {
+	ContentDisposition string
+}
+
+// Backend 是对象内容的存储抽象。
 type Backend interface {
 	// Name 返回驱动名，用于记录与排查。
 	Name() string
 	// Put 写入对象，key 形如 <code>.ics。
-	Put(ctx context.Context, key string, data []byte, contentType string) error
+	Put(ctx context.Context, key string, data []byte, contentType string, options ...PutOptions) error
 	// Get 读取对象。
 	Get(ctx context.Context, key string) ([]byte, error)
 	// Delete 删除对象；对象不存在时返回 nil。
 	Delete(ctx context.Context, key string) error
+	// List 列出以 prefix 开头的对象键（返回相对该后端根前缀的键）。
+	List(ctx context.Context, prefix string) ([]string, error)
 	// PublicURL 返回可直连的地址；空串表示只能经本站代理访问。
 	PublicURL(key string) string
+	// PresignedPost 返回客户端可直接上传的预签名 POST 地址与表单字段，
+	// 并由存储端强制校验 Content-Type 与 content-length-range。
+	PresignedPost(ctx context.Context, key, contentType string, maxBytes int64, expires time.Duration) (string, map[string]string, error)
+	// PresignGet 返回客户端可直接 GET 下载的预签名地址。
+	PresignGet(ctx context.Context, key string, expires time.Duration) (string, error)
+	// DirectGetURL 返回尽量优先的直连下载地址：公开域名或预签名地址。
+	DirectGetURL(ctx context.Context, key string, expires time.Duration) (string, error)
 }
 
 // NewBackend 按配置构造存储后端。
@@ -237,7 +267,7 @@ func (b *localBackend) pathOf(key string) (string, error) {
 	return filepath.Join(b.root, clean), nil
 }
 
-func (b *localBackend) Put(ctx context.Context, key string, data []byte, contentType string) error {
+func (b *localBackend) Put(ctx context.Context, key string, data []byte, contentType string, options ...PutOptions) error {
 	path, err := b.pathOf(key)
 	if err != nil {
 		return err
@@ -270,6 +300,37 @@ func (b *localBackend) Delete(ctx context.Context, key string) error {
 }
 
 func (b *localBackend) PublicURL(key string) string { return "" }
+
+func (b *localBackend) PresignedPost(ctx context.Context, key, contentType string, maxBytes int64, expires time.Duration) (string, map[string]string, error) {
+	return "", nil, ErrDirectUnsupported
+}
+
+func (b *localBackend) PresignGet(ctx context.Context, key string, expires time.Duration) (string, error) {
+	return "", ErrDirectUnsupported
+}
+
+func (b *localBackend) DirectGetURL(ctx context.Context, key string, expires time.Duration) (string, error) {
+	return "", ErrDirectUnsupported
+}
+
+func (b *localBackend) List(ctx context.Context, prefix string) ([]string, error) {
+	entries, err := os.ReadDir(b.root)
+	if err != nil {
+		return nil, err
+	}
+	keys := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if prefix != "" && !strings.HasPrefix(name, prefix) {
+			continue
+		}
+		keys = append(keys, name)
+	}
+	return keys, nil
+}
 
 // DescribeBackend 返回后端状态，供管理后台展示。
 func DescribeBackend(config StorageConfig) string {

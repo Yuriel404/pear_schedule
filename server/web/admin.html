@@ -71,6 +71,18 @@
   nav button.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
   main { padding: 24px; max-width: 1080px; margin: 0 auto; }
   .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; }
+  .section-title { font-size: 13px; font-weight: 600; color: var(--muted); margin: 20px 0 8px; }
+  .section-title:first-child { margin-top: 0; }
+  .trend-list { display: flex; flex-direction: column; gap: 7px; }
+  .trend-row { display: grid; grid-template-columns: 82px 1fr 124px; gap: 10px; align-items: center; font-size: 12px; }
+  .trend-bars { display: flex; flex-direction: column; gap: 3px; }
+  .trend-track { height: 7px; border-radius: 4px; background: var(--border); overflow: hidden; }
+  .trend-fill { height: 100%; border-radius: 4px; background: var(--accent); min-width: 2px; }
+  .trend-fill.view { background: var(--ok); }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); align-items: center; }
+  .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  .legend .created { background: var(--accent); }
+  .legend .view { background: var(--ok); }
   .card {
     background: var(--surface);
     border: 1px solid var(--border);
@@ -197,10 +209,30 @@
 
   <main>
     <section id="tab-overview">
-      <div class="cards" id="statCards"></div>
+      <div class="section-title">分享码</div>
+      <div class="cards" id="shareStatCards"></div>
+      <div class="section-title">日历短链</div>
+      <div class="cards" id="icsStatCards"></div>
+      <div class="section-title">一起找时间（房间）</div>
+      <div class="cards" id="roomStatCards"></div>
+      <div class="panel">
+        <div class="row" style="justify-content:space-between">
+          <h2 style="margin:0">近 14 天趋势</h2>
+          <div class="legend">
+            <span><i class="created"></i>创建</span>
+            <span><i class="view"></i>浏览/加入</span>
+          </div>
+        </div>
+        <div class="trend-list" id="trendChart" style="margin-top:14px"></div>
+        <div class="cards" id="monthSummary" style="margin-top:16px"></div>
+      </div>
       <div class="panel">
         <h2>运行信息</h2>
         <table id="runtimeTable"></table>
+      </div>
+      <div class="panel">
+        <h2>运行指标</h2>
+        <table id="metricsTable"></table>
       </div>
     </section>
 
@@ -233,11 +265,11 @@
               <input id="maxCoursesInput" type="number" min="1" max="500">
             </div>
             <div class="field">
-              <label for="createRateInput">单 IP 每分钟创建次数</label>
+              <label for="createRateInput">单客户端每分钟创建次数（另叠加 IP 兜底）</label>
               <input id="createRateInput" type="number" min="1">
             </div>
             <div class="field">
-              <label for="importRateInput">单 IP 每分钟口令解析次数</label>
+              <label for="importRateInput">单客户端每分钟口令解析次数（另叠加 IP 兜底）</label>
               <input id="importRateInput" type="number" min="1">
             </div>
             <div class="field">
@@ -247,6 +279,11 @@
             <div class="field">
               <label for="roomTtlInput">房间有效期（分钟，15 至 1440）</label>
               <input id="roomTtlInput" type="number" min="15" max="1440">
+            </div>
+            <div class="field">
+              <label for="publicBaseUrlInput">公开访问基址（本地日历链接）</label>
+              <input id="publicBaseUrlInput" placeholder="https://cxk.njust.store/files">
+              <div class="hint">本地存储时用于拼接 /s/&lt;code&gt;.ics，包含反向代理前缀；留空则按请求 Host 推断。S3 公网直链域名在下方“日历短链存储”里配置。</div>
             </div>
           </div>
           <div class="grow">
@@ -273,15 +310,22 @@
 
       <div class="panel">
         <h2>日历短链存储</h2>
-        <p class="hint">上传的 .ics 文件可以放服务端本地目录，也可以放兼容 S3 的对象存储。切换后立即生效，已有短链仍按原记录读取，直到过期。</p>
+        <p class="hint">日历短链的 .ics 文件与分享码/房间的 JSON 内容可以分别放本地目录或兼容 S3 的对象存储。内容存储选择 S3 时沿用下方配置，保存前会写入并删除一个探针对象验证权限，再把当前内存中的内容迁移到新后端。直传使用预签名 POST，大小与 Content-Type 由服务端策略强制限制；桶应保持私有，公开读只允许最终 .ics 前缀，uploads 等临时前缀配置生命周期自动清理。Web 端直传需要在桶 CORS 中允许站点来源、POST 与 Content-Type 头。</p>
         <div class="hint" id="storageState"></div>
         <div class="row" style="align-items:flex-start; margin-top:12px">
           <div class="grow">
             <div class="field">
-              <label for="storageDriver">存储方式</label>
+              <label for="storageDriver">日历短链存储方式</label>
               <select id="storageDriver">
                 <option value="local">本地目录</option>
                 <option value="s3">兼容 S3 的对象存储</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="contentDriver">分享码与房间内容存储方式</label>
+              <select id="contentDriver">
+                <option value="local">本地目录</option>
+                <option value="s3">兼容 S3 的对象存储（沿用下方 S3 配置）</option>
               </select>
             </div>
             <div class="field">
@@ -315,14 +359,11 @@
               <input id="s3PrefixInput" placeholder="cal">
             </div>
             <div class="field">
-              <label for="s3PublicInput">对外访问域名（留空则经本站代理）</label>
+              <label for="s3PublicInput">对外访问域名（留空时使用预签名直链）</label>
               <input id="s3PublicInput" placeholder="https://cdn.example.com">
             </div>
             <div class="field">
               <label><input id="s3PathStyleInput" type="checkbox" style="width:auto"> 使用路径风格（MinIO 等）</label>
-            </div>
-            <div class="field">
-              <label><input id="s3RedirectInput" type="checkbox" style="width:auto"> 短链直接跳转到对象存储</label>
             </div>
           </div>
         </div>
@@ -365,7 +406,21 @@
     <section id="tab-audit" class="hidden">
       <div class="panel">
         <div class="row" style="justify-content:space-between">
-          <h2 style="margin:0">最近操作</h2>
+          <h2 style="margin:0">审计日志</h2>
+          <span class="muted" id="auditSummary"></span>
+        </div>
+        <div class="row" style="margin-top:14px">
+          <input id="auditActionInput" placeholder="动作，如 get / room_join">
+          <input id="auditCodeInput" placeholder="分享码 / 房间号">
+          <input id="auditIpInput" placeholder="IP">
+          <input id="auditQueryInput" class="grow" placeholder="说明关键字">
+        </div>
+        <div class="row" style="margin-top:10px">
+          <span class="muted">开始</span><input id="auditFromInput" type="date" style="width:auto">
+          <span class="muted">结束</span><input id="auditToInput" type="date" style="width:auto">
+          <button class="btn primary" id="auditSearchBtn">筛选</button>
+          <button class="btn" id="auditResetBtn">重置</button>
+          <button class="btn" id="auditExportBtn">导出 CSV</button>
           <button class="btn" id="refreshAuditBtn">刷新</button>
         </div>
         <div id="auditTable" style="margin-top:14px"></div>
@@ -415,8 +470,17 @@ function toast(text) {
   node._timer = setTimeout(() => node.classList.remove('show'), 1800);
 }
 
+const adminBase = (() => {
+  const path = window.location.pathname.replace(/\/+$/, '');
+  return path.endsWith('/admin') ? path.slice(0, -'/admin'.length) : '';
+})();
+
+function adminPath(path) {
+  return adminBase + path;
+}
+
 async function api(path, options) {
-  const response = await fetch(path, Object.assign({
+  const response = await fetch(adminPath(path), Object.assign({
     credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' }
   }, options || {}));
@@ -458,23 +522,86 @@ function escapeHtml(text) {
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
+function renderCards(target, items) {
+  $(target).innerHTML = items.map(([label, value]) =>
+    `<div class="card"><div class="label">${label}</div><div class="value">${value}</div></div>`
+  ).join('');
+}
+
+function sumMetrics(metrics, keys) {
+  return keys.reduce((sum, key) => sum + Number(metrics[key] || 0), 0);
+}
+
+function renderTrend(trend) {
+  const createdKeys = ['shareCreated', 'icsCreated', 'roomCreated'];
+  const viewKeys = ['shareViewed', 'icsViewed', 'roomViewed', 'roomJoined'];
+  const rows = (trend.days || []).map(day => {
+    const metrics = day.metrics || {};
+    return {
+      date: day.date,
+      created: sumMetrics(metrics, createdKeys),
+      viewed: sumMetrics(metrics, viewKeys)
+    };
+  });
+  const max = Math.max(1, ...rows.map(row => Math.max(row.created, row.viewed)));
+  $('trendChart').innerHTML = rows.map(row => `
+    <div class="trend-row" title="${row.date} 创建 ${row.created}，浏览/加入 ${row.viewed}">
+      <span class="mono">${row.date.slice(5)}</span>
+      <div class="trend-bars">
+        <div class="trend-track"><div class="trend-fill" style="width:${(row.created / max * 100).toFixed(1)}%"></div></div>
+        <div class="trend-track"><div class="trend-fill view" style="width:${(row.viewed / max * 100).toFixed(1)}%"></div></div>
+      </div>
+      <span class="muted">创建 ${row.created} · 浏览/加入 ${row.viewed}</span>
+    </div>`).join('') || '<p class="muted">暂无趋势数据。</p>';
+  const totals = trend.monthTotals || {};
+  renderCards('monthSummary', [
+    [`本月创建（${trend.month || ''}）`, sumMetrics(totals, createdKeys)],
+    ['本月浏览（分享/日历/房间）', sumMetrics(totals, ['shareViewed', 'icsViewed', 'roomViewed'])],
+    ['本月房间加入', Number(totals.roomJoined || 0)],
+    ['本月 WakeUp 导入', Number(totals.wakeupImported || 0)]
+  ]);
+}
+
 async function loadOverview() {
   const data = await api('/admin/api/overview');
   const stats = data.stats;
-  $('statCards').innerHTML = [
+  const ics = data.icsStats || {};
+  const rooms = data.roomStats || {};
+  renderCards('shareStatCards', [
     ['总分享码', stats.total],
     ['有效中', stats.active],
     ['今日创建', stats.createdToday],
     ['累计浏览', stats.viewsTotal]
-  ].map(([label, value]) =>
-    `<div class="card"><div class="label">${label}</div><div class="value">${value}</div></div>`
-  ).join('');
+  ]);
+  renderCards('icsStatCards', [
+    ['总日历短链', ics.total],
+    ['有效中', ics.active],
+    ['今日创建', ics.createdToday],
+    ['累计事件', ics.eventsTotal],
+    ['文件占用', formatBytes(ics.bytesTotal || 0)]
+  ]);
+  renderCards('roomStatCards', [
+    ['房间总数', rooms.rooms],
+    ['有效中', rooms.active],
+    ['成员合计', rooms.members]
+  ]);
   $('runtimeTable').innerHTML = `
     <tr><th>服务运行时长</th><td>${Math.floor(data.uptimeSeconds / 60)} 分钟</td></tr>
     <tr><th>WakeUp 协议版本</th><td class="mono">${escapeHtml(data.wakeupVersion)}（${escapeHtml(data.wakeupPackage)}）</td></tr>
     <tr><th>最近一次创建</th><td>${formatTime(stats.lastCreated)}</td></tr>
-    <tr><th>操作次数</th><td class="mono">${Object.entries(data.actions).map(([k, v]) => `${k}: ${v}`).join('　')}</td></tr>
+    <tr><th>操作次数</th><td class="mono">${Object.entries(data.actions).map(([k, v]) => `${escapeHtml(k)}: ${v}`).join('　')}</td></tr>
   `;
+  const metrics = await api('/admin/api/metrics');
+  $('metricsTable').innerHTML = `
+    <tr><th>Go 版本</th><td class="mono">${escapeHtml(metrics.goVersion)}</td></tr>
+    <tr><th>CPU / GOMAXPROCS</th><td>${metrics.numCPU} / ${metrics.gomaxprocs}</td></tr>
+    <tr><th>Goroutine</th><td>${metrics.goroutines}</td></tr>
+    <tr><th>堆分配 / 堆占用</th><td>${formatBytes(metrics.heapAllocBytes)} / ${formatBytes(metrics.heapInuseBytes)}</td></tr>
+    <tr><th>运行时总内存</th><td>${formatBytes(metrics.sysBytes)}</td></tr>
+    <tr><th>GC 次数</th><td>${metrics.gcCount}</td></tr>
+    <tr><th>数据目录</th><td>${metrics.dataDirFiles} 个文件，${formatBytes(metrics.dataDirBytes)}</td></tr>
+  `;
+  renderTrend(await api('/admin/api/stats?days=14'));
 }
 
 async function loadShares() {
@@ -557,6 +684,7 @@ async function loadSettings() {
   $('icsTtlInput').value = data.icsTtlMinutes;
   $('roomsEnabledInput').checked = !!data.roomsEnabled;
   $('roomTtlInput').value = data.roomTtlMinutes;
+  $('publicBaseUrlInput').value = data.publicBaseUrl || '';
   $('noticeInput').value = data.notice || '';
 }
 
@@ -574,21 +702,49 @@ async function saveSettings() {
       icsTtlMinutes: Number($('icsTtlInput').value),
       roomsEnabled: $('roomsEnabledInput').checked,
       roomTtlMinutes: Number($('roomTtlInput').value),
+      publicBaseUrl: $('publicBaseUrlInput').value.trim(),
       notice: $('noticeInput').value
     })
   });
   toast('已保存');
 }
 
+function auditDateUnix(id, endOfDay) {
+  const value = $(id).value;
+  if (!value) return '';
+  const date = new Date(value + (endOfDay ? 'T23:59:59' : 'T00:00:00'));
+  if (Number.isNaN(date.getTime())) return '';
+  return String(Math.floor(date.getTime() / 1000));
+}
+
+function auditSearchParams(includeLimit) {
+  const params = new URLSearchParams();
+  const fields = [
+    ['action', $('auditActionInput').value.trim()],
+    ['code', $('auditCodeInput').value.trim()],
+    ['ip', $('auditIpInput').value.trim()],
+    ['q', $('auditQueryInput').value.trim()],
+    ['from', auditDateUnix('auditFromInput', false)],
+    ['to', auditDateUnix('auditToInput', true)]
+  ];
+  fields.forEach(([key, value]) => { if (value) params.set(key, value); });
+  if (includeLimit) {
+    params.set('limit', '200');
+    params.set('offset', '0');
+  }
+  return params;
+}
+
 async function loadAudit() {
-  const data = await api('/admin/api/audit?limit=200');
+  const data = await api('/admin/api/audit?' + auditSearchParams(true).toString());
+  $('auditSummary').textContent = `共 ${data.total} 条，显示最新 ${data.items.length} 条`;
   if (!data.items.length) {
-    $('auditTable').innerHTML = '<p class="muted">暂无记录。</p>';
+    $('auditTable').innerHTML = '<p class="muted">没有符合条件的记录。</p>';
     return;
   }
   $('auditTable').innerHTML = `
     <table>
-      <thead><tr><th>时间</th><th>动作</th><th>分享码</th><th>IP</th><th>说明</th></tr></thead>
+      <thead><tr><th>时间</th><th>动作</th><th>分享码/房间号</th><th>IP</th><th>说明</th></tr></thead>
       <tbody>
       ${data.items.map(item => `
         <tr>
@@ -600,6 +756,16 @@ async function loadAudit() {
         </tr>`).join('')}
       </tbody>
     </table>`;
+}
+
+function exportAudit() {
+  window.location.href = adminPath('/admin/api/audit/export?' + auditSearchParams(false).toString());
+}
+
+function resetAuditFilters() {
+  ['auditActionInput', 'auditCodeInput', 'auditIpInput', 'auditQueryInput',
+   'auditFromInput', 'auditToInput'].forEach(id => { $(id).value = ''; });
+  loadAudit().catch(report);
 }
 
 async function runImportTest() {
@@ -700,6 +866,7 @@ async function loadStorage() {
   const data = await api('/admin/api/storage');
   const config = data.config;
   $('storageDriver').value = config.driver || 'local';
+  $('contentDriver').value = config.contentDriver || 'local';
   $('localDirInput').value = config.localDir || 'ics-files';
   $('s3EndpointInput').value = config.s3Endpoint || '';
   $('s3BucketInput').value = config.s3Bucket || '';
@@ -711,8 +878,10 @@ async function loadStorage() {
   $('s3PrefixInput').value = config.s3PathPrefix || '';
   $('s3PublicInput').value = config.s3PublicBaseUrl || '';
   $('s3PathStyleInput').checked = !!config.s3ForcePathStyle;
-  $('s3RedirectInput').checked = !!config.s3Redirect;
-  $('storageState').textContent = '当前后端：' + data.backend;
+  $('storageState').textContent =
+    '日历短链后端：' + data.backend +
+    '；内容后端：shares=' + (data.contentBackends?.shares || '-') +
+    '，rooms=' + (data.contentBackends?.rooms || '-');
 }
 
 async function saveStorage() {
@@ -720,6 +889,7 @@ async function saveStorage() {
     method: 'PUT',
     body: JSON.stringify({
       driver: $('storageDriver').value,
+      contentDriver: $('contentDriver').value,
       localDir: $('localDirInput').value.trim(),
       s3Endpoint: $('s3EndpointInput').value.trim(),
       s3Bucket: $('s3BucketInput').value.trim(),
@@ -728,8 +898,7 @@ async function saveStorage() {
       s3SecretKey: $('s3SecretInput').value.trim(),
       s3PathPrefix: $('s3PrefixInput').value.trim(),
       s3PublicBaseUrl: $('s3PublicInput').value.trim(),
-      s3ForcePathStyle: $('s3PathStyleInput').checked,
-      s3Redirect: $('s3RedirectInput').checked
+      s3ForcePathStyle: $('s3PathStyleInput').checked
     })
   });
   toast('存储配置已保存');
@@ -740,7 +909,8 @@ function formatBytes(value) {
   if (!value) return '0 B';
   if (value < 1024) return value + ' B';
   if (value < 1024 * 1024) return (value / 1024).toFixed(1) + ' KB';
-  return (value / 1024 / 1024).toFixed(2) + ' MB';
+  if (value < 1024 * 1024 * 1024) return (value / 1024 / 1024).toFixed(2) + ' MB';
+  return (value / 1024 / 1024 / 1024).toFixed(2) + ' GB';
 }
 
 
@@ -811,7 +981,7 @@ function report(error) {
 $('loginBtn').addEventListener('click', async () => {
   $('loginError').textContent = '';
   try {
-    const response = await fetch('/admin/api/login', {
+    const response = await fetch(adminPath('/admin/api/login'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token: $('tokenInput').value.trim() })
@@ -831,7 +1001,7 @@ $('tokenInput').addEventListener('keydown', event => {
 });
 
 $('logoutBtn').addEventListener('click', async () => {
-  await fetch('/admin/api/logout', { method: 'POST' });
+  await fetch(adminPath('/admin/api/logout'), { method: 'POST' });
   showLogin();
 });
 
@@ -891,6 +1061,14 @@ $('icsNextPage').addEventListener('click', () => {
   if (state.icsPage < pages) { state.icsPage++; loadIcs().catch(report); }
 });
 $('refreshAuditBtn').addEventListener('click', () => loadAudit().catch(report));
+$('auditSearchBtn').addEventListener('click', () => loadAudit().catch(report));
+$('auditResetBtn').addEventListener('click', resetAuditFilters);
+$('auditExportBtn').addEventListener('click', exportAudit);
+['auditActionInput', 'auditCodeInput', 'auditIpInput', 'auditQueryInput'].forEach(id => {
+  $(id).addEventListener('keydown', event => {
+    if (event.key === 'Enter') $('auditSearchBtn').click();
+  });
+});
 $('testImportBtn').addEventListener('click', runImportTest);
 $('closeDetail').addEventListener('click', () => $('detailDialog').close());
 

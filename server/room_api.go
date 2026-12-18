@@ -1,16 +1,86 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
+	"njshare/internal/ics"
 	"njshare/internal/room"
 )
 
 type roomSnapshotRequest struct {
-	Nickname string        `json:"nickname"`
-	Snapshot room.Snapshot `json:"snapshot"`
+	Nickname         string        `json:"nickname"`
+	Snapshot         room.Snapshot `json:"snapshot"`
+	SnapshotUploadID string        `json:"snapshotUploadId"`
+}
+
+// handleRoomUploadURL 为房间快照签发 S3 PUT 地址。
+func (a *application) handleRoomUploadURL(w http.ResponseWriter, r *http.Request) {
+	settings := a.settings.Snapshot()
+	if !settings.RoomsEnabled {
+		writeError(w, http.StatusForbidden, "rooms_disabled", "房间功能已关闭")
+		return
+	}
+	if !a.allowRequest(r, "room-upload", 20) {
+		writeError(w, http.StatusTooManyRequests, "rate_limited", "上传过于频繁，请稍后再试")
+		return
+	}
+	uploadID, uploadURL, fields, err := a.rooms.UploadSnapshotURL(r.Context(), 10*time.Minute)
+	if err != nil {
+		if errors.Is(err, ics.ErrDirectUnsupported) {
+			writeError(w, http.StatusBadRequest, "direct_unavailable", "当前未启用 S3 直传")
+			return
+		}
+		writeError(w, http.StatusBadGateway, "presign_failed", "生成上传地址失败")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"uploadId":  uploadID,
+		"uploadUrl": uploadURL,
+		"method":    "POST",
+		"fields":    fields,
+		"expiresAt": time.Now().Add(10 * time.Minute).Unix(),
+	})
+}
+
+// hydrateRoom 把引用了独立快照对象的成员补成预签名下载地址，
+// 当前后端不支持预签名时回退为内联快照。
+func (a *application) hydrateRoom(ctx context.Context, view *room.PublicRoom) {
+	if view == nil {
+		return
+	}
+	ttl := 10 * time.Minute
+	if view.ExpiresAt > 0 {
+		if remaining := time.Until(time.Unix(view.ExpiresAt, 0)); remaining > 0 && remaining < ttl {
+			ttl = remaining
+		}
+	}
+	for index := range view.Members {
+		key := view.Members[index].SnapshotKey
+		if key == "" {
+			continue
+		}
+		if target, err := a.rooms.SnapshotGetURL(ctx, key, ttl); err == nil && target != "" {
+			view.Members[index].SnapshotURL = target
+			view.Members[index].Snapshot = room.Snapshot{}
+			continue
+		}
+		if raw, err := a.rooms.ReadSnapshot(ctx, key); err == nil {
+			var snapshot room.Snapshot
+			if json.Unmarshal(raw, &snapshot) == nil {
+				view.Members[index].Snapshot = snapshot
+			}
+		}
+	}
+}
+
+func (a *application) writeRoomCreated(ctx context.Context, w http.ResponseWriter, created *room.Created) {
+	a.hydrateRoom(ctx, &created.Room)
+	writeJSON(w, http.StatusOK, created)
 }
 
 func roomError(w http.ResponseWriter, err error) {
@@ -35,7 +105,7 @@ func (a *application) handleRoomCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ip := clientIP(r)
-	if !a.limiter.allow("room-create:"+ip, 5) {
+	if !a.allowRequest(r, "room-create", 5) {
 		writeError(w, http.StatusTooManyRequests, "rate_limited", "创建过于频繁，请稍后再试")
 		return
 	}
@@ -43,13 +113,19 @@ func (a *application) handleRoomCreate(w http.ResponseWriter, r *http.Request) {
 	if err := readJSON(w, r, &request); err != nil {
 		return
 	}
-	created, err := a.rooms.Create(request.Nickname, request.Snapshot)
+	created, err := func() (*room.Created, error) {
+		if id := strings.TrimSpace(request.SnapshotUploadID); id != "" {
+			return a.rooms.CreateFromUpload(r.Context(), request.Nickname, id)
+		}
+		return a.rooms.Create(request.Nickname, request.Snapshot)
+	}()
 	if err != nil {
 		roomError(w, err)
 		return
 	}
 	a.audit.Append(shareEntry("room_create", created.Code, ip, ""))
-	writeJSON(w, http.StatusOK, created)
+	a.count("roomCreated", 1)
+	a.writeRoomCreated(r.Context(), w, created)
 }
 
 func (a *application) handleRoomJoin(w http.ResponseWriter, r *http.Request) {
@@ -59,8 +135,8 @@ func (a *application) handleRoomJoin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ip := clientIP(r)
-	// 加入是最需要防枚举的动作：按 IP 与房间号两个维度分别限流。
-	if !a.limiter.allow("room-join:"+ip, 10) {
+	// 加入是最需要防枚举的动作：按客户端标识、IP 兜底与房间号分别限流。
+	if !a.allowRequest(r, "room-join", 10) {
 		writeError(w, http.StatusTooManyRequests, "rate_limited", "加入过于频繁，请稍后再试")
 		return
 	}
@@ -73,18 +149,23 @@ func (a *application) handleRoomJoin(w http.ResponseWriter, r *http.Request) {
 	if err := readJSON(w, r, &request); err != nil {
 		return
 	}
-	created, err := a.rooms.Join(code, request.Nickname, request.Snapshot)
+	created, err := func() (*room.Created, error) {
+		if id := strings.TrimSpace(request.SnapshotUploadID); id != "" {
+			return a.rooms.JoinFromUpload(r.Context(), code, request.Nickname, id)
+		}
+		return a.rooms.Join(code, request.Nickname, request.Snapshot)
+	}()
 	if err != nil {
 		roomError(w, err)
 		return
 	}
 	a.audit.Append(shareEntry("room_join", code, ip, "成员 "+itoa(len(created.Room.Members))))
-	writeJSON(w, http.StatusOK, created)
+	a.count("roomJoined", 1)
+	a.writeRoomCreated(r.Context(), w, created)
 }
 
 func (a *application) handleRoomGet(w http.ResponseWriter, r *http.Request) {
-	ip := clientIP(r)
-	if !a.limiter.allow("room-get:"+ip, 60) {
+	if !a.allowRequest(r, "room-get", 60) {
 		writeError(w, http.StatusTooManyRequests, "rate_limited", "请求过于频繁，请稍后再试")
 		return
 	}
@@ -93,25 +174,36 @@ func (a *application) handleRoomGet(w http.ResponseWriter, r *http.Request) {
 		roomError(w, err)
 		return
 	}
+	a.count("roomViewed", 1)
+	a.hydrateRoom(r.Context(), view)
 	writeJSON(w, http.StatusOK, view)
 }
 
 func (a *application) handleRoomUpdate(w http.ResponseWriter, r *http.Request) {
 	var request struct {
-		Token    string         `json:"token"`
-		Nickname *string        `json:"nickname"`
-		Snapshot *room.Snapshot `json:"snapshot"`
+		Token            string         `json:"token"`
+		Nickname         *string        `json:"nickname"`
+		Snapshot         *room.Snapshot `json:"snapshot"`
+		SnapshotUploadID string         `json:"snapshotUploadId"`
 	}
 	if err := readJSON(w, r, &request); err != nil {
 		return
 	}
-	view, err := a.rooms.Update(
-		r.PathValue("code"), r.PathValue("id"), request.Token,
-		request.Nickname, request.Snapshot)
+	code := r.PathValue("code")
+	memberID := r.PathValue("id")
+	var view *room.PublicRoom
+	var err error
+	if id := strings.TrimSpace(request.SnapshotUploadID); id != "" {
+		view, err = a.rooms.UpdateFromUpload(r.Context(), code, memberID, request.Token, id)
+	} else {
+		view, err = a.rooms.Update(code, memberID, request.Token, request.Nickname, request.Snapshot)
+	}
 	if err != nil {
 		roomError(w, err)
 		return
 	}
+	a.count("roomUpdated", 1)
+	a.hydrateRoom(r.Context(), view)
 	writeJSON(w, http.StatusOK, view)
 }
 
@@ -137,6 +229,7 @@ func (a *application) handleRoomRemoveMember(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	a.audit.Append(shareEntry("room_leave", code, clientIP(r), "成员 "+target))
+	a.count("roomLeft", 1)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 

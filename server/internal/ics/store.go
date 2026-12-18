@@ -315,7 +315,8 @@ func (s *Service) Create(ctx context.Context, payload *schedule.Payload, options
 		return nil, err
 	}
 	objectKey := code + ".ics"
-	if err := s.backend.Put(ctx, objectKey, rendered.Data, "text/calendar; charset=utf-8"); err != nil {
+	if err := s.backend.Put(ctx, objectKey, rendered.Data, CalendarContentType,
+		PutOptions{ContentDisposition: calendarDisposition}); err != nil {
 		return nil, err
 	}
 	now := time.Now()
@@ -338,9 +339,13 @@ func (s *Service) Create(ctx context.Context, payload *schedule.Payload, options
 		_ = s.backend.Delete(ctx, objectKey)
 		return nil, err
 	}
+	linkURL := strings.TrimRight(options.BaseURL, "/") + "/s/" + record.Code + ".ics"
+	if direct, err := s.backend.DirectGetURL(context.Background(), objectKey, options.TTL); err == nil && direct != "" {
+		linkURL = direct
+	}
 	return &CreatedLink{
 		Code:       record.Code,
-		URL:        strings.TrimRight(options.BaseURL, "/") + "/s/" + record.Code + ".ics",
+		URL:        linkURL,
 		ExpiresAt:  record.ExpiresAt,
 		EventCount: record.EventCount,
 		Bytes:      record.Bytes,
@@ -409,6 +414,19 @@ func (s *Service) ShouldRedirect() bool {
 		return backend.RedirectEnabled()
 	}
 	return false
+}
+
+// DirectURL 返回对象存储直连地址；本地后端返回 ErrDirectUnsupported。
+func (s *Service) DirectURL(ctx context.Context, code string) (string, error) {
+	record, err := s.store.Peek(code)
+	if err != nil {
+		return "", err
+	}
+	ttl := time.Until(time.Unix(record.ExpiresAt, 0))
+	if ttl <= 0 {
+		return "", ErrNotFound
+	}
+	return s.backend.DirectGetURL(ctx, record.ObjectKey, ttl)
 }
 
 func newCode() (string, error) {

@@ -5,18 +5,18 @@
 package share
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"njshare/internal/contentstore"
 	"njshare/internal/schedule"
 )
 
@@ -25,7 +25,15 @@ var (
 	ErrNotFound = errors.New("share: not found")
 	// ErrGone 表示分享码已被管理员删除。
 	ErrGone = errors.New("share: revoked")
+	// ErrCodeExists 表示分享码已经完成创建。
+	ErrCodeExists = errors.New("share: code already exists")
 )
+
+// payloadPrefix 是分享正文对象在内容存储中的键前缀。
+const payloadPrefix = "payloads/"
+
+// MaxDirectPayloadBytes 是预签名 POST 允许上传的正文大小上限。
+const MaxDirectPayloadBytes = 256 << 10
 
 // Record 是一条分享记录，直接以 JSON 落盘。
 type Record struct {
@@ -40,7 +48,8 @@ type Record struct {
 	LastViewAt  int64           `json:"lastViewAt,omitempty"`
 	CreatorIP   string          `json:"creatorIp,omitempty"`
 	UserAgent   string          `json:"userAgent,omitempty"`
-	Payload     json.RawMessage `json:"payload"`
+	Payload     json.RawMessage `json:"payload,omitempty"`
+	PayloadKey  string          `json:"payloadKey,omitempty"`
 }
 
 // Summary 是列表视图，不含课表正文。
@@ -66,29 +75,39 @@ type Stats struct {
 	LastCreated  int64 `json:"lastCreated"`
 }
 
-// Store 是分享码存储。
+// Store 是分享码存储。数据保存在对象存储后端，内存里保留索引。
 type Store struct {
-	dir  string
-	mu   sync.RWMutex
-	data map[string]*Record
+	backend contentstore.Backend
+	mu      sync.RWMutex
+	data    map[string]*Record
 }
 
-// NewStore 打开（必要时创建）存储目录并重建索引。
+// NewStore 使用本地存储打开分享码数据，保留给测试和本地调用。
 func NewStore(dir string) (*Store, error) {
-	sharesDir := filepath.Join(dir, "shares")
-	if err := os.MkdirAll(sharesDir, 0o750); err != nil {
-		return nil, err
-	}
-	store := &Store{dir: sharesDir, data: make(map[string]*Record)}
-	entries, err := os.ReadDir(sharesDir)
+	backend, err := contentstore.NewLocal("shares", dir)
 	if err != nil {
 		return nil, err
 	}
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+	return NewStoreWithBackend(backend)
+}
+
+// NewStoreWithBackend 从指定后端加载全部分享记录并重建索引。
+func NewStoreWithBackend(backend contentstore.Backend) (*Store, error) {
+	if backend == nil {
+		return nil, errors.New("share: 缺少存储后端")
+	}
+	store := &Store{backend: backend, data: make(map[string]*Record)}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	keys, err := backend.List(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	for _, key := range keys {
+		if strings.HasPrefix(key, payloadPrefix) || !strings.HasSuffix(key, ".json") {
 			continue
 		}
-		raw, err := os.ReadFile(filepath.Join(sharesDir, entry.Name()))
+		raw, err := backend.Get(ctx, key)
 		if err != nil {
 			continue
 		}
@@ -99,6 +118,141 @@ func NewStore(dir string) (*Store, error) {
 		store.data[record.Code] = &record
 	}
 	return store, nil
+}
+
+// AllocateCode 生成一个当前未被占用的分享码，用于 S3 直传预分配。
+func (s *Store) AllocateCode() (string, error) {
+	for attempt := 0; attempt < 20; attempt++ {
+		code, err := newCode()
+		if err != nil {
+			return "", err
+		}
+		s.mu.RLock()
+		_, exists := s.data[code]
+		s.mu.RUnlock()
+		if !exists {
+			return code, nil
+		}
+	}
+	return "", errors.New("share: 分享码分配失败")
+}
+
+// PayloadObjectKey 返回某个分享码对应的最终正文对象键。
+func PayloadObjectKey(code string) string { return payloadPrefix + code + ".json" }
+
+// PayloadUploadKey 返回客户端预签名上传的临时对象键。
+// 完成校验后服务端会把正文规范化写入 PayloadObjectKey，避免预签名上传
+// 在有效期内再次改写已经审核过的正文。
+func PayloadUploadKey(code string) string { return payloadPrefix + "uploads/" + code + ".json" }
+
+// PresignPayloadPut 返回分享正文临时对象的预签名 POST 上传地址与字段。
+// 存储端会强制拒绝超过 MaxDirectPayloadBytes 或非 application/json 的内容。
+func (s *Store) PresignPayloadPut(ctx context.Context, code string, expires time.Duration) (string, map[string]string, error) {
+	return s.backend.PresignedPost(ctx, PayloadUploadKey(code),
+		"application/json", MaxDirectPayloadBytes, expires)
+}
+
+// PresignPayloadGet 返回正文对象的预签名下载地址。
+func (s *Store) PresignPayloadGet(ctx context.Context, key string, expires time.Duration) (string, error) {
+	return s.backend.PresignGet(ctx, key, expires)
+}
+
+// ReadUploadedPayload 读取客户端直传到临时对象的正文。
+func (s *Store) ReadUploadedPayload(ctx context.Context, code string) ([]byte, error) {
+	return s.backend.Get(ctx, PayloadUploadKey(code))
+}
+
+// ReadPayload 按对象键读取正文，供没有预签名能力的后端内联回退。
+func (s *Store) ReadPayload(ctx context.Context, key string) ([]byte, error) {
+	return s.backend.Get(ctx, key)
+}
+
+// DiscardUploadedPayload 删除未完成或校验失败的直传临时正文对象。
+func (s *Store) DiscardUploadedPayload(ctx context.Context, code string) error {
+	return s.backend.Delete(ctx, PayloadUploadKey(code))
+}
+
+// CreateWithPayloadKey 保存服务端已校验的正文对象，并登记不含正文的分享元数据。
+func (s *Store) CreateWithPayloadKey(ctx context.Context, code string, payload *schedule.Payload, ttl time.Duration, owner, ip, userAgent string) (*Record, error) {
+	payload.Normalize()
+	if err := payload.Validate(); err != nil {
+		return nil, err
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.RLock()
+	_, exists := s.data[code]
+	s.mu.RUnlock()
+	if exists {
+		return nil, ErrCodeExists
+	}
+	payloadKey := PayloadObjectKey(code)
+	if err := s.backend.Put(ctx, payloadKey, body, "application/json; charset=utf-8"); err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	record := &Record{
+		Code:        code,
+		CreatedAt:   now.Unix(),
+		ExpiresAt:   now.Add(ttl).Unix(),
+		Owner:       truncateRunes(strings.TrimSpace(owner), 40),
+		Title:       truncateRunes(payload.Title, 60),
+		CourseCount: len(payload.Courses),
+		Source:      payload.Source,
+		CreatorIP:   ip,
+		UserAgent:   truncateRunes(userAgent, 200),
+		PayloadKey:  payloadKey,
+	}
+	s.mu.Lock()
+	if _, exists := s.data[code]; exists {
+		s.mu.Unlock()
+		return nil, ErrCodeExists
+	}
+	s.data[code] = record
+	s.mu.Unlock()
+	if err := s.persist(record); err != nil {
+		s.mu.Lock()
+		delete(s.data, code)
+		s.mu.Unlock()
+		_ = s.backend.Delete(ctx, payloadKey)
+		return nil, err
+	}
+	return record, nil
+}
+
+// BackendName 返回当前存储驱动名。
+func (s *Store) BackendName() string { return s.backend.Name() }
+
+// SwitchBackend 把当前内存中的全部记录复制到新后端，再切换写入目标。
+// 复制过程中任一对象失败则保持旧后端不变；旧后端的数据保留作为回滚余量。
+func (s *Store) SwitchBackend(ctx context.Context, next contentstore.Backend) error {
+	if next == nil {
+		return errors.New("share: 缺少新的存储后端")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, record := range s.data {
+		body, err := json.Marshal(record)
+		if err != nil {
+			return err
+		}
+		if err := next.Put(ctx, record.Code+".json", body, "application/json; charset=utf-8"); err != nil {
+			return err
+		}
+		if record.PayloadKey != "" {
+			payload, err := s.backend.Get(ctx, record.PayloadKey)
+			if err != nil {
+				return err
+			}
+			if err := next.Put(ctx, record.PayloadKey, payload, "application/json; charset=utf-8"); err != nil {
+				return err
+			}
+		}
+	}
+	s.backend = next
+	return nil
 }
 
 func newCode() (string, error) {
@@ -182,17 +336,25 @@ func (s *Store) Peek(code string) (*Record, error) {
 	return &snapshot, nil
 }
 
-// Delete 删除一条记录。
+// Delete 删除一条记录；如果正文单独存放，一并删除正文对象。
 func (s *Store) Delete(code string) error {
 	code = strings.ToLower(strings.TrimSpace(code))
 	s.mu.Lock()
-	delete(s.data, code)
-	s.mu.Unlock()
-	err := os.Remove(filepath.Join(s.dir, code+".json"))
-	if errors.Is(err, os.ErrNotExist) {
+	defer s.mu.Unlock()
+	record, exists := s.data[code]
+	if !exists {
 		return nil
 	}
-	return err
+	if record.PayloadKey != "" {
+		if err := s.backend.Delete(context.Background(), record.PayloadKey); err != nil {
+			return err
+		}
+	}
+	if err := s.backend.Delete(context.Background(), code+".json"); err != nil {
+		return err
+	}
+	delete(s.data, code)
+	return nil
 }
 
 // List 按创建时间倒序返回摘要，可按关键字过滤（分享码、昵称、课表名）。
@@ -284,16 +446,8 @@ func (s *Store) persist(record *Record) error {
 	if err != nil {
 		return err
 	}
-	final := filepath.Join(s.dir, record.Code+".json")
-	temp := final + ".tmp"
-	if err := os.WriteFile(temp, body, 0o640); err != nil {
-		return err
-	}
-	if err := os.Rename(temp, final); err != nil {
-		_ = os.Remove(temp)
-		return err
-	}
-	return nil
+	return s.backend.Put(context.Background(), record.Code+".json", body,
+		"application/json; charset=utf-8")
 }
 
 func truncateRunes(text string, limit int) string {

@@ -14,9 +14,11 @@ import (
 	"syscall"
 	"time"
 
+	"njshare/internal/contentstore"
 	"njshare/internal/ics"
 	"njshare/internal/room"
 	"njshare/internal/share"
+	"njshare/internal/stats"
 	"njshare/internal/wakeup"
 )
 
@@ -25,11 +27,10 @@ func main() {
 	dataDir := flag.String("data", envOr("DATA_DIR", "./data"), "数据目录")
 	adminToken := flag.String("admin-token", envOr("ADMIN_TOKEN", ""), "管理后台口令，留空则用配置文件中的值")
 	flag.Parse()
-
-	store, err := share.NewStore(*dataDir)
-	if err != nil {
-		log.Fatalf("打开存储失败：%v", err)
+	if err := os.MkdirAll(*dataDir, 0o750); err != nil {
+		log.Fatalf("创建数据目录失败：%v", err)
 	}
+
 	settings, err := share.OpenSettings(*dataDir)
 	if err != nil {
 		log.Fatalf("读取配置失败：%v", err)
@@ -43,6 +44,10 @@ func main() {
 	if err != nil {
 		log.Fatalf("打开审计日志失败：%v", err)
 	}
+	statsStore, err := stats.Open(*dataDir)
+	if err != nil {
+		log.Fatalf("打开统计数据失败：%v", err)
+	}
 
 	storageConfig, err := ics.OpenStorageConfig(*dataDir)
 	if err != nil {
@@ -52,10 +57,21 @@ func main() {
 	if err != nil {
 		log.Fatalf("初始化日历短链服务失败：%v", err)
 	}
-
-	roomsService, err := room.NewService(*dataDir, func() time.Duration {
+	shareBackend, err := contentstore.New("shares", storageConfig.Snapshot(), *dataDir)
+	if err != nil {
+		log.Fatalf("初始化分享内容存储失败：%v", err)
+	}
+	store, err := share.NewStoreWithBackend(shareBackend)
+	if err != nil {
+		log.Fatalf("打开分享码存储失败：%v", err)
+	}
+	roomBackend, err := contentstore.New("rooms", storageConfig.Snapshot(), *dataDir)
+	if err != nil {
+		log.Fatalf("初始化房间内容存储失败：%v", err)
+	}
+	roomsService, err := room.NewServiceWithBackend(func() time.Duration {
 		return time.Duration(settings.Snapshot().RoomTTLMinutes) * time.Minute
-	})
+	}, roomBackend)
 	if err != nil {
 		log.Fatalf("初始化房间服务失败：%v", err)
 	}
@@ -73,20 +89,30 @@ func main() {
 	}
 
 	app := &application{
-		store:         store,
-		settings:      settings,
-		audit:         audit,
-		wakeup:        client,
-		ics:           icsService,
-		rooms:         roomsService,
-		storage:       storageConfig,
-		publicBaseURL: strings.TrimRight(os.Getenv("PUBLIC_BASE_URL"), "/"),
-		dataDir:       *dataDir,
-		limiter:       newLimiter(),
-		inflight:      newInflightGuard(),
-		sessions:      newSessionStore(12 * time.Hour),
-		started:       time.Now(),
+		store:    store,
+		settings: settings,
+		audit:    audit,
+		stats:    statsStore,
+		wakeup:   client,
+		ics:      icsService,
+		rooms:    roomsService,
+		storage:  storageConfig,
+		dataDir:  *dataDir,
+		limiter:  newLimiter(),
+		inflight: newInflightGuard(),
+		sessions: newSessionStore(12 * time.Hour),
+		started:  time.Now(),
 	}
+
+	go func() {
+		ticker := time.NewTicker(15 * time.Second)
+		defer ticker.Stop()
+		for range ticker.C {
+			if err := statsStore.Flush(); err != nil {
+				log.Printf("写入统计数据失败：%v", err)
+			}
+		}
+	}()
 
 	go func() {
 		ticker := time.NewTicker(5 * time.Minute)
@@ -129,22 +155,23 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = server.Shutdown(ctx)
+	_ = statsStore.Flush()
 }
 
 type application struct {
-	store         *share.Store
-	settings      *share.SettingsStore
-	audit         *share.AuditLog
-	wakeup        *wakeup.Client
-	ics           *ics.Service
-	rooms         *room.Service
-	storage       *ics.StorageStore
-	publicBaseURL string
-	dataDir       string
-	limiter       *limiter
-	inflight      *inflightGuard
-	sessions      *sessionStore
-	started       time.Time
+	store    *share.Store
+	settings *share.SettingsStore
+	audit    *share.AuditLog
+	stats    *stats.Store
+	wakeup   *wakeup.Client
+	ics      *ics.Service
+	rooms    *room.Service
+	storage  *ics.StorageStore
+	dataDir  string
+	limiter  *limiter
+	inflight *inflightGuard
+	sessions *sessionStore
+	started  time.Time
 }
 
 func (a *application) routes() http.Handler {
@@ -153,10 +180,15 @@ func (a *application) routes() http.Handler {
 	mux.HandleFunc("GET /api/v1/health", a.handleHealth)
 	mux.HandleFunc("GET /api/v1/config", a.handlePublicConfig)
 	mux.HandleFunc("POST /api/v1/shares", a.handleCreateShare)
+	mux.HandleFunc("POST /api/v1/shares/upload-url", a.handleShareUploadURL)
+	mux.HandleFunc("POST /api/v1/shares/{code}/complete", a.handleCompleteShare)
 	mux.HandleFunc("GET /api/v1/shares/{code}", a.handleGetShare)
 	mux.HandleFunc("POST /api/v1/wakeup/import", a.handleWakeupImport)
 	mux.HandleFunc("POST /api/v1/ics/shares", a.handleIcsCreate)
+	mux.HandleFunc("POST /api/v1/ics/upload-url", a.handleIcsUploadURL)
+	mux.HandleFunc("POST /api/v1/ics/{code}/complete", a.handleIcsComplete)
 	mux.HandleFunc("POST /api/v1/rooms", a.handleRoomCreate)
+	mux.HandleFunc("POST /api/v1/rooms/upload-url", a.handleRoomUploadURL)
 	mux.HandleFunc("POST /api/v1/rooms/{code}/members", a.handleRoomJoin)
 	mux.HandleFunc("GET /api/v1/rooms/{code}", a.handleRoomGet)
 	mux.HandleFunc("PUT /api/v1/rooms/{code}/members/{id}", a.handleRoomUpdate)
@@ -168,12 +200,15 @@ func (a *application) routes() http.Handler {
 	mux.HandleFunc("POST /admin/api/login", a.handleAdminLogin)
 	mux.HandleFunc("POST /admin/api/logout", a.handleAdminLogout)
 	mux.HandleFunc("GET /admin/api/overview", a.requireAdmin(a.handleAdminOverview))
+	mux.HandleFunc("GET /admin/api/stats", a.requireAdmin(a.handleAdminStats))
+	mux.HandleFunc("GET /admin/api/metrics", a.requireAdmin(a.handleAdminMetrics))
 	mux.HandleFunc("GET /admin/api/shares", a.requireAdmin(a.handleAdminShares))
 	mux.HandleFunc("GET /admin/api/shares/{code}", a.requireAdmin(a.handleAdminShareDetail))
 	mux.HandleFunc("DELETE /admin/api/shares/{code}", a.requireAdmin(a.handleAdminDeleteShare))
 	mux.HandleFunc("GET /admin/api/settings", a.requireAdmin(a.handleAdminGetSettings))
 	mux.HandleFunc("PUT /admin/api/settings", a.requireAdmin(a.handleAdminPutSettings))
 	mux.HandleFunc("GET /admin/api/audit", a.requireAdmin(a.handleAdminAudit))
+	mux.HandleFunc("GET /admin/api/audit/export", a.requireAdmin(a.handleAdminAuditExport))
 	mux.HandleFunc("POST /admin/api/import-test", a.requireAdmin(a.handleAdminImportTest))
 	mux.HandleFunc("GET /admin/api/ics", a.requireAdmin(a.handleAdminIcsList))
 	mux.HandleFunc("GET /admin/api/ics/{code}", a.requireAdmin(a.handleAdminIcsDetail))
@@ -190,8 +225,8 @@ func (a *application) withCORS(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			w.Header().Set("Access-Control-Allow-Origin", "*")
-			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Client-Id")
 			w.Header().Set("Access-Control-Max-Age", "86400")
 			if r.Method == http.MethodOptions {
 				w.WriteHeader(http.StatusNoContent)
