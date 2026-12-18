@@ -8,6 +8,7 @@ import 'package:njust_schedule/services/credential_obfuscation.dart';
 import 'package:njust_schedule/services/preferences_service.dart';
 import 'package:njust_schedule/services/user_center_oauth.dart';
 import 'package:njust_schedule/services/verify_account_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _FakePreferences implements PreferencesService {
   final Map<String, Object> values = <String, Object>{};
@@ -87,6 +88,11 @@ class _Recorder {
 }
 
 void main() {
+  setUp(() {
+    // PKCE 待用状态在原生实现里写入 SharedPreferences；每个用例从空白开始。
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+  });
+
   group('signInWithCampusSession', () {
     test('换不出票据时不建号，只记原因', () async {
       var called = false;
@@ -150,9 +156,7 @@ void main() {
       expect(controller.hasVerifySession, isTrue);
       expect(controller.profile!.studentId, '2024001');
       expect(
-        preferences.values.containsKey(
-          AccountCenterController.profileCacheKey,
-        ),
+        preferences.values.containsKey(AccountCenterController.profileCacheKey),
         isTrue,
       );
       // 令牌落盘必须经过混淆，不能是明文。
@@ -188,6 +192,60 @@ void main() {
       );
 
       expect(recorder.calls, <String>['/api/user/profile']);
+    });
+
+    test('学校静默换票会清掉此前未绑定的用户中心令牌', () async {
+      String jwt(Map<String, dynamic> payload) {
+        final header = base64Url.encode(utf8.encode('{"alg":"RS256"}'));
+        final body = base64Url.encode(utf8.encode(jsonEncode(payload)));
+        return '$header.$body.c2ln';
+      }
+
+      final preferences = _FakePreferences();
+      preferences.values[AccountCenterController.accessTokenKey] =
+          obfuscateCredential(
+            jwt(<String, dynamic>{'sub': 'someone', 'tag': 'normal'}),
+          );
+      preferences.values[AccountCenterController.refreshTokenKey] =
+          obfuscateCredential('rt-old');
+      final client = MockClient((request) async {
+        if (request.url.path == '/api/auth/campus-login') {
+          return _json(<String, dynamic>{
+            'ok': true,
+            'data': <String, dynamic>{
+              'token': 'verify-token',
+              'isNewUser': true,
+              'student': <String, dynamic>{'studentId': '2024001'},
+            },
+          });
+        }
+        return _json(_profileData());
+      });
+      final controller = AccountCenterController(
+        preferences: preferences,
+        verify: VerifyAccountService(client: client),
+      );
+
+      await controller.restore();
+      expect(controller.needsStudentVerification, isTrue);
+
+      final ok = await controller.signInWithTicket(
+        ticket: 'ST-1',
+        service: AccountCenterController.campusService,
+      );
+
+      expect(ok, isTrue);
+      expect(controller.hasVerifySession, isTrue);
+      expect(controller.hasUserCenterToken, isFalse);
+      expect(controller.needsStudentVerification, isFalse);
+      expect(
+        preferences.values.containsKey(AccountCenterController.accessTokenKey),
+        isFalse,
+      );
+      expect(
+        preferences.values.containsKey(AccountCenterController.refreshTokenKey),
+        isFalse,
+      );
     });
   });
 
@@ -262,7 +320,10 @@ void main() {
       called = false;
 
       expect(
-        await controller.setPassword(password: 'short', confirmPassword: 'short'),
+        await controller.setPassword(
+          password: 'short',
+          confirmPassword: 'short',
+        ),
         isFalse,
       );
       expect(
@@ -305,7 +366,10 @@ void main() {
     test('成功后本地立即把 hasCustomPassword 置真', () async {
       final client = MockClient((request) async {
         if (request.url.path == '/api/user/set-password') {
-          return _json(<String, dynamic>{'ok': true, 'data': <String, dynamic>{}});
+          return _json(<String, dynamic>{
+            'ok': true,
+            'data': <String, dynamic>{},
+          });
         }
         if (request.url.path == '/api/auth/campus-login') {
           return _json(<String, dynamic>{
@@ -387,9 +451,7 @@ void main() {
       expect(controller.profile, isNull);
       expect(controller.lastError, isNull);
       expect(
-        preferences.values.containsKey(
-          AccountCenterController.profileCacheKey,
-        ),
+        preferences.values.containsKey(AccountCenterController.profileCacheKey),
         isFalse,
       );
     });
@@ -430,9 +492,7 @@ void main() {
 
       expect(controller.hasVerifySession, isFalse);
       expect(
-        preferences.values.containsKey(
-          AccountCenterController.verifyTokenKey,
-        ),
+        preferences.values.containsKey(AccountCenterController.verifyTokenKey),
         isFalse,
       );
       expect(profile!.studentId, '2024001');
@@ -442,14 +502,13 @@ void main() {
 
   group('ecosystemReadiness', () {
     /// 只靠缓存装配控制器，不发任何请求。
-    AccountCenterController cachedController(
-      _FakePreferences preferences,
-    ) => AccountCenterController(
-      preferences: preferences,
-      verify: VerifyAccountService(
-        client: MockClient((request) async => _json(<String, dynamic>{})),
-      ),
-    );
+    AccountCenterController cachedController(_FakePreferences preferences) =>
+        AccountCenterController(
+          preferences: preferences,
+          verify: VerifyAccountService(
+            client: MockClient((request) async => _json(<String, dynamic>{})),
+          ),
+        );
 
     test('持有官方令牌时直接放行', () async {
       final preferences = _FakePreferences();
@@ -496,7 +555,10 @@ void main() {
 
       await controller.restore();
 
-      expect(controller.ecosystemReadiness, EcosystemReadiness.needsSetPassword);
+      expect(
+        controller.ecosystemReadiness,
+        EcosystemReadiness.needsSetPassword,
+      );
       expect(controller.needsIceBreaking, isTrue);
     });
 
@@ -540,10 +602,10 @@ void main() {
 
     test('未绑定学籍的账号换票成功，但要求引导补认证', () async {
       final preferences = _FakePreferences();
-      final controller = controllerWithClaims(
-        <String, dynamic>{'sub': 'someone', 'tag': 'normal'},
-        preferences,
-      );
+      final controller = controllerWithClaims(<String, dynamic>{
+        'sub': 'someone',
+        'tag': 'normal',
+      }, preferences);
 
       final authorizeUri = await controller.beginUserCenterLogin();
       final claims = await controller.completeUserCenterLogin(
@@ -561,7 +623,10 @@ void main() {
         isFalse,
         reason: '标记只能被取走一次，不能反复弹窗',
       );
-      expect(preferences.values.containsKey(AccountCenterController.accessTokenKey), isTrue);
+      expect(
+        preferences.values.containsKey(AccountCenterController.accessTokenKey),
+        isTrue,
+      );
     });
 
     test('已绑定学籍的账号不弹引导', () async {
@@ -583,10 +648,9 @@ void main() {
 
     test('state 不符时拒绝换票，不落任何令牌', () async {
       final preferences = _FakePreferences();
-      final controller = controllerWithClaims(
-        <String, dynamic>{'sub': 'someone'},
-        preferences,
-      );
+      final controller = controllerWithClaims(<String, dynamic>{
+        'sub': 'someone',
+      }, preferences);
 
       await controller.beginUserCenterLogin();
       final claims = await controller.completeUserCenterLogin(
@@ -597,19 +661,16 @@ void main() {
       expect(claims, isNull);
       expect(controller.hasUserCenterToken, isFalse);
       expect(
-        preferences.values.containsKey(
-          AccountCenterController.accessTokenKey,
-        ),
+        preferences.values.containsKey(AccountCenterController.accessTokenKey),
         isFalse,
       );
       expect(controller.lastError, '授权状态校验未通过，请重新登录');
     });
 
     test('start 后没发起授权（无暂存 state）时拒绝换票', () async {
-      final controller = controllerWithClaims(
-        <String, dynamic>{'sub': 'someone'},
-        _FakePreferences(),
-      );
+      final controller = controllerWithClaims(<String, dynamic>{
+        'sub': 'someone',
+      }, _FakePreferences());
       // PKCE 暂存是进程级存储，前面用例留下的 state 会被读到；先清干净。
       await controller.clear();
 
@@ -635,6 +696,185 @@ void main() {
 
       controller.recordAuthorizationError('');
       expect(controller.lastError, '已取消授权', reason: '空错误不覆盖已有原因');
+    });
+
+    test('补认证完成后刷新令牌，识别到学籍绑定', () async {
+      final preferences = _FakePreferences();
+      var refreshed = false;
+      final oauth = UserCenterOAuth(
+        clientId: 'app_course',
+        client: MockClient((request) async {
+          if (request.url.path != '/api/login/oauth/access_token') {
+            return _json(<String, dynamic>{});
+          }
+          final form = Uri.splitQueryString(request.body);
+          if (form['grant_type'] == 'refresh_token') {
+            refreshed = true;
+            return _json(<String, dynamic>{
+              'access_token': 'at-2',
+              'id_token': jwt(<String, dynamic>{
+                'sub': 'someone',
+                'tag': 'verified_student',
+                'properties': <String, dynamic>{
+                  'student_id': '2024001',
+                  'verified_by': 'edu_email',
+                },
+              }),
+              'refresh_token': 'rt-2',
+            });
+          }
+          return _json(<String, dynamic>{
+            'access_token': 'at-1',
+            'id_token': jwt(<String, dynamic>{
+              'sub': 'someone',
+              'tag': 'normal',
+            }),
+            'refresh_token': 'rt-1',
+          });
+        }),
+      );
+      final controller = AccountCenterController(
+        preferences: preferences,
+        oauth: oauth,
+        verify: VerifyAccountService(
+          client: MockClient((request) async => _json(<String, dynamic>{})),
+        ),
+      );
+
+      final authorizeUri = await controller.beginUserCenterLogin();
+      await controller.completeUserCenterLogin(
+        code: 'the-code',
+        state: authorizeUri.queryParameters['state']!,
+      );
+      expect(controller.needsStudentVerification, isTrue);
+
+      expect(await controller.refreshPendingStudentVerification(), isTrue);
+      expect(refreshed, isTrue);
+      expect(controller.claims!.isVerifiedStudent, isTrue);
+      expect(controller.claims!.studentId, '2024001');
+      expect(controller.needsStudentVerification, isFalse);
+      expect(
+        preferences.values.containsKey(AccountCenterController.accessTokenKey),
+        isTrue,
+      );
+    });
+
+    test('没有 refresh_token 时不会把未绑定账号误判为已绑定', () async {
+      final controller = AccountCenterController(
+        preferences: _FakePreferences(),
+        oauth: UserCenterOAuth(
+          clientId: 'app_course',
+          client: MockClient((request) async {
+            return _json(<String, dynamic>{
+              'access_token': 'at-1',
+              'id_token': jwt(<String, dynamic>{
+                'sub': 'someone',
+                'tag': 'normal',
+              }),
+            });
+          }),
+        ),
+        verify: VerifyAccountService(
+          client: MockClient((request) async => _json(<String, dynamic>{})),
+        ),
+      );
+      final authorizeUri = await controller.beginUserCenterLogin();
+      await controller.completeUserCenterLogin(
+        code: 'the-code',
+        state: authorizeUri.queryParameters['state']!,
+      );
+
+      expect(await controller.refreshPendingStudentVerification(), isFalse);
+      expect(controller.needsStudentVerification, isTrue);
+    });
+  });
+
+  group('校园建号携带令牌', () {
+    test('待补认证档案不提前返回，改传本地待补令牌', () async {
+      final preferences = _FakePreferences();
+      preferences.values[AccountCenterController.verifyTokenKey] =
+          obfuscateCredential('pending-token');
+      preferences.values[AccountCenterController.profileCacheKey] = jsonEncode(
+        <String, dynamic>{
+          'pending': true,
+          'student': <String, dynamic>{},
+          'account': <String, dynamic>{'nickname': '微信用户'},
+          'bindings': <String, dynamic>{},
+        },
+      );
+      preferences.values[AccountCenterController.accessTokenKey] =
+          obfuscateCredential('official-token');
+      String? seenAuth;
+      String? seenCenter;
+      var ticketCalls = 0;
+      final client = MockClient((request) async {
+        if (request.url.path == '/api/auth/campus-login') {
+          seenAuth = request.headers['Authorization'];
+          seenCenter = request.headers['X-UserCenter-Token'];
+          return _json(<String, dynamic>{
+            'ok': true,
+            'data': <String, dynamic>{
+              'token': 'bound-token',
+              'isNewUser': false,
+              'student': <String, dynamic>{'studentId': '2024001'},
+            },
+          });
+        }
+        return _json(_profileData());
+      });
+      final controller = AccountCenterController(
+        preferences: preferences,
+        verify: VerifyAccountService(client: client),
+      );
+
+      final ok = await controller.signInWithCampusSession(
+        issueTicket: (service) async {
+          ticketCalls++;
+          return 'ST-1';
+        },
+      );
+
+      expect(ok, isTrue);
+      expect(ticketCalls, 1, reason: '待补认证档案不能跳过换票');
+      expect(seenAuth, 'Bearer pending-token');
+      expect(seenCenter, isNull, reason: '本地待补令牌优先，不再带官方令牌');
+      expect(controller.profile!.pending, isFalse);
+      expect(controller.profile!.studentId, '2024001');
+    });
+
+    test('没有待补令牌时把用户中心官方令牌放进 X-UserCenter-Token', () async {
+      final preferences = _FakePreferences();
+      preferences.values[AccountCenterController.accessTokenKey] =
+          obfuscateCredential('official-token');
+      String? seenAuth;
+      String? seenCenter;
+      final client = MockClient((request) async {
+        if (request.url.path == '/api/auth/campus-login') {
+          seenAuth = request.headers['Authorization'];
+          seenCenter = request.headers['X-UserCenter-Token'];
+          return _json(<String, dynamic>{
+            'ok': true,
+            'data': <String, dynamic>{
+              'token': 'verify-token',
+              'isNewUser': false,
+              'student': <String, dynamic>{'studentId': '2024001'},
+            },
+          });
+        }
+        return _json(_profileData());
+      });
+      final controller = AccountCenterController(
+        preferences: preferences,
+        verify: VerifyAccountService(client: client),
+      );
+
+      final ok = await controller.signInWithCampusSession(
+        issueTicket: (service) async => 'ST-2',
+      );
+
+      expect(ok, isTrue);
+      expect(seenAuth, isNull);
+      expect(seenCenter, 'official-token');
     });
   });
 }

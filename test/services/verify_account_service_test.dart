@@ -208,4 +208,94 @@ void main() {
       );
     });
   });
+
+  group('令牌请求头与补认证错误码', () {
+    test('campusLogin 写入本地令牌与用户中心令牌请求头', () async {
+      late http.Request captured;
+      final client = MockClient((request) async {
+        captured = request;
+        return _json(<String, dynamic>{
+          'ok': true,
+          'data': <String, dynamic>{
+            'token': 'verify-token',
+            'isNewUser': false,
+            'student': <String, dynamic>{'studentId': '2024001'},
+          },
+        });
+      });
+
+      await VerifyAccountService(client: client).campusLogin(
+        ticket: 'ST-1',
+        service: 'https://bkjw.njust.edu.cn/index',
+        bearerToken: 'local-pending-token',
+        userCenterToken: 'official-token',
+      );
+
+      expect(captured.headers['Authorization'], 'Bearer local-pending-token');
+      expect(captured.headers['X-UserCenter-Token'], 'official-token');
+    });
+
+    test('campusLogin 只传用户中心令牌时不带 Authorization', () async {
+      late http.Request captured;
+      final client = MockClient((request) async {
+        captured = request;
+        return _json(<String, dynamic>{
+          'ok': true,
+          'data': <String, dynamic>{
+            'token': 'verify-token',
+            'student': <String, dynamic>{'studentId': '2024001'},
+          },
+        });
+      });
+
+      await VerifyAccountService(client: client).campusLogin(
+        ticket: 'ST-1',
+        service: 'https://bkjw.njust.edu.cn/index',
+        userCenterToken: 'official-token',
+      );
+
+      expect(captured.headers.containsKey('Authorization'), isFalse);
+      expect(captured.headers['X-UserCenter-Token'], 'official-token');
+    });
+
+    test('403 NEED_BIND_STUDENT_ID 标记为需要补认证', () async {
+      final client = MockClient((request) async {
+        return _json(<String, dynamic>{
+          'ok': false,
+          'error': <String, dynamic>{
+            'code': 'NEED_BIND_STUDENT_ID',
+            'message': '请先完成学号认证',
+          },
+        }, status: 403);
+      });
+
+      try {
+        await VerifyAccountService(client: client).fetchProfile('t');
+        fail('应当抛出 VerifyApiException');
+      } on VerifyApiException catch (error) {
+        expect(error.needsVerification, isTrue);
+        expect(error.isUnauthenticated, isFalse);
+        expect(error.statusCode, 403);
+      }
+    });
+
+    test('非 403 的同名错误码不按补认证处理', () async {
+      final client = MockClient((request) async {
+        return _json(<String, dynamic>{
+          'ok': false,
+          'error': <String, dynamic>{
+            'code': 'NEED_BIND_STUDENT_ID',
+            'message': 'x',
+          },
+        }, status: 400);
+      });
+
+      try {
+        await VerifyAccountService(client: client).fetchProfile('t');
+        fail('应当抛出 VerifyApiException');
+      } on VerifyApiException catch (error) {
+        expect(error.needsVerification, isFalse);
+      }
+    });
+  });
 }
