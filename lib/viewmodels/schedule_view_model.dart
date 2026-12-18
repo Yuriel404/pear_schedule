@@ -94,7 +94,6 @@ class ScheduleViewModel extends ViewModel {
   static const Color _examCardColor = Color(0xFFF6B38A);
 
   int selectedWeek = 1;
-  int weekTransitionDirection = 1;
   String? _lastAppliedSemesterStartDateKey;
   bool _hideStudentName = false;
   bool get hideStudentName => _hideStudentName;
@@ -120,9 +119,20 @@ class ScheduleViewModel extends ViewModel {
     if (showWholeSemester) {
       return courses.map((course) => _effective(course, null)).toList();
     }
+    return visibleCoursesForWeek(courses, selectedWeek);
+  }
+
+  /// 指定周次的有效课程列表。
+  ///
+  /// 周课表横向分页时，相邻页要用「那一周」的数据预先建好，不能全按
+  /// `selectedWeek` 取——否则滑入的那一页显示的还是上一周的内容。
+  List<CourseBlockData> visibleCoursesForWeek(
+    List<CourseBlockData> courses,
+    int week,
+  ) {
     return courses
-        .where((course) => course.activeWeeks.contains(selectedWeek))
-        .map((course) => _effective(course, selectedWeek))
+        .where((course) => course.activeWeeks.contains(week))
+        .map((course) => _effective(course, week))
         .toList();
   }
 
@@ -418,11 +428,15 @@ class ScheduleViewModel extends ViewModel {
 
     updateState(() {
       selectedWeek = autoWeek;
-      weekTransitionDirection = 1;
     });
   }
 
-  List<String>? headerDates() {
+  List<String>? headerDates() => headerDatesForWeek(selectedWeek);
+
+  /// 指定周次的表头日期（`MM/DD`）；没有开学日期时为 null。
+  ///
+  /// 周课表分页时每页各取各的，相邻页不会共用当前选中周的日期。
+  List<String>? headerDatesForWeek(int week) {
     final startDate = semesterStartDate;
     if (startDate == null) {
       return null;
@@ -431,14 +445,17 @@ class ScheduleViewModel extends ViewModel {
       startDate.year,
       startDate.month,
       startDate.day,
-    ).add(Duration(days: (selectedWeek - 1) * 7));
+    ).add(Duration(days: (week - 1) * 7));
     return [
       for (var index = 0; index < scheduleDays.length; index++)
         _formatHeaderDate(weekStart.add(Duration(days: index))),
     ];
   }
 
-  int? highlightedDayIndex() {
+  int? highlightedDayIndex() => highlightedDayIndexForWeek(selectedWeek);
+
+  /// 指定周次里的「今天」列；今天不在这一周时为 null。
+  int? highlightedDayIndexForWeek(int week) {
     final startDate = semesterStartDate;
     if (startDate == null) {
       return null;
@@ -452,7 +469,7 @@ class ScheduleViewModel extends ViewModel {
     );
     final dayOffset = normalizedToday.difference(normalizedStart).inDays;
     final autoWeek = (dayOffset ~/ 7 + 1);
-    if (autoWeek != selectedWeek) {
+    if (autoWeek != week) {
       return null;
     }
     final dayIndex = dayOffset % 7;
@@ -483,7 +500,6 @@ class ScheduleViewModel extends ViewModel {
   void changeWeek(int delta) {
     final next = (selectedWeek + delta).clamp(minWeek, maxWeek);
     updateState(() {
-      weekTransitionDirection = delta.isNegative ? -1 : 1;
       selectedWeek = next;
     });
   }
@@ -493,7 +509,6 @@ class ScheduleViewModel extends ViewModel {
     final next = week.clamp(minWeek, maxWeek);
     if (next == selectedWeek && !showWholeSemester) return;
     updateState(() {
-      weekTransitionDirection = next >= selectedWeek ? 1 : -1;
       selectedWeek = next;
       _showWholeSemester = false;
     });
@@ -523,7 +538,6 @@ class ScheduleViewModel extends ViewModel {
     updateState(() {
       _showWholeSemester = false;
       selectedWeek = week;
-      weekTransitionDirection = 1;
     });
   }
 
@@ -541,7 +555,6 @@ class ScheduleViewModel extends ViewModel {
       final week = (offset ~/ 7 + 1).clamp(minWeek, maxWeek).toInt();
       if (week != selectedWeek || _showWholeSemester) {
         updateState(() {
-          weekTransitionDirection = week >= selectedWeek ? 1 : -1;
           selectedWeek = week;
           _showWholeSemester = false;
         });

@@ -14,6 +14,7 @@ import '../app/app_scope.dart';
 import '../widgets/app_refresh_view.dart';
 import '../app/route_observer.dart';
 import '../app/deferred_navigation.dart';
+import '../app/motion_spec.dart';
 import '../app/window_size.dart';
 import '../models/agenda_entry.dart';
 import '../models/agenda_schedule_link.dart';
@@ -89,8 +90,17 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
   /// 当前选中的课程（右侧面板显示课程详情）；为空时显示今日概览。
   CourseBlockData? _selectedCourse;
 
-  /// 右侧面板的「完整详情」按钮需要调用网格自己的详情入口。
-  final GlobalKey<ScheduleGridState> _gridKey = GlobalKey<ScheduleGridState>();
+  ///
+  /// 周课表按周分页后相邻周各有一个网格实例，键也按周各备一个；整学期
+  /// 视图单独一个。GlobalKey 不能在不同页面之间复用，否则翻页时会丢状态。
+  final Map<int, GlobalKey<ScheduleGridState>> _weekGridKeys = {};
+  final GlobalKey<ScheduleGridState> _semesterGridKey =
+      GlobalKey<ScheduleGridState>();
+
+  /// 周课表横向分页：与日程的周条 / 日页共用同一套 PageView 手感。
+  late final PageController _weekPagerController;
+  bool _weekSyncScheduled = false;
+
   final GlobalKey _agendaButtonKey = GlobalKey();
   bool _draggingAgendaButton = false;
   bool _agendaButtonEditing = false;
@@ -105,6 +115,10 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
   @override
   void initState() {
     super.initState();
+    _weekPagerController = PageController(
+      initialPage: viewModel.selectedWeek - ScheduleViewModel.minWeek,
+    );
+    viewModel.addListener(_onScheduleChanged);
     unawaited(ScreenshotWatch.instance.add(_handleScreenshot));
     unawaited(_reloadPeers());
     widget.selectionRequest?.addListener(_consumeSelectionRequest);
@@ -123,6 +137,9 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
         _selectedCourse = null;
       });
     }
+    // 从单日视图切回时可能是在 _dayMode 期间换的周，分页器当时没有跟；
+    // 退出单日后补一次对齐。
+    _onScheduleChanged();
   }
 
   /// 日 / 月 / 清单由独立日程页承载，课表页只保留周课表与整学期。
@@ -195,12 +212,13 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
     setState(() => _peers = peers);
   }
 
-  /// 叠加层要画哪些课：只取当前勾选的同学、当前周有课的条目。
-  List<PeerOverlayCourse> _overlayCourses() {
+  /// 叠加层要画哪些课：只取当前勾选的同学、指定周有课的条目。
+  ///
+  /// [week] 为空表示整学期视图（不按周过滤）；分页里每一页传各自的周次。
+  List<PeerOverlayCourse> _overlayCoursesForWeek(int? week) {
     final ids = AppScope.of(context).settings.visiblePeerIds;
     if (ids.isEmpty || _peers.isEmpty) return const [];
-    final week = viewModel.selectedWeek;
-    final whole = viewModel.showWholeSemester;
+    final whole = week == null;
     final result = <PeerOverlayCourse>[];
     for (final peer in _peers) {
       if (!ids.contains(peer.id)) continue;
@@ -306,12 +324,66 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
 
   @override
   void dispose() {
+    viewModel.removeListener(_onScheduleChanged);
+    _weekPagerController.dispose();
     _settings?.removeListener(_onSettingsChanged);
     widget.selectionRequest?.removeListener(_consumeSelectionRequest);
     viewModel.weekViewRequest.removeListener(_consumeWeekViewRequest);
     ScreenshotWatch.instance.remove(_handleScreenshot);
     appRouteObserver.unsubscribe(this);
     super.dispose();
+  }
+
+  GlobalKey<ScheduleGridState> _gridKeyFor(int week) =>
+      _weekGridKeys.putIfAbsent(week, () => GlobalKey<ScheduleGridState>());
+
+  /// 视图模型改了选中周（周次下拉、键盘翻周、命令面板、回到本周等）后，
+  /// 把分页控制器对齐到同一页。与日程页 `_moveController` 同一套规则：
+  /// 相邻一周用动画滑过去，跨多周直接跳，减少动态效果时一律直接跳。
+  void _onScheduleChanged() {
+    if (!mounted || _weekSyncScheduled) return;
+    _weekSyncScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _weekSyncScheduled = false;
+      if (!mounted) return;
+      _syncWeekPager();
+    });
+  }
+
+  void _syncWeekPager() {
+    if (_dayMode || viewModel.showWholeSemester) return;
+    final controller = _weekPagerController;
+    if (!controller.hasClients) return;
+    final target = viewModel.selectedWeek - ScheduleViewModel.minWeek;
+    final current = controller.page?.round();
+    if (current == target) return;
+    if (!MotionSpec.reduced(context) &&
+        current != null &&
+        (target - current).abs() <= 1) {
+      unawaited(
+        controller.animateToPage(
+          target,
+          duration: MotionSpec.state,
+          curve: MotionSpec.decelerate,
+        ),
+      );
+      return;
+    }
+    controller.jumpToPage(target);
+  }
+
+  /// 用户跟手翻到另一周：翻页本身已经给出方向与进度，这里只把选中周、
+  /// 选中课程和读屏播报同步过去。
+  void _onWeekPageChanged(int page) {
+    final week = ScheduleViewModel.minWeek + page;
+    if (week == viewModel.selectedWeek) return;
+    viewModel.selectWeek(week);
+    setState(() {
+      _selectedCourse = null;
+    });
+    HapticFeedback.selectionClick();
+    announceForA11y(context, '第 $week 周');
+    AppScope.of(context).diagnostics.addAction('切换周次', detail: '第 $week 周');
   }
 
   /// 截屏时提醒：只有这一页在最上层、且姓名 / 学号确实露着才提示。
@@ -360,7 +432,9 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
             backgroundVideoPath: viewModel.scheduleBackgroundVideoPath,
             backgroundImageOpacity: viewModel.scheduleBackgroundOpacity,
             backgroundImageTransform: viewModel.scheduleBackgroundTransform,
-            peerOverlayCourses: _overlayCourses(),
+            peerOverlayCourses: _overlayCoursesForWeek(
+              viewModel.showWholeSemester ? null : viewModel.selectedWeek,
+            ),
             onRefresh: _handleRefresh,
             onEmptySlotLongPress: _openCustomCourseEditorAtSlot,
           ),
@@ -780,7 +854,11 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
           ),
           if (showBackToCurrentWeek) ...[
             const SizedBox(width: 4),
-            _BackToCurrentWeekChip(compact: true, onTap: onBackToCurrentWeek),
+            _BackToCurrentWeekChip(
+              compact: true,
+              onTap: onBackToCurrentWeek,
+              currentWeek: viewModel.currentWeek,
+            ),
           ],
           const SizedBox(width: 4),
           Opacity(
@@ -792,6 +870,7 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                 value: viewModel.selectedWeek,
                 minWeek: ScheduleViewModel.minWeek,
                 maxWeek: ScheduleViewModel.maxWeek,
+                currentWeek: viewModel.currentWeek,
                 onChanged: showLoginHint
                     ? null
                     : (week) => _changeWeek(week - viewModel.selectedWeek),
@@ -850,6 +929,13 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
       }
     }
     final weekLocked = viewModel.showWholeSemester || _dayMode;
+    // 非本周时按钮改成「回本周」：按钮说的是动作，避免被读成「当前就是本周」。
+    // 周次本身另有「非本周」状态标注，二者分工不混。
+    final currentWeek = viewModel.currentWeek;
+    final offCurrentWeek =
+        !_dayMode &&
+        currentWeek != null &&
+        currentWeek != viewModel.selectedWeek;
     return ScheduleTopToolbar(
       title: title,
       studentLine: studentLine,
@@ -875,6 +961,7 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
             value: viewModel.selectedWeek,
             minWeek: ScheduleViewModel.minWeek,
             maxWeek: ScheduleViewModel.maxWeek,
+            currentWeek: viewModel.currentWeek,
             onChanged: showLoginHint
                 ? null
                 : (week) => _changeWeek(week - viewModel.selectedWeek),
@@ -884,7 +971,11 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
       todayButton: viewModel.showWholeSemester
           ? const SizedBox.shrink()
           : Tooltip(
-              message: _dayMode ? '回到今天' : '回到本周',
+              message: _dayMode
+                  ? '回到今天'
+                  : offCurrentWeek
+                  ? '回到本周（第 $currentWeek 周）'
+                  : '回到本周',
               child: TextButton(
                 onPressed: _jumpToToday,
                 style: TextButton.styleFrom(
@@ -897,7 +988,7 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-                child: const Text('今天'),
+                child: Text(offCurrentWeek ? '回本周' : '今天'),
               ),
             ),
       viewSwitch: ScheduleViewSwitch(
@@ -1450,8 +1541,9 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
 
   Future<void> _openCustomCourseEditorAtSlot(
     int dayIndex,
-    int startSection,
-  ) async {
+    int startSection, {
+    int? week,
+  }) async {
     AppScope.of(context).diagnostics.addAction(
       '长按课表空白处',
       detail: '添加自定义课程（星期${dayIndex + 1}  第${startSection + 1}节起）',
@@ -1464,7 +1556,7 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
       context,
       initialDayIndex: dayIndex,
       initialStartSection: startSection,
-      initialWeeks: [viewModel.selectedWeek],
+      initialWeeks: [week ?? viewModel.selectedWeek],
     );
   }
 
@@ -1480,13 +1572,22 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
   ///
   /// 没有开学日期或正在看整学期时无法确定具体日期，退回原有的「新建自定义课程」
   /// 入口，保证点击空白不会没有反应。
-  Future<void> _createAgendaAtSlot(int dayIndex, int startSection) async {
+  Future<void> _createAgendaAtSlot(
+    int dayIndex,
+    int startSection, {
+    int? week,
+  }) async {
     final startDate = viewModel.semesterStartDate;
+    final activeWeek = week ?? viewModel.selectedWeek;
     if (startDate == null ||
         viewModel.showWholeSemester ||
         startSection >= scheduleTimes.length ||
         startSection >= scheduleEndTimes.length) {
-      await _openCustomCourseEditorAtSlot(dayIndex, startSection);
+      await _openCustomCourseEditorAtSlot(
+        dayIndex,
+        startSection,
+        week: activeWeek,
+      );
       return;
     }
     final agenda = AppScope.of(context).agenda;
@@ -1494,7 +1595,7 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
       startDate.year,
       startDate.month,
       startDate.day,
-    ).add(Duration(days: (viewModel.selectedWeek - 1) * 7));
+    ).add(Duration(days: (activeWeek - 1) * 7));
     final date = weekStart.add(Duration(days: dayIndex));
     final startMinute = _minutesFromClock(scheduleTimes[startSection]);
     final endMinute = _minutesFromClock(scheduleEndTimes[startSection]);
@@ -1561,6 +1662,48 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
     );
   }
 
+  /// 一页周课表：横向分页里的某一周，或整学期视图（[week] 为 null）。
+  Widget _buildWeekGrid({
+    required List<CourseBlockData> courses,
+    required int? week,
+    required CourseBlockData? resolvedSelection,
+    required bool isLarge,
+    required double bottomObstructed,
+    required double extraScrollFactor,
+  }) {
+    final whole = week == null;
+    return ScheduleGrid(
+      key: whole ? _semesterGridKey : _gridKeyFor(week),
+      days: scheduleDays,
+      headerDates: whole ? null : viewModel.headerDatesForWeek(week),
+      highlightedDayIndex: whole
+          ? null
+          : viewModel.highlightedDayIndexForWeek(week),
+      times: scheduleTimes,
+      endTimes: scheduleEndTimes,
+      courses: courses,
+      bottomObstruction: bottomObstructed,
+      extraScrollFactor: extraScrollFactor,
+      currentWeek: week,
+      onEmptySlotLongPress: (dayIndex, startSection) =>
+          _openCustomCourseEditorAtSlot(dayIndex, startSection, week: week),
+      onEmptySlotTap: isLarge && !whole
+          ? (dayIndex, startSection) =>
+                _createAgendaAtSlot(dayIndex, startSection, week: week)
+          : null,
+      onCourseTap: isLarge ? _handleCourseSelected : null,
+      selectedCourseKey: isLarge && resolvedSelection != null
+          ? courseOrderIdentity(resolvedSelection)
+          : null,
+      peerOverlayCourses: _overlayCoursesForWeek(week),
+      backgroundImageBytes: viewModel.scheduleBackgroundBytes,
+      backgroundVideoPath: viewModel.scheduleBackgroundVideoPath,
+      backgroundImageOpacity: viewModel.scheduleBackgroundOpacity,
+      backgroundImageTransform: viewModel.scheduleBackgroundTransform,
+      onRefresh: _handleRefresh,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -1572,21 +1715,10 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
         ];
         final visibleCourses = viewModel.visibleCourses(allCourses);
         final scheduleBackgroundBytes = viewModel.scheduleBackgroundBytes;
-        final scheduleBackgroundVideoPath =
-            viewModel.scheduleBackgroundVideoPath;
-        final scheduleBackgroundOpacity = viewModel.scheduleBackgroundOpacity;
-        final scheduleBackgroundTransform =
-            viewModel.scheduleBackgroundTransform;
         final hasCachedOnlineSchedule =
             !viewModel.isLoggedIn && viewModel.hasLiveData;
         final showLoginHint = !viewModel.isLoggedIn && allCourses.isEmpty;
         final showEmptyHint = allCourses.isEmpty && !showLoginHint;
-        final headerDates = viewModel.showWholeSemester
-            ? null
-            : viewModel.headerDates();
-        final highlightedDayIndex = viewModel.showWholeSemester
-            ? null
-            : viewModel.highlightedDayIndex();
         return LayoutBuilder(
           builder: (context, constraints) {
             final compact = constraints.maxWidth < 420;
@@ -1795,59 +1927,44 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                                 },
                                 child: _buildDayAgenda(context),
                               )
-                            : GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onHorizontalDragEnd: (details) {
-                                  if (viewModel.showWholeSemester) {
-                                    return;
-                                  }
-                                  final velocity = details.primaryVelocity ?? 0;
-                                  if (velocity.abs() < 250) {
-                                    return;
-                                  }
-                                  _changeWeek(velocity < 0 ? 1 : -1);
+                            : viewModel.showWholeSemester
+                            ? _buildWeekGrid(
+                                courses: visibleCourses,
+                                week: null,
+                                resolvedSelection: resolvedSelection,
+                                isLarge: isLarge,
+                                bottomObstructed: bottomObstructed,
+                                extraScrollFactor: extraScrollFactor,
+                              )
+                            // 周课表翻页与日程的周条 / 日页同一套 PageView：
+                            // 手指拖到哪一页就停在哪一页，松手按平台手感回弹
+                            // 或吸附，不再用「松手后整块淡入滑移」的假转场。
+                            : PageView.builder(
+                                key: const ValueKey('schedule-week-pager'),
+                                controller: _weekPagerController,
+                                allowImplicitScrolling: true,
+                                onPageChanged: _onWeekPageChanged,
+                                itemCount:
+                                    ScheduleViewModel.maxWeek -
+                                    ScheduleViewModel.minWeek +
+                                    1,
+                                itemBuilder: (context, page) {
+                                  final week = ScheduleViewModel.minWeek + page;
+                                  return _buildWeekGrid(
+                                    courses: viewModel.visibleCoursesForWeek(
+                                      allCourses,
+                                      week,
+                                    ),
+                                    week: week,
+                                    resolvedSelection:
+                                        week == viewModel.selectedWeek
+                                        ? resolvedSelection
+                                        : null,
+                                    isLarge: isLarge,
+                                    bottomObstructed: bottomObstructed,
+                                    extraScrollFactor: extraScrollFactor,
+                                  );
                                 },
-                                child: ScheduleGrid(
-                                  key: _gridKey,
-                                  days: scheduleDays,
-                                  headerDates: headerDates,
-                                  highlightedDayIndex: highlightedDayIndex,
-                                  times: scheduleTimes,
-                                  endTimes: scheduleEndTimes,
-                                  courses: visibleCourses,
-                                  // 让出「被胶囊盖住」的那一段，往上滑就能看见。
-                                  bottomObstruction: bottomObstructed,
-                                  extraScrollFactor: extraScrollFactor,
-                                  // 整学期视图没有单一周次，此时备注按“全部周次”处理。
-                                  currentWeek: viewModel.showWholeSemester
-                                      ? null
-                                      : viewModel.selectedWeek,
-                                  onEmptySlotLongPress:
-                                      _openCustomCourseEditorAtSlot,
-                                  onEmptySlotTap:
-                                      isLarge && !viewModel.showWholeSemester
-                                      ? _createAgendaAtSlot
-                                      : null,
-                                  onCourseTap: isLarge
-                                      ? _handleCourseSelected
-                                      : null,
-                                  selectedCourseKey:
-                                      isLarge && resolvedSelection != null
-                                      ? courseOrderIdentity(resolvedSelection)
-                                      : null,
-                                  peerOverlayCourses: _overlayCourses(),
-                                  backgroundImageBytes: scheduleBackgroundBytes,
-                                  backgroundVideoPath:
-                                      scheduleBackgroundVideoPath,
-                                  backgroundImageOpacity:
-                                      scheduleBackgroundOpacity,
-                                  backgroundImageTransform:
-                                      scheduleBackgroundTransform,
-                                  onRefresh: _handleRefresh,
-                                  transitionKey: viewModel.selectedWeek,
-                                  transitionDirection:
-                                      viewModel.weekTransitionDirection,
-                                ),
                               ),
                       ),
                     ),
@@ -1980,9 +2097,14 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                           setState(() => _selectedCourse = updated),
                       onOpenDetails: resolvedSelection == null
                           ? null
-                          : () => _gridKey.currentState?.showCourseDetails(
-                              resolvedSelection!,
-                            ),
+                          : () {
+                              final grid = viewModel.showWholeSemester
+                                  ? _semesterGridKey
+                                  : _gridKeyFor(viewModel.selectedWeek);
+                              grid.currentState?.showCourseDetails(
+                                resolvedSelection!,
+                              );
+                            },
                       onClose: () =>
                           setState(() => _contextPanelVisible = false),
                       peers: _peers,
@@ -2014,19 +2136,25 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
 /// 界面上必须有一个看得见、点得到的回到本周按钮。视觉高度保持 28，
 /// 外层用 40 的命中区保证手指点得中。
 class _BackToCurrentWeekChip extends StatelessWidget {
-  const _BackToCurrentWeekChip({required this.compact, required this.onTap});
+  const _BackToCurrentWeekChip({
+    required this.compact,
+    required this.onTap,
+    this.currentWeek,
+  });
 
   final bool compact;
   final VoidCallback onTap;
+  final int? currentWeek;
 
   @override
   Widget build(BuildContext context) {
     final fg = AppColors.heroOnSurface(context);
+    final label = currentWeek == null ? '回到本周' : '回到本周（第 $currentWeek 周）';
     return Semantics(
       button: true,
-      label: '回到当前周',
+      label: label,
       child: Tooltip(
-        message: '回到当前周',
+        message: label,
         child: Material(
           color: Colors.black.withValues(alpha: 0.16),
           borderRadius: BorderRadius.circular(999),
@@ -2043,7 +2171,9 @@ class _BackToCurrentWeekChip extends StatelessWidget {
                     Icon(Icons.today_rounded, size: 14, color: fg),
                     const SizedBox(width: 4),
                     Text(
-                      '本周',
+                      // 按钮写动作（回本周），不写状态（本周 / 非本周）：
+                      // 前者一眼知道点下去会去哪，后者只是描述当前在哪。
+                      '回本周',
                       style: TextStyle(
                         color: fg,
                         fontSize: compact ? 11 : 11.5,

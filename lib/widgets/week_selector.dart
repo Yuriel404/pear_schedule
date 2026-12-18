@@ -11,6 +11,7 @@ class WeekSelector extends StatelessWidget {
     required this.maxWeek,
     required this.onChanged,
     this.foreground,
+    this.currentWeek,
   });
 
   final bool compact;
@@ -23,6 +24,10 @@ class WeekSelector extends StatelessWidget {
   /// 表面（例如桌面端顶部工具条）时由调用方传入正文色，否则白字会消失在
   /// 浅底上。
   final Color? foreground;
+
+  /// 今天所在周。传入后，翻到别的周时触发器第二行标「非本周」，下拉列表里
+  /// 那一周也带「本周」标记——状态说清楚，跳回去的动作另有按钮。
+  final int? currentWeek;
 
   @override
   Widget build(BuildContext context) {
@@ -62,13 +67,31 @@ class WeekSelector extends StatelessWidget {
           // 否则上面的 style 会把「第 X 周」也染成正文色，在紫底上看不清。
           selectedItemBuilder: (context) => [
             for (var week = minWeek; week <= maxWeek; week++)
-              Text(
-                '\u7b2c $week \u5468',
-                style: TextStyle(
-                  color: onTrigger,
-                  fontSize: compact ? 13 : 15,
-                  fontWeight: FontWeight.w700,
-                ),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '\u7b2c $week \u5468',
+                    style: TextStyle(
+                      color: onTrigger,
+                      fontSize: compact ? 13 : 15,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  if (currentWeek != null && week != currentWeek)
+                    Text(
+                      '非本周',
+                      maxLines: 1,
+                      style: TextStyle(
+                        color: onTrigger.withValues(alpha: 0.72),
+                        fontSize: compact ? 9 : 10,
+                        fontWeight: FontWeight.w500,
+                        height: 1.1,
+                      ),
+                    ),
+                ],
               ),
           ],
           onChanged: onChanged == null
@@ -99,6 +122,17 @@ class WeekSelector extends StatelessWidget {
                     ),
                     const SizedBox(width: 8),
                     Text('\u7b2c $week \u5468'),
+                    if (week == currentWeek) ...[
+                      const SizedBox(width: 6),
+                      Text(
+                        '本周',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.accentDeep(context),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
