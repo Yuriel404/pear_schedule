@@ -25,14 +25,13 @@ class AccountCenterEndpoints {
 
   /// 原生客户端回调地址。
   ///
-  /// 沿用应用已有的 `likecheng://oauth/<provider>` 约定（现有 `/github`、`/baidu`
-  /// 两路，见 Android `MainActivity.routeOAuthUri` 与 iOS `AppDelegate`），账号
-  /// 中心取 `/account`。原生层目前只分发前两路，`/account` 还需要在两端各加一路
-  /// 转发，否则系统把回调交回应用后无人接手。
+  /// 沿用应用已有的 `likecheng://oauth/<provider>` 约定（现有 `/github`、
+  /// `/baidu` 两路，见 Android `MainActivity.routeOAuthUri` 与 iOS
+  /// `AppDelegate`），账号中心取 `/account`。原生层把回调转交给 Dart 的
+  /// `njust_schedule/account_oauth` 通道，由 `AccountOAuthLinkService` 接收。
   static const String nativeRedirectUri = 'likecheng://oauth/account';
 
   /// 当前平台应使用的回调地址。
-  static Uri get redirectUri => Uri.parse(
-    kIsWeb ? webRedirectUri : nativeRedirectUri,
-  );
+  static Uri get redirectUri =>
+      Uri.parse(kIsWeb ? webRedirectUri : nativeRedirectUri);
 }

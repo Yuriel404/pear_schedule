@@ -1,15 +1,21 @@
-// 原生端的 PKCE 暂存：进程内存。
-//
-// 原生端授权跳转由系统浏览器完成，回调会重新拉起应用；若进程被回收，读取时
-// 拿不到值，调用方按「授权已失效」处理并重新发起即可，不需要落盘。
-final Map<String, String> _pending = <String, String>{};
+import 'package:shared_preferences/shared_preferences.dart';
 
-void writePkceState(String key, String value) {
-  _pending[key] = value;
+// 原生端的 PKCE 暂存：本机偏好存储。
+//
+// 授权跳转由系统浏览器完成，系统可能在回调前回收 App 进程；只放内存会让
+// 冷启动回来时拿不到 verifier。回调完成或退出登录时立即删除，避免长期留存。
+
+Future<void> writePkceState(String key, String value) async {
+  final preferences = await SharedPreferences.getInstance();
+  await preferences.setString(key, value);
 }
 
-String? readPkceState(String key) => _pending[key];
+Future<String?> readPkceState(String key) async {
+  final preferences = await SharedPreferences.getInstance();
+  return preferences.getString(key);
+}
 
-void removePkceState(String key) {
-  _pending.remove(key);
+Future<void> removePkceState(String key) async {
+  final preferences = await SharedPreferences.getInstance();
+  await preferences.remove(key);
 }
