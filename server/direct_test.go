@@ -8,6 +8,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"njshare/internal/contentstore"
+	"njshare/internal/database"
 	"njshare/internal/ics"
 	"njshare/internal/room"
 	"njshare/internal/share"
@@ -109,7 +111,12 @@ func TestDirectShareAndRoomHTTPFlow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("创建分享后端失败：%v", err)
 	}
-	shareStore, err := share.NewStoreWithBackend(shareBackend)
+	db, err := database.Open(filepath.Join(dir, "test.db"))
+	if err != nil {
+		t.Fatalf("打开数据库失败：%v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	shareStore, err := share.NewStore(db, shareBackend)
 	if err != nil {
 		t.Fatalf("创建分享存储失败：%v", err)
 	}
@@ -117,7 +124,7 @@ func TestDirectShareAndRoomHTTPFlow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("创建房间后端失败：%v", err)
 	}
-	roomService, err := room.NewServiceWithBackend(func() time.Duration {
+	roomService, err := room.NewService(db, func() time.Duration {
 		return time.Duration(settings.Snapshot().RoomTTLMinutes) * time.Minute
 	}, roomBackend)
 	if err != nil {
@@ -139,7 +146,7 @@ func TestDirectShareAndRoomHTTPFlow(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("保存存储配置失败：%v", err)
 	}
-	icsService, err := ics.NewService(dir, storageStore)
+	icsService, err := ics.NewService(db, dir, storageStore)
 	if err != nil {
 		t.Fatalf("创建日历服务失败：%v", err)
 	}

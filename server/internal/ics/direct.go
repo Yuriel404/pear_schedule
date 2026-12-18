@@ -38,7 +38,7 @@ func (s *Service) AllocateCode() (string, error) {
 
 // UploadURL 返回客户端直传 .ics 的临时对象预签名 POST 凭证。
 func (s *Service) UploadURL(ctx context.Context, code string, expires time.Duration) (string, map[string]string, error) {
-	return s.backend.PresignedPost(ctx, "uploads/"+code+".ics",
+	return s.currentBackend().PresignedPost(ctx, "uploads/"+code+".ics",
 		CalendarContentType, MaxUploadBytes, expires)
 }
 
@@ -80,21 +80,22 @@ func (s *Service) CompleteUpload(
 		return nil, err
 	}
 	uploadKey := "uploads/" + code + ".ics"
-	data, err := s.backend.Get(ctx, uploadKey)
+	backend := s.currentBackend()
+	data, err := backend.Get(ctx, uploadKey)
 	if err != nil {
 		return nil, err
 	}
 	if len(data) > MaxUploadBytes || bytes.IndexByte(data, 0) >= 0 {
-		_ = s.backend.Delete(ctx, uploadKey)
+		_ = backend.Delete(ctx, uploadKey)
 		return nil, ErrInvalidUpload
 	}
 	eventCount, err := validateUploadedICS(data)
 	if err != nil {
-		_ = s.backend.Delete(ctx, uploadKey)
+		_ = backend.Delete(ctx, uploadKey)
 		return nil, err
 	}
 	objectKey := code + ".ics"
-	if err := s.backend.Put(ctx, objectKey, data, CalendarContentType,
+	if err := backend.Put(ctx, objectKey, data, CalendarContentType,
 		PutOptions{ContentDisposition: calendarDisposition}); err != nil {
 		return nil, err
 	}
@@ -108,19 +109,19 @@ func (s *Service) CompleteUpload(
 		School:     truncateRunes(school, 60),
 		EventCount: eventCount,
 		Bytes:      len(data),
-		Backend:    s.backend.Name(),
+		Backend:    backend.Name(),
 		ObjectKey:  objectKey,
 		CreatorIP:  ip,
 		UserAgent:  truncateRunes(userAgent, 200),
 	}
 	if err := s.store.put(record); err != nil {
-		_ = s.Delete(ctx, code)
+		_ = backend.Delete(ctx, objectKey)
 		return nil, err
 	}
-	_ = s.backend.Delete(ctx, uploadKey)
+	_ = backend.Delete(ctx, uploadKey)
 
 	linkURL := strings.TrimRight(baseURL, "/") + "/s/" + record.Code + ".ics"
-	if direct, err := s.backend.DirectGetURL(ctx, objectKey, ttl); err == nil && direct != "" {
+	if direct, err := backend.DirectGetURL(ctx, objectKey, ttl); err == nil && direct != "" {
 		linkURL = direct
 	}
 	return &CreatedLink{

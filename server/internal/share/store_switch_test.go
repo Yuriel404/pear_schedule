@@ -2,10 +2,13 @@ package share
 
 import (
 	"context"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"njshare/internal/contentstore"
+	"njshare/internal/database"
 	"njshare/internal/schedule"
 )
 
@@ -33,7 +36,12 @@ func TestStoreSwitchBackendCopiesRecords(t *testing.T) {
 	if err != nil {
 		t.Fatalf("创建后端 B 失败：%v", err)
 	}
-	store, err := NewStoreWithBackend(backendA)
+	db, err := database.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("打开数据库失败：%v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	store, err := NewStore(db, backendA)
 	if err != nil {
 		t.Fatalf("创建存储失败：%v", err)
 	}
@@ -51,13 +59,17 @@ func TestStoreSwitchBackendCopiesRecords(t *testing.T) {
 	if err != nil {
 		t.Fatalf("创建第二份失败：%v", err)
 	}
-	reopened, err := NewStoreWithBackend(backendB)
+	reopened, err := NewStore(db, backendB)
 	if err != nil {
 		t.Fatalf("重新打开失败：%v", err)
 	}
 	for _, code := range []string{first.Code, second.Code} {
 		if _, err := reopened.Peek(code); err != nil {
-			t.Fatalf("新后端缺少记录 %s：%v", code, err)
+			t.Fatalf("新数据库连接缺少记录 %s：%v", code, err)
 		}
+	}
+	raw, err := backendB.Get(context.Background(), PayloadObjectKey(first.Code))
+	if err != nil || !strings.Contains(string(raw), "第一份") {
+		t.Fatalf("正文未复制到后端 B：err=%v body=%s", err, raw)
 	}
 }

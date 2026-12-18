@@ -1,9 +1,15 @@
 package room
 
 import (
+	"context"
+	"encoding/json"
+	"path/filepath"
 	"regexp"
 	"testing"
 	"time"
+
+	"njshare/internal/contentstore"
+	"njshare/internal/database"
 )
 
 func sampleSnapshot(title string) Snapshot {
@@ -18,7 +24,17 @@ func sampleSnapshot(title string) Snapshot {
 
 func newTestService(t *testing.T, ttl time.Duration) *Service {
 	t.Helper()
-	service, err := NewService(t.TempDir(), func() time.Duration { return ttl })
+	dir := t.TempDir()
+	db, err := database.Open(filepath.Join(dir, "test.db"))
+	if err != nil {
+		t.Fatalf("打开数据库失败：%v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	backend, err := contentstore.NewLocal("rooms", dir)
+	if err != nil {
+		t.Fatalf("创建快照后端失败：%v", err)
+	}
+	service, err := NewService(db, func() time.Duration { return ttl }, backend)
 	if err != nil {
 		t.Fatalf("初始化失败：%v", err)
 	}
@@ -99,7 +115,15 @@ func TestUpdateRequiresToken(t *testing.T) {
 	if err != nil {
 		t.Fatalf("更新失败：%v", err)
 	}
-	if view.Members[0].Snapshot.Courses[0].Title != "电机学（改）" {
+	raw, err := service.ReadSnapshot(context.Background(), view.Members[0].SnapshotKey)
+	if err != nil {
+		t.Fatalf("读取更新后的快照失败：%v", err)
+	}
+	var saved Snapshot
+	if err := json.Unmarshal(raw, &saved); err != nil {
+		t.Fatalf("解析更新后的快照失败：%v", err)
+	}
+	if saved.Courses[0].Title != "电机学（改）" {
 		t.Fatalf("快照未更新")
 	}
 }

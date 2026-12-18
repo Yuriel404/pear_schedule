@@ -3,9 +3,12 @@ package main
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"njshare/internal/adminauth"
+	"njshare/internal/database"
 	"njshare/internal/share"
 )
 
@@ -89,12 +92,22 @@ func TestAdminLoginSetsSecureCookieBehindHTTPSProxy(t *testing.T) {
 	if err != nil {
 		t.Fatalf("打开审计日志失败：%v", err)
 	}
-	app := &application{
-		settings: settings,
-		audit:    audit,
-		sessions: newSessionStore(12 * 60 * 60 * 1_000_000_000),
+	db, err := database.Open(filepath.Join(dir, "test.db"))
+	if err != nil {
+		t.Fatalf("打开数据库失败：%v", err)
 	}
-	token, _ := json.Marshal(map[string]string{"token": settings.Snapshot().AdminToken})
+	t.Cleanup(func() { _ = db.Close() })
+	authStore := adminauth.New(db)
+	if err := authStore.Bootstrap("test-admin-token"); err != nil {
+		t.Fatalf("初始化管理口令失败：%v", err)
+	}
+	app := &application{
+		settings:  settings,
+		adminAuth: authStore,
+		audit:     audit,
+		sessions:  newSessionStore(12 * 60 * 60 * 1_000_000_000),
+	}
+	token, _ := json.Marshal(map[string]string{"token": "test-admin-token"})
 	request := httptest.NewRequest("POST", "/admin/api/login", strings.NewReader(string(token)))
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("X-Forwarded-Proto", "https")

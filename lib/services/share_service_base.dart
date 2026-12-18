@@ -5,15 +5,14 @@ library;
 
 /// 分享服务的接口地址。
 ///
-/// 未配置时分享功能整体不可用，界面会给出明确提示，而不是去请求一个
-/// 不存在的域名。本地联调：
-/// `flutter run --dart-define=SHARE_SERVICE_URL=http://10.0.2.2:8080`。
+/// 正式构建默认使用 `https://share.njust.store`，无需额外构建参数；
+/// 本地联调仍可用 `--dart-define=SHARE_SERVICE_URL=http://10.0.2.2:8080` 覆盖。
 class ShareServiceEndpoints {
   const ShareServiceEndpoints._();
 
   static const String baseUrl = String.fromEnvironment(
     'SHARE_SERVICE_URL',
-    defaultValue: '',
+    defaultValue: 'https://share.njust.store',
   );
 
   static bool get isConfigured => baseUrl.trim().isNotEmpty;

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -260,16 +261,28 @@ type localBackend struct {
 func (b *localBackend) Name() string { return "local" }
 
 func (b *localBackend) pathOf(key string) (string, error) {
-	clean := filepath.Base(key)
-	if clean == "." || clean == "/" || clean == "" {
-		return "", errors.New("ics: 非法的对象键")
+	if key == "" || strings.ContainsRune(key, 0) {
+		return "", fmt.Errorf("ics: 非法的对象键")
 	}
-	return filepath.Join(b.root, clean), nil
+	cleaned := path.Clean("/" + strings.ReplaceAll(key, "\\", "/"))
+	rel := strings.TrimPrefix(cleaned, "/")
+	if rel == "" || rel == "." || rel == ".." || strings.HasPrefix(rel, "../") {
+		return "", fmt.Errorf("ics: 非法的对象键")
+	}
+	target := filepath.Join(b.root, filepath.FromSlash(rel))
+	relToRoot, err := filepath.Rel(b.root, target)
+	if err != nil || relToRoot == ".." || strings.HasPrefix(relToRoot, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("ics: 非法的对象键")
+	}
+	return target, nil
 }
 
 func (b *localBackend) Put(ctx context.Context, key string, data []byte, contentType string, options ...PutOptions) error {
 	path, err := b.pathOf(key)
 	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return err
 	}
 	temp := path + ".tmp"

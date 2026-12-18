@@ -12,6 +12,11 @@ void main() {
   ShareCodeService build(MockClient client) =>
       ShareCodeService(client: client, baseUrl: baseUrl);
 
+  test('正式构建默认分享服务地址为 share.njust.store', () {
+    expect(ShareServiceEndpoints.baseUrl, 'https://share.njust.store');
+    expect(ShareServiceEndpoints.isConfigured, isTrue);
+  });
+
   test('未配置服务地址时可用性为假，请求直接报错', () async {
     final service = ShareCodeService(
       baseUrl: '',

@@ -1,23 +1,30 @@
 # 课表分享服务
 
-本站分享码与 WakeUp 分享口令解析服务，含管理后台。协议与设计说明见
-`../docs/分享码协议与后端设计.md`。
+本站分享码与 WakeUp 分享口令解析服务，含管理后台。分享码、房间/成员、日历短链的
+元数据保存在 SQLite（`data/njshare.db`）；课表正文、快照与 `.ics` 文件仍保存在本地
+目录或 S3 兼容对象存储。协议与设计说明见 `../docs/分享码协议与后端设计.md`。
 
 ## 运行
 
 ```bash
-go run . -addr :8080 -data ./data
+ADMIN_TOKEN="$(openssl rand -hex 24)" go run . -addr :8080 -data ./data
 ```
 
 或编译成单文件：
 
 ```bash
 go build -o njshare .
-./njshare -addr :8080 -data ./data
+ADMIN_TOKEN="$(openssl rand -hex 24)" ./njshare -addr :8080 -data ./data
 ```
 
-首次启动会生成 `data/config.json`，其中 `adminToken` 用于登录
-`http://127.0.0.1:8080/admin`。
+首次启动生成 `data/config.json`（运行参数，不含管理口令）和
+`data/njshare.db`（SQLite：分享码、房间/成员、日历短链元数据、管理员口令哈希）。
+管理口令必须由 `ADMIN_TOKEN` 环境变量或 `-admin-token` 参数提供一次；服务端用
+bcrypt 哈希后写入 SQLite 的 `admin_users` 表，明文不落配置文件。之后可以从
+`.env` 移除 `ADMIN_TOKEN`，后续启动只校验数据库中的哈希；重新在环境中设置
+`ADMIN_TOKEN` 并重启即可重置口令。登录 `http://127.0.0.1:8080/admin`。
+生产环境首次引导建议使用 root-only 的 systemd `EnvironmentFile`（例如
+`/opt/njshare/.env`，权限 600），初始化完成后清空其中的明文口令。
 
 ## 环境变量
 
@@ -25,15 +32,17 @@ go build -o njshare .
 | --- | --- | --- |
 | `ADDR` | `:8080` | 监听地址 |
 | `DATA_DIR` | `./data` | 数据目录 |
-| `ADMIN_TOKEN` | 空 | 覆盖配置文件中的管理口令 |
+| `ADMIN_TOKEN` | 空 | 管理口令引导/重置值（首次启动必填一次）；只用于写入 SQLite 的 bcrypt 哈希，之后可移除 |
 | `WAKEUP_API_HOST` | `https://api.wakeup.fun` | WakeUp 接口地址 |
 | `WAKEUP_ANTISPAM_HOST` | 同 `WAKEUP_API_HOST` | anti-spam 地址 |
 | `WAKEUP_ANDROID_ID` | `0000000000000000` | 请求使用的设备标识 |
 
 `PUBLIC_BASE_URL` 已迁到管理后台「设置 → 分享参数 → 公开访问基址」，写入
 `config.json` 的 `publicBaseUrl`，保存后立即生效。留空时按请求的
-`Host` / `X-Forwarded-*` 推断；本地存储带反代前缀时填
-`https://cxk.njust.store/files`。S3 公网直链地址仍在「日历短链存储」的
+`Host` / `X-Forwarded-*` 推断。正式地址推荐
+`publicBaseUrl = https://share.njust.store`，客户端默认
+`SHARE_SERVICE_URL=https://share.njust.store`；`cxk.njust.store/files`
+保留为兼容反代路径。S3 公网直链地址仍在「日历短链存储」的
 `s3PublicBaseUrl` 中配置。
 
 ## 日历短链
@@ -86,8 +95,10 @@ S3 模式下，`POST /api/v1/ics/shares` 会优先直接返回对象存储链接
 选择「兼容 S3 的对象存储」即可，对象分别落在
 `<s3PathPrefix>/content/shares/`、`<s3PathPrefix>/content/shares/payloads/`
 与 `<s3PathPrefix>/content/rooms/`、`<s3PathPrefix>/content/rooms/snapshots/` 下。
-保存前会写入/删除一个探针对象验证连通性，并把当前内存中的元数据与直传对象迁移到新后端；
-不需要额外准备数据库。对象存储中的内容仍是短有效期数据，清理协程会照常删除过期对象。
+保存前会写入/删除一个探针对象验证连通性，并把 SQLite 中引用的当前正文与快照对象
+复制到新后端；元数据留在 SQLite。旧版 JSON 元数据会在首次启动时自动迁移到
+`data/njshare.db`。内容对象仍是短有效期数据，清理协程会照常删除过期对象。
+S3 内容存储首次启动的旧数据迁移扫描需要 `ListObjectsV2` 权限，迁移完成后不再重复扫描。
 
 ## 管理后台
 
@@ -134,9 +145,14 @@ RC4 密钥派生与请求密文逐字节一致；S3 签名用 AWS 官方文档�
 
 ```bash
 docker build -t njshare .
-docker run -d --name njshare -p 8080:8080 -v /srv/njshare:/data njshare
+# 首次启动用 ADMIN_TOKEN 引导；数据库写入哈希后可移除 -e ADMIN_TOKEN
+docker run -d --name njshare -p 8080:8080 \
+  -v /srv/njshare:/data -e ADMIN_TOKEN='初始管理口令' njshare
 ```
 
 反向代理需要转发 `X-Forwarded-For` 与 `X-Forwarded-Proto`，限流按前者首个地址
-计算，短链域名按后者推断。数据目录包含 `config.json`、`storage.json`、
-`shares/`、`ics-links/`、`ics-files/`、`audit.jsonl`，备份整个目录即可。
+计算，短链域名按后者推断。数据目录包含 `njshare.db`（及 WAL 文件）、`config.json`、
+`storage.json`、`ics-files/`、`shares/`（正文对象）、`rooms/`（快照对象）、
+`audit.jsonl`、`stats.json`，备份整个目录即可；管理口令哈希在数据库 `admin_users` 中。
+SQLite 运行中直接拷贝可能拿到不一致的 WAL 状态，正式备份前建议短暂停服，或使用
+`sqlite3 /srv/njshare/njshare.db ".backup ..."` 热备。

@@ -2,14 +2,27 @@ package ics
 
 import (
 	"context"
+	"database/sql"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"njshare/internal/database"
 	"njshare/internal/schedule"
 )
+
+func newTestICSDB(t *testing.T, dir string) *sql.DB {
+	t.Helper()
+	db, err := database.Open(filepath.Join(dir, "test.db"))
+	if err != nil {
+		t.Fatalf("打开数据库失败：%v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	return db
+}
 
 func samplePayload() *schedule.Payload {
 	return &schedule.Payload{
@@ -130,7 +143,7 @@ func TestServiceLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("读取配置失败：%v", err)
 	}
-	service, err := NewService(dir, config)
+	service, err := NewService(newTestICSDB(t, dir), dir, config)
 	if err != nil {
 		t.Fatalf("初始化失败：%v", err)
 	}
@@ -170,7 +183,7 @@ func TestServiceLifecycle(t *testing.T) {
 func TestServiceRejectsExpired(t *testing.T) {
 	dir := t.TempDir()
 	config, _ := OpenStorageConfig(dir)
-	service, err := NewService(dir, config)
+	service, err := NewService(newTestICSDB(t, dir), dir, config)
 	if err != nil {
 		t.Fatalf("初始化失败：%v", err)
 	}

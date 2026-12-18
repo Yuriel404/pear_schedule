@@ -3,12 +3,12 @@ package ics
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -62,172 +62,198 @@ type Stats struct {
 	CreatedToday int `json:"createdToday"`
 }
 
-// Store 保存短链元数据，一条一个 JSON 文件。
+// Store 保存短链元数据；对象本体仍由存储后端保存。
 type Store struct {
-	dir  string
-	mu   sync.RWMutex
-	data map[string]*Record
+	db *sql.DB
 }
 
-// NewStore 打开（必要时创建）元数据目录并重建索引。
-func NewStore(dir string) (*Store, error) {
-	root := filepath.Join(dir, "ics-links")
-	if err := os.MkdirAll(root, 0o750); err != nil {
+// NewStore 打开短链元数据表，并把旧版 data/ics-links/*.json 迁移到 SQLite。
+func NewStore(db *sql.DB, dataDir string) (*Store, error) {
+	if db == nil {
+		return nil, errors.New("ics: 缺少数据库")
+	}
+	store := &Store{db: db}
+	if err := store.migrateLegacy(dataDir); err != nil {
 		return nil, err
 	}
-	store := &Store{dir: root, data: make(map[string]*Record)}
+	return store, nil
+}
+
+func (s *Store) migrateLegacy(dataDir string) error {
+	root := filepath.Join(dataDir, "ics-links")
 	entries, err := os.ReadDir(root)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
-		return nil, err
+		return err
 	}
 	for _, entry := range entries {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
 			continue
 		}
-		raw, err := os.ReadFile(filepath.Join(root, entry.Name()))
+		path := filepath.Join(root, entry.Name())
+		raw, err := os.ReadFile(path)
 		if err != nil {
 			continue
 		}
 		var record Record
-		if json.Unmarshal(raw, &record) == nil && record.Code != "" {
-			store.data[record.Code] = &record
+		if err := json.Unmarshal(raw, &record); err != nil || record.Code == "" {
+			continue
 		}
+		if err := s.put(&record); err != nil {
+			return err
+		}
+		_ = os.Remove(path)
 	}
-	return store, nil
+	return nil
 }
 
 func (s *Store) put(record *Record) error {
-	body, err := json.Marshal(record)
+	warnings, err := json.Marshal(record.Warnings)
 	if err != nil {
 		return err
 	}
-	s.mu.Lock()
-	s.data[record.Code] = record
-	s.mu.Unlock()
-	final := filepath.Join(s.dir, record.Code+".json")
-	temp := final + ".tmp"
-	if err := os.WriteFile(temp, body, 0o640); err != nil {
-		return err
+	_, err = s.db.Exec(`
+		INSERT INTO ics_links (code, created_at, expires_at, owner, title, school,
+			event_count, bytes, backend, object_key, views, last_view_at,
+			creator_ip, user_agent, warnings_json)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(code) DO UPDATE SET
+			expires_at = excluded.expires_at, owner = excluded.owner, title = excluded.title,
+			school = excluded.school, event_count = excluded.event_count, bytes = excluded.bytes,
+			backend = excluded.backend, object_key = excluded.object_key, views = excluded.views,
+			last_view_at = excluded.last_view_at, creator_ip = excluded.creator_ip,
+			user_agent = excluded.user_agent, warnings_json = excluded.warnings_json`,
+		record.Code, record.CreatedAt, record.ExpiresAt, record.Owner, record.Title,
+		record.School, record.EventCount, record.Bytes, record.Backend, record.ObjectKey,
+		record.Views, record.LastViewAt, record.CreatorIP, record.UserAgent, string(warnings))
+	return err
+}
+
+const icsColumns = `code, created_at, expires_at, owner, title, school, event_count,
+	bytes, backend, object_key, views, last_view_at, creator_ip, user_agent, warnings_json`
+
+func scanICSRecord(scanner interface{ Scan(...any) error }) (*Record, error) {
+	record := &Record{}
+	var warnings string
+	err := scanner.Scan(&record.Code, &record.CreatedAt, &record.ExpiresAt, &record.Owner,
+		&record.Title, &record.School, &record.EventCount, &record.Bytes, &record.Backend,
+		&record.ObjectKey, &record.Views, &record.LastViewAt, &record.CreatorIP,
+		&record.UserAgent, &warnings)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
 	}
-	return os.Rename(temp, final)
+	if err != nil {
+		return nil, err
+	}
+	if warnings != "" {
+		_ = json.Unmarshal([]byte(warnings), &record.Warnings)
+	}
+	return record, nil
 }
 
 // Peek 读取元数据，不计次。
 func (s *Store) Peek(code string) (*Record, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	record, ok := s.data[strings.ToLower(code)]
-	if !ok {
-		return nil, ErrNotFound
-	}
-	snapshot := *record
-	return &snapshot, nil
+	code = strings.ToLower(strings.TrimSpace(code))
+	return scanICSRecord(s.db.QueryRow(`SELECT `+icsColumns+` FROM ics_links WHERE code = ?`, code))
 }
 
 // Touch 累加浏览次数。
 func (s *Store) Touch(code string) {
-	s.mu.Lock()
-	record, ok := s.data[strings.ToLower(code)]
-	if !ok {
-		s.mu.Unlock()
-		return
-	}
-	record.Views++
-	record.LastViewAt = time.Now().Unix()
-	snapshot := *record
-	s.mu.Unlock()
-	_ = s.put(&snapshot)
+	code = strings.ToLower(strings.TrimSpace(code))
+	_, _ = s.db.Exec(`UPDATE ics_links SET views = views + 1, last_view_at = ? WHERE code = ?`,
+		time.Now().Unix(), code)
 }
 
 // Delete 删除元数据与记录；不负责删除存储对象。
 func (s *Store) Delete(code string) error {
 	code = strings.ToLower(strings.TrimSpace(code))
-	s.mu.Lock()
-	delete(s.data, code)
-	s.mu.Unlock()
-	err := os.Remove(filepath.Join(s.dir, code+".json"))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
+	_, err := s.db.Exec(`DELETE FROM ics_links WHERE code = ?`, code)
 	return err
+}
+
+func escapeICSLike(text string) string {
+	replacer := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	return replacer.Replace(text)
 }
 
 // List 返回摘要，按创建时间倒序。
 func (s *Store) List(query string, offset, limit int) ([]Summary, int) {
 	query = strings.ToLower(strings.TrimSpace(query))
-	now := time.Now().Unix()
-	s.mu.RLock()
-	items := make([]Summary, 0, len(s.data))
-	for _, record := range s.data {
-		if query != "" &&
-			!strings.Contains(strings.ToLower(record.Code), query) &&
-			!strings.Contains(strings.ToLower(record.Owner), query) &&
-			!strings.Contains(strings.ToLower(record.Title), query) {
-			continue
-		}
-		items = append(items, Summary{
-			Code:       record.Code,
-			CreatedAt:  record.CreatedAt,
-			ExpiresAt:  record.ExpiresAt,
-			Owner:      record.Owner,
-			Title:      record.Title,
-			EventCount: record.EventCount,
-			Bytes:      record.Bytes,
-			Backend:    record.Backend,
-			Views:      record.Views,
-			Expired:    record.ExpiresAt <= now,
-		})
+	where := "1=1"
+	args := make([]any, 0, 3)
+	if query != "" {
+		pattern := "%" + escapeICSLike(query) + "%"
+		where = `(LOWER(code) LIKE ? ESCAPE '\' OR LOWER(owner) LIKE ? ESCAPE '\'
+			OR LOWER(title) LIKE ? ESCAPE '\')`
+		args = append(args, pattern, pattern, pattern)
 	}
-	s.mu.RUnlock()
-	sort.Slice(items, func(i, j int) bool {
-		if items[i].CreatedAt != items[j].CreatedAt {
-			return items[i].CreatedAt > items[j].CreatedAt
-		}
-		return items[i].Code < items[j].Code
-	})
-	total := len(items)
-	if offset >= total {
+	var total int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM ics_links WHERE `+where, args...).Scan(&total); err != nil {
+		return []Summary{}, 0
+	}
+	if total == 0 || offset >= total {
 		return []Summary{}, total
 	}
-	end := offset + limit
-	if limit <= 0 || end > total {
-		end = total
+	if limit <= 0 {
+		limit = total
 	}
-	return items[offset:end], total
+	args = append(args, limit, offset)
+	rows, err := s.db.Query(`SELECT code, created_at, expires_at, owner, title,
+		event_count, bytes, backend, views FROM ics_links WHERE `+where+`
+		ORDER BY created_at DESC, code ASC LIMIT ? OFFSET ?`, args...)
+	if err != nil {
+		return []Summary{}, total
+	}
+	defer rows.Close()
+	now := time.Now().Unix()
+	items := make([]Summary, 0, limit)
+	for rows.Next() {
+		var item Summary
+		if err := rows.Scan(&item.Code, &item.CreatedAt, &item.ExpiresAt, &item.Owner,
+			&item.Title, &item.EventCount, &item.Bytes, &item.Backend, &item.Views); err != nil {
+			return []Summary{}, total
+		}
+		item.Expired = item.ExpiresAt <= now
+		items = append(items, item)
+	}
+	return items, total
 }
 
 // Stats 返回概览。
 func (s *Store) Stats() Stats {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
 	now := time.Now()
 	startOfDay := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).Unix()
-	stats := Stats{Total: len(s.data)}
-	for _, record := range s.data {
-		if record.ExpiresAt <= now.Unix() {
-			stats.Expired++
-		} else {
-			stats.Active++
-		}
-		if record.CreatedAt >= startOfDay {
-			stats.CreatedToday++
-		}
-		stats.EventsTotal += record.EventCount
-		stats.BytesTotal += record.Bytes
+	stats := Stats{}
+	err := s.db.QueryRow(`SELECT COUNT(*),
+		COALESCE(SUM(CASE WHEN expires_at <= ? THEN 1 ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0),
+		COALESCE(SUM(event_count), 0), COALESCE(SUM(bytes), 0)
+		FROM ics_links`, now.Unix(), startOfDay).Scan(
+		&stats.Total, &stats.Expired, &stats.CreatedToday, &stats.EventsTotal, &stats.BytesTotal)
+	if err != nil {
+		return Stats{}
 	}
+	stats.Active = stats.Total - stats.Expired
 	return stats
 }
 
 // Expired 返回过期超过 grace 的记录。
 func (s *Store) Expired(grace time.Duration) []Record {
 	cutoff := time.Now().Add(-grace).Unix()
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	rows, err := s.db.Query(`SELECT `+icsColumns+` FROM ics_links WHERE expires_at < ?`, cutoff)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
 	out := make([]Record, 0)
-	for _, record := range s.data {
-		if record.ExpiresAt < cutoff {
-			out = append(out, *record)
+	for rows.Next() {
+		record, err := scanICSRecord(rows)
+		if err != nil {
+			continue
 		}
+		out = append(out, *record)
 	}
 	return out
 }
@@ -235,14 +261,21 @@ func (s *Store) Expired(grace time.Duration) []Record {
 // Service 组合元数据、渲染与存储后端。
 type Service struct {
 	store   *Store
+	mu      sync.RWMutex
 	backend Backend
 	config  *StorageStore
 	dataDir string
 }
 
+func (s *Service) currentBackend() Backend {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.backend
+}
+
 // NewService 构造服务；存储配置不可用时退回本地目录，保证功能不整体失效。
-func NewService(dataDir string, config *StorageStore) (*Service, error) {
-	store, err := NewStore(dataDir)
+func NewService(db *sql.DB, dataDir string, config *StorageStore) (*Service, error) {
+	store, err := NewStore(db, dataDir)
 	if err != nil {
 		return nil, err
 	}
@@ -264,12 +297,14 @@ func (s *Service) Reload() error {
 	if err != nil {
 		return err
 	}
+	s.mu.Lock()
 	s.backend = backend
+	s.mu.Unlock()
 	return nil
 }
 
 // BackendName 返回当前后端名。
-func (s *Service) BackendName() string { return s.backend.Name() }
+func (s *Service) BackendName() string { return s.currentBackend().Name() }
 
 // CreateOptions 是创建短链的参数。
 type CreateOptions struct {
@@ -315,7 +350,8 @@ func (s *Service) Create(ctx context.Context, payload *schedule.Payload, options
 		return nil, err
 	}
 	objectKey := code + ".ics"
-	if err := s.backend.Put(ctx, objectKey, rendered.Data, CalendarContentType,
+	backend := s.currentBackend()
+	if err := backend.Put(ctx, objectKey, rendered.Data, CalendarContentType,
 		PutOptions{ContentDisposition: calendarDisposition}); err != nil {
 		return nil, err
 	}
@@ -329,18 +365,18 @@ func (s *Service) Create(ctx context.Context, payload *schedule.Payload, options
 		School:     truncateRunes(payload.School, 60),
 		EventCount: rendered.Events,
 		Bytes:      len(rendered.Data),
-		Backend:    s.backend.Name(),
+		Backend:    backend.Name(),
 		ObjectKey:  objectKey,
 		CreatorIP:  options.IP,
 		UserAgent:  truncateRunes(options.UA, 200),
 		Warnings:   rendered.Warnings,
 	}
 	if err := s.store.put(record); err != nil {
-		_ = s.backend.Delete(ctx, objectKey)
+		_ = backend.Delete(ctx, objectKey)
 		return nil, err
 	}
 	linkURL := strings.TrimRight(options.BaseURL, "/") + "/s/" + record.Code + ".ics"
-	if direct, err := s.backend.DirectGetURL(context.Background(), objectKey, options.TTL); err == nil && direct != "" {
+	if direct, err := backend.DirectGetURL(context.Background(), objectKey, options.TTL); err == nil && direct != "" {
 		linkURL = direct
 	}
 	return &CreatedLink{
@@ -364,7 +400,7 @@ func (s *Service) Read(ctx context.Context, code string) ([]byte, *Record, error
 		_ = s.Delete(ctx, code)
 		return nil, nil, ErrNotFound
 	}
-	data, err := s.backend.Get(ctx, record.ObjectKey)
+	data, err := s.currentBackend().Get(ctx, record.ObjectKey)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
 			_ = s.Delete(ctx, code)
@@ -378,9 +414,10 @@ func (s *Service) Read(ctx context.Context, code string) ([]byte, *Record, error
 
 // Delete 删除短链与对象。
 func (s *Service) Delete(ctx context.Context, code string) error {
+	backend := s.currentBackend()
 	record, err := s.store.Peek(code)
 	if err == nil {
-		if err := s.backend.Delete(ctx, record.ObjectKey); err != nil &&
+		if err := backend.Delete(ctx, record.ObjectKey); err != nil &&
 			!errors.Is(err, ErrNotFound) {
 			return err
 		}
@@ -405,12 +442,12 @@ func (s *Service) Store() *Store { return s.store }
 
 // PublicURL 返回对象直连地址；空串表示必须经本站代理。
 func (s *Service) PublicURL(code string) string {
-	return s.backend.PublicURL(code + ".ics")
+	return s.currentBackend().PublicURL(code + ".ics")
 }
 
 // ShouldRedirect 表示短链是否应直接跳转到对象存储。
 func (s *Service) ShouldRedirect() bool {
-	if backend, ok := s.backend.(*s3Backend); ok {
+	if backend, ok := s.currentBackend().(*s3Backend); ok {
 		return backend.RedirectEnabled()
 	}
 	return false
@@ -426,7 +463,7 @@ func (s *Service) DirectURL(ctx context.Context, code string) (string, error) {
 	if ttl <= 0 {
 		return "", ErrNotFound
 	}
-	return s.backend.DirectGetURL(ctx, record.ObjectKey, ttl)
+	return s.currentBackend().DirectGetURL(ctx, record.ObjectKey, ttl)
 }
 
 func newCode() (string, error) {

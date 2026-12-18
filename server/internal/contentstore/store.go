@@ -17,6 +17,9 @@ import (
 // Backend 与 ics.Backend 是同一接口，别名避免调用方依赖 ics 包名。
 type Backend = ics.Backend
 
+// ErrNotFound 表示对象不存在。
+var ErrNotFound = ics.ErrNotFound
+
 // New 按配置创建某一类内容的后端。kind 为 shares 或 rooms。
 func New(kind string, config ics.StorageConfig, dataDir string) (Backend, error) {
 	if kind != "shares" && kind != "rooms" {

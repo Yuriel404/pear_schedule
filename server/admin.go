@@ -1,7 +1,6 @@
 package main
 
 import (
-	"crypto/subtle"
 	"embed"
 	"encoding/csv"
 	"encoding/json"
@@ -119,8 +118,16 @@ func (a *application) handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 	if err := readJSON(w, r, &request); err != nil {
 		return
 	}
-	expected := a.settings.Snapshot().AdminToken
-	if expected == "" || subtle.ConstantTimeCompare([]byte(request.Token), []byte(expected)) != 1 {
+	if a.adminAuth == nil {
+		writeError(w, http.StatusInternalServerError, "auth_unavailable", "管理鉴权尚未初始化")
+		return
+	}
+	matched, authErr := a.adminAuth.Verify(request.Token)
+	if authErr != nil {
+		writeError(w, http.StatusInternalServerError, "auth_failed", "鉴权服务异常")
+		return
+	}
+	if !matched {
 		time.Sleep(200 * time.Millisecond)
 		writeError(w, http.StatusUnauthorized, "bad_token", "口令不正确")
 		return
@@ -155,7 +162,6 @@ func (a *application) handleAdminLogout(w http.ResponseWriter, r *http.Request) 
 
 func (a *application) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 	settings := a.settings.Snapshot()
-	settings.AdminToken = ""
 	writeJSON(w, http.StatusOK, map[string]any{
 		"stats":          a.store.Stats(),
 		"icsStats":       a.ics.Store().Stats(),
@@ -206,6 +212,15 @@ func (a *application) handleAdminShareDetail(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusNotFound, "not_found", "分享码不存在")
 		return
 	}
+	payload := record.Payload
+	if record.PayloadKey != "" {
+		data, readErr := a.store.ReadPayload(r.Context(), record.PayloadKey)
+		if readErr != nil {
+			writeError(w, http.StatusInternalServerError, "payload_unavailable", "读取课表正文失败")
+			return
+		}
+		payload = data
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"code":       record.Code,
 		"createdAt":  record.CreatedAt,
@@ -217,8 +232,8 @@ func (a *application) handleAdminShareDetail(w http.ResponseWriter, r *http.Requ
 		"lastViewAt": record.LastViewAt,
 		"creatorIp":  record.CreatorIP,
 		"userAgent":  record.UserAgent,
-		"preview":    share.Preview(record.Payload),
-		"payload":    json.RawMessage(record.Payload),
+		"preview":    share.Preview(payload),
+		"payload":    json.RawMessage(payload),
 	})
 }
 
@@ -234,7 +249,6 @@ func (a *application) handleAdminDeleteShare(w http.ResponseWriter, r *http.Requ
 
 func (a *application) handleAdminGetSettings(w http.ResponseWriter, r *http.Request) {
 	settings := a.settings.Snapshot()
-	settings.AdminToken = ""
 	writeJSON(w, http.StatusOK, settings)
 }
 
@@ -309,7 +323,6 @@ func (a *application) handleAdminPutSettings(w http.ResponseWriter, r *http.Requ
 	}
 	a.audit.Append(share.AuditEntry{Action: "admin_settings", IP: clientIP(r)})
 	settings := a.settings.Snapshot()
-	settings.AdminToken = ""
 	writeJSON(w, http.StatusOK, settings)
 }
 

@@ -14,7 +14,9 @@ import (
 	"syscall"
 	"time"
 
+	"njshare/internal/adminauth"
 	"njshare/internal/contentstore"
+	"njshare/internal/database"
 	"njshare/internal/ics"
 	"njshare/internal/room"
 	"njshare/internal/share"
@@ -25,7 +27,7 @@ import (
 func main() {
 	addr := flag.String("addr", envOr("ADDR", ":8080"), "监听地址")
 	dataDir := flag.String("data", envOr("DATA_DIR", "./data"), "数据目录")
-	adminToken := flag.String("admin-token", envOr("ADMIN_TOKEN", ""), "管理后台口令，留空则用配置文件中的值")
+	adminToken := flag.String("admin-token", envOr("ADMIN_TOKEN", ""), "管理后台口令；由环境变量 ADMIN_TOKEN 或 systemd EnvironmentFile 提供")
 	flag.Parse()
 	if err := os.MkdirAll(*dataDir, 0o750); err != nil {
 		log.Fatalf("创建数据目录失败：%v", err)
@@ -35,10 +37,14 @@ func main() {
 	if err != nil {
 		log.Fatalf("读取配置失败：%v", err)
 	}
-	if *adminToken != "" {
-		if err := settings.Update(func(s *share.Settings) { s.AdminToken = *adminToken }); err != nil {
-			log.Fatalf("写入管理口令失败：%v", err)
-		}
+	db, err := database.Open(filepath.Join(*dataDir, "njshare.db"))
+	if err != nil {
+		log.Fatalf("打开 SQLite 数据库失败：%v", err)
+	}
+	defer db.Close()
+	authStore := adminauth.New(db)
+	if err := authStore.Bootstrap(strings.TrimSpace(*adminToken)); err != nil {
+		log.Fatalf("初始化管理口令失败：%v", err)
 	}
 	audit, err := share.NewAuditLog(*dataDir)
 	if err != nil {
@@ -53,7 +59,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("读取存储配置失败：%v", err)
 	}
-	icsService, err := ics.NewService(*dataDir, storageConfig)
+	icsService, err := ics.NewService(db, *dataDir, storageConfig)
 	if err != nil {
 		log.Fatalf("初始化日历短链服务失败：%v", err)
 	}
@@ -61,7 +67,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("初始化分享内容存储失败：%v", err)
 	}
-	store, err := share.NewStoreWithBackend(shareBackend)
+	store, err := share.NewStore(db, shareBackend)
 	if err != nil {
 		log.Fatalf("打开分享码存储失败：%v", err)
 	}
@@ -69,7 +75,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("初始化房间内容存储失败：%v", err)
 	}
-	roomsService, err := room.NewServiceWithBackend(func() time.Duration {
+	roomsService, err := room.NewService(db, func() time.Duration {
 		return time.Duration(settings.Snapshot().RoomTTLMinutes) * time.Minute
 	}, roomBackend)
 	if err != nil {
@@ -89,19 +95,20 @@ func main() {
 	}
 
 	app := &application{
-		store:    store,
-		settings: settings,
-		audit:    audit,
-		stats:    statsStore,
-		wakeup:   client,
-		ics:      icsService,
-		rooms:    roomsService,
-		storage:  storageConfig,
-		dataDir:  *dataDir,
-		limiter:  newLimiter(),
-		inflight: newInflightGuard(),
-		sessions: newSessionStore(12 * time.Hour),
-		started:  time.Now(),
+		store:     store,
+		settings:  settings,
+		adminAuth: authStore,
+		audit:     audit,
+		stats:     statsStore,
+		wakeup:    client,
+		ics:       icsService,
+		rooms:     roomsService,
+		storage:   storageConfig,
+		dataDir:   *dataDir,
+		limiter:   newLimiter(),
+		inflight:  newInflightGuard(),
+		sessions:  newSessionStore(12 * time.Hour),
+		started:   time.Now(),
 	}
 
 	go func() {
@@ -159,19 +166,20 @@ func main() {
 }
 
 type application struct {
-	store    *share.Store
-	settings *share.SettingsStore
-	audit    *share.AuditLog
-	stats    *stats.Store
-	wakeup   *wakeup.Client
-	ics      *ics.Service
-	rooms    *room.Service
-	storage  *ics.StorageStore
-	dataDir  string
-	limiter  *limiter
-	inflight *inflightGuard
-	sessions *sessionStore
-	started  time.Time
+	store     *share.Store
+	settings  *share.SettingsStore
+	adminAuth *adminauth.Store
+	audit     *share.AuditLog
+	stats     *stats.Store
+	wakeup    *wakeup.Client
+	ics       *ics.Service
+	rooms     *room.Service
+	storage   *ics.StorageStore
+	dataDir   string
+	limiter   *limiter
+	inflight  *inflightGuard
+	sessions  *sessionStore
+	started   time.Time
 }
 
 func (a *application) routes() http.Handler {

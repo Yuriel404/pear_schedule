@@ -39,8 +39,6 @@ type Settings struct {
 	PublicBaseURL string `json:"publicBaseUrl"`
 	// Notice 是管理后台下发给客户端的提示文案，空串表示不展示。
 	Notice string `json:"notice"`
-	// AdminToken 是管理后台口令，首次启动自动生成。
-	AdminToken string `json:"adminToken"`
 }
 
 // DefaultSettings 返回出厂参数。
@@ -83,13 +81,6 @@ func OpenSettings(dir string) (*SettingsStore, error) {
 		}
 	} else if !os.IsNotExist(err) {
 		return nil, err
-	}
-	if store.data.AdminToken == "" {
-		token, err := RandomToken(18)
-		if err != nil {
-			return nil, err
-		}
-		store.data.AdminToken = token
 	}
 	store.data = sanitize(store.data)
 	if err := store.save(); err != nil {
@@ -135,7 +126,6 @@ func applySettings(target *Settings, fields map[string]json.RawMessage) {
 	decodeInt("roomTtlMinutes", func(v int) { target.RoomTTLMinutes = v })
 	decodeString("publicBaseUrl", func(v string) { target.PublicBaseURL = v })
 	decodeString("notice", func(v string) { target.Notice = v })
-	decodeString("adminToken", func(v string) { target.AdminToken = v })
 }
 
 func sanitize(value Settings) Settings {

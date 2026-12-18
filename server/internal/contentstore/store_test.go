@@ -8,6 +8,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"njshare/internal/contentstore"
+	"njshare/internal/database"
 	"njshare/internal/ics"
 	"njshare/internal/room"
 	"njshare/internal/schedule"
@@ -134,7 +136,12 @@ func TestS3ContentStoreRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("创建内容后端失败：%v", err)
 	}
-	store, err := share.NewStoreWithBackend(backend)
+	db, err := database.Open(filepath.Join(t.TempDir(), "shares.db"))
+	if err != nil {
+		t.Fatalf("打开分享数据库失败：%v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	store, err := share.NewStore(db, backend)
 	if err != nil {
 		t.Fatalf("打开分享存储失败：%v", err)
 	}
@@ -147,14 +154,14 @@ func TestS3ContentStoreRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("创建分享失败：%v", err)
 	}
-	objectKey := "base/content/shares/" + record.Code + ".json"
+	objectKey := "base/content/shares/payloads/" + record.Code + ".json"
 	mu.Lock()
 	_, exists := objects[objectKey]
 	mu.Unlock()
 	if !exists {
 		t.Fatalf("对象未写入 S3：%s", objectKey)
 	}
-	reopened, err := share.NewStoreWithBackend(backend)
+	reopened, err := share.NewStore(db, backend)
 	if err != nil {
 		t.Fatalf("重新加载失败：%v", err)
 	}
@@ -211,7 +218,12 @@ func TestS3ContentStoreRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("创建房间后端失败：%v", err)
 	}
-	rooms, err := room.NewServiceWithBackend(func() time.Duration { return time.Hour }, roomBackend)
+	roomDB, err := database.Open(filepath.Join(t.TempDir(), "rooms.db"))
+	if err != nil {
+		t.Fatalf("打开房间数据库失败：%v", err)
+	}
+	t.Cleanup(func() { _ = roomDB.Close() })
+	rooms, err := room.NewService(roomDB, func() time.Duration { return time.Hour }, roomBackend)
 	if err != nil {
 		t.Fatalf("创建房间服务失败：%v", err)
 	}
