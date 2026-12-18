@@ -93,6 +93,7 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
   final GlobalKey<ScheduleGridState> _gridKey = GlobalKey<ScheduleGridState>();
   final GlobalKey _agendaButtonKey = GlobalKey();
   bool _draggingAgendaButton = false;
+  bool _agendaButtonEditing = false;
   double? _agendaButtonRight;
   double? _agendaButtonBottom;
   double? _agendaButtonDragStartRight;
@@ -1274,6 +1275,9 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
     final next = visible ?? !settings.scheduleAgendaButtonVisible;
     await settings.setScheduleAgendaButtonVisible(next);
     if (!mounted) return;
+    if (!next) {
+      setState(() => _agendaButtonEditing = false);
+    }
     AppToast.show(context, next ? '已显示待办按钮' : '已隐藏待办按钮，可在「更多」中重新显示');
   }
 
@@ -1289,7 +1293,9 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
   }
 
   void _startAgendaButtonDrag(double right, double bottom) {
+    HapticFeedback.mediumImpact();
     setState(() {
+      _agendaButtonEditing = true;
       _draggingAgendaButton = true;
       _agendaButtonRight = right;
       _agendaButtonBottom = bottom;
@@ -1884,6 +1890,15 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
               return Stack(
                 children: [
                   Positioned.fill(child: scheduleBody),
+                  if (showAgendaButton && _agendaButtonEditing)
+                    Positioned.fill(
+                      child: GestureDetector(
+                        key: const ValueKey('schedule-agenda-dismiss-edit'),
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () =>
+                            setState(() => _agendaButtonEditing = false),
+                      ),
+                    ),
                   if (showAgendaButton)
                     Positioned(
                       right: right,
@@ -1902,35 +1917,45 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                         onLongPressEnd: (_) => _endAgendaButtonDrag(),
                         child: ScheduleAgendaButton(
                           weekStart: trayWeekStart,
-                          onDelete: () => unawaited(
-                            _setAgendaButtonVisible(visible: false),
-                          ),
-                          onPressed: () => unawaited(
-                            showScheduleAgendaSheet(
-                              context,
-                              weekStart: trayWeekStart,
-                              onOpenEntry: (entry) =>
-                                  _openAgendaEditor(entry, allowDelete: true),
-                              onToggleEntry: (entry) =>
-                                  unawaited(agenda.toggleDone(entry.id)),
-                              onAddTodo: () {
-                                WidgetsBinding.instance.addPostFrameCallback((
-                                  _,
-                                ) {
-                                  if (mounted) {
-                                    unawaited(
-                                      _createAgendaTodoFromTray(todoDate),
-                                    );
-                                  }
-                                });
-                              },
-                              onOpenAgenda: () => unawaited(
-                                _openAgendaCalendar(
-                                  initialMode: AgendaViewMode.grouped,
+                          onDelete: _agendaButtonEditing
+                              ? () {
+                                  setState(() => _agendaButtonEditing = false);
+                                  unawaited(
+                                    _setAgendaButtonVisible(visible: false),
+                                  );
+                                }
+                              : null,
+                          onPressed: () {
+                            if (_agendaButtonEditing) {
+                              setState(() => _agendaButtonEditing = false);
+                            }
+                            unawaited(
+                              showScheduleAgendaSheet(
+                                context,
+                                weekStart: trayWeekStart,
+                                onOpenEntry: (entry) =>
+                                    _openAgendaEditor(entry, allowDelete: true),
+                                onToggleEntry: (entry) =>
+                                    unawaited(agenda.toggleDone(entry.id)),
+                                onAddTodo: () {
+                                  WidgetsBinding.instance.addPostFrameCallback((
+                                    _,
+                                  ) {
+                                    if (mounted) {
+                                      unawaited(
+                                        _createAgendaTodoFromTray(todoDate),
+                                      );
+                                    }
+                                  });
+                                },
+                                onOpenAgenda: () => unawaited(
+                                  _openAgendaCalendar(
+                                    initialMode: AgendaViewMode.grouped,
+                                  ),
                                 ),
                               ),
-                            ),
-                          ),
+                            );
+                          },
                         ),
                       ),
                     ),
