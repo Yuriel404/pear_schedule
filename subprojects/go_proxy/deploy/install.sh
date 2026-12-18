@@ -27,6 +27,10 @@ TARGETS="*.njust.edu.cn,202.119.0.0/16"
 ORIGINS="https://course.njust.store,https://course-preview.njust.store"
 PUBLIC_HOST=""
 ADMIN_USER="admin"
+AGENT=0
+CONTROLLER_URL=""
+NODE_ID=""
+NODE_TOKEN=""
 BINARY=""
 ACTION="install"
 SHOW_SECRETS=0
@@ -42,6 +46,10 @@ while [ "$#" -gt 0 ]; do
 	--origins) ORIGINS="$2"; shift 2 ;;
 	--public-host) PUBLIC_HOST="$2"; shift 2 ;;
 	--admin-user) ADMIN_USER="$2"; shift 2 ;;
+	--agent) AGENT=1; shift ;;
+	--controller-url) CONTROLLER_URL="$2"; shift 2 ;;
+	--node-id) NODE_ID="$2"; shift 2 ;;
+	--node-token) NODE_TOKEN="$2"; shift 2 ;;
 	--binary) BINARY="$2"; shift 2 ;;
 	--uninstall) ACTION="uninstall"; shift ;;
 	--show-secrets) SHOW_SECRETS=1; shift ;;
@@ -116,12 +124,30 @@ install_binary() {
 		exit 1
 	fi
 	install -d -m 0755 "$INSTALL_DIR"
+	# 已有版本先留一份，升级出问题可以直接改回来。
+	if [ -f "${INSTALL_DIR}/${APP}" ]; then
+		cp -f "${INSTALL_DIR}/${APP}" "${INSTALL_DIR}/${APP}.prev" 2>/dev/null || true
+	fi
 	# 先写 .new 再原子替换：正在运行的进程不会被 "Text file busy" 挡住。
 	install -m 0755 "$src" "${INSTALL_DIR}/${APP}.new"
 	mv -f "${INSTALL_DIR}/${APP}.new" "${INSTALL_DIR}/${APP}"
 }
 
 write_unit() {
+	local mode="${1:-controller}"
+	local env_lines exec_args extra_rw
+	if [ "$mode" = "agent" ]; then
+		env_lines="EnvironmentFile=${CONF_DIR}/agent.env"
+		exec_args=""
+		# agent 升级要替换 /opt 下的二进制，必须显式放开写权限。
+		extra_rw=" ${INSTALL_DIR} /var/log/njust-proxy"
+	else
+		env_lines="EnvironmentFile=${CONF_DIR}/proxy.env
+EnvironmentFile=${CONF_DIR}/secrets.env"
+		exec_args=" --host 127.0.0.1 --port ${PORT}"
+		# controller 自更新要替换 /opt 下的二进制，同样需要写权限。
+		extra_rw=" ${INSTALL_DIR} /var/log/njust-proxy"
+	fi
 	cat >"$UNIT_PATH" <<EOF
 [Unit]
 Description=NJUST go proxy (${APP})
@@ -133,10 +159,11 @@ Wants=network-online.target
 Type=simple
 User=${RUN_USER}
 Group=${RUN_USER}
-EnvironmentFile=${CONF_DIR}/proxy.env
-EnvironmentFile=${CONF_DIR}/secrets.env
-ExecStart=${INSTALL_DIR}/${APP} --host 127.0.0.1 --port ${PORT}
-Restart=on-failure
+${env_lines}
+ExecStart=${INSTALL_DIR}/${APP}${exec_args}
+# 自更新通过正常退出交给 systemd 拉起，因此必须是 always；
+# stop/restart 是显式操作，不会触发这条。
+Restart=always
 RestartSec=3
 LimitNOFILE=65535
 
@@ -145,7 +172,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=${STATE_DIR}
+ReadWritePaths=${STATE_DIR}${extra_rw}
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true
@@ -159,6 +186,35 @@ SystemCallArchitectures=native
 WantedBy=multi-user.target
 EOF
 	chmod 0644 "$UNIT_PATH"
+}
+
+ask_admin_restrict() {
+	# 只有真终端才问；curl | bash 时 stdin 是管道，问也读不到。
+	if [ ! -t 0 ] && [ ! -e /dev/tty ]; then
+		return 0
+	fi
+	local answer
+	read -r -p "是否限制后台只允许内网访问（推荐）？[Y/n] " answer </dev/tty || answer="Y"
+	case "${answer:-Y}" in
+	[Nn]*)
+		echo "已跳过：后台仍可从公网访问，请自行确认风险。"
+		return 0
+		;;
+	esac
+
+	cat >"${CONF_DIR}/admin-restrict.nginx.conf" <<'NGINX'
+# 只允许内网访问后台；放进 nginx 对应 server {} 里，或直接 include 本文件。
+location /__admin__/ {
+    allow 127.0.0.1;
+    allow 10.0.0.0/8;
+    allow 172.16.0.0/12;
+    allow 192.168.0.0/16;
+    deny all;
+}
+NGINX
+	chmod 0644 "${CONF_DIR}/admin-restrict.nginx.conf"
+	echo "已生成 ${CONF_DIR}/admin-restrict.nginx.conf"
+	echo "在 nginx 的 server{} 中加入：include ${CONF_DIR}/admin-restrict.nginx.conf;"
 }
 
 if [ "$ACTION" = "uninstall" ]; then
@@ -198,6 +254,55 @@ if [ -z "$BINARY" ]; then
 	exit 1
 fi
 
+if [ "$AGENT" = "1" ]; then
+	if [ -z "$CONTROLLER_URL" ] || [ -z "$NODE_ID" ] || [ -z "$NODE_TOKEN" ]; then
+		echo "agent 模式需要 --controller-url、--node-id、--node-token" >&2
+		exit 2
+	fi
+
+	echo "==> 创建运行用户与目录"
+	if ! id "$RUN_USER" >/dev/null 2>&1; then
+		useradd --system --home-dir "$STATE_DIR" --shell /usr/sbin/nologin "$RUN_USER"
+	fi
+	install -d -m 0750 -o "$RUN_USER" -g "$RUN_USER" "$STATE_DIR"
+	install -d -m 0755 "$CONF_DIR"
+install -d -m 0750 -o "$RUN_USER" -g "$RUN_USER" /var/log/njust-proxy 2>/dev/null || true
+
+	echo "==> 写入 agent 配置"
+	umask 077
+	cat >"${CONF_DIR}/agent.env" <<EOF
+# agent 只做出网，不保存任何账号或票据。
+PROXY_AGENT_MODE=agent
+PROXY_CONTROLLER_URL=${CONTROLLER_URL}
+PROXY_NODE_ID=${NODE_ID}
+PROXY_NODE_TOKEN=${NODE_TOKEN}
+PROXY_AGENT_STATUS_ADDR=127.0.0.1:8098
+PROXY_AGENT_UPDATE_HOSTS=github.com,objects.githubusercontent.com,release-assets.githubusercontent.com
+# 升级包必须验签，公钥由 controller 下发或在发版时内置：
+# PROXY_AGENT_UPDATE_PUBKEY=
+# 需要 mTLS 时：
+# PROXY_AGENT_TLS_CERT=/etc/njust-proxy/agent.crt
+# PROXY_AGENT_TLS_KEY=/etc/njust-proxy/agent.key
+# PROXY_AGENT_TLS_CA=/etc/njust-proxy/agent-ca.crt
+EOF
+	chmod 0600 "${CONF_DIR}/agent.env"
+	chown root:root "${CONF_DIR}/agent.env"
+
+	echo "==> 安装二进制"
+	install_binary "$BINARY"
+
+	echo "==> 安装 systemd unit（agent）"
+	write_unit agent
+	systemctl daemon-reload
+	systemctl enable --now "$APP"
+
+	echo "==> agent ${NODE_ID} 已启动"
+	echo "    controller：${CONTROLLER_URL}"
+	echo "    本地状态：http://127.0.0.1:8098/status"
+	echo "    查看日志：journalctl -u ${APP} -f"
+	exit 0
+fi
+
 echo "==> 创建运行用户与目录"
 if ! id "$RUN_USER" >/dev/null 2>&1; then
 	useradd --system --home-dir "$STATE_DIR" --shell /usr/sbin/nologin "$RUN_USER"
@@ -222,6 +327,21 @@ else
 fi
 
 umask 022
+# 升级时不能整份覆盖：用户手工加过 TRUST_PROXY_HEADERS、PUBLIC_URL 之类的开关，
+# 覆盖后这些值会静默丢失，表现为「升级后来源 IP 又全变成 127.0.0.1」。
+if [ -f "${CONF_DIR}/proxy.env" ]; then
+	echo "    已存在 proxy.env，保留现有配置"
+	if ! grep -q '^PROXY_LOG_FILE=' "${CONF_DIR}/proxy.env"; then
+		cat >>"${CONF_DIR}/proxy.env" <<'APPEND'
+
+# 应用日志文件（按大小轮转）。留空则只写 stdout，由 journald 负责轮转。
+PROXY_LOG_FILE=/var/log/njust-proxy/proxy.log
+PROXY_LOG_MAX_MB=10
+PROXY_LOG_BACKUPS=5
+APPEND
+		echo "    已补充日志相关配置"
+	fi
+else
 cat >"${CONF_DIR}/proxy.env" <<EOF
 # 目标白名单：精确 origin / 域名后缀 / CIDR 三种写法可混用。
 PROXY_ALLOWED_TARGETS=${TARGETS}
@@ -233,13 +353,30 @@ PROXY_SESSION_TTL=12h
 PROXY_CREDENTIAL_TTL=1080h
 PROXY_MAX_SESSIONS=5000
 PROXY_MAX_STORE_ENTRIES=20000
-PROXY_RATE_LIMIT_PER_MINUTE=120
-PROXY_MAX_IN_FLIGHT=64
+# 会话限流按浏览器（cookie）算，不是按人；正常刷新一次会并发几十个请求，
+# 因此默认给到 10 次/秒。真正按人的限制在 PROXY_ACCOUNT_RATE_LIMIT。
+PROXY_RATE_LIMIT_PER_MINUTE=600
+PROXY_MAX_IN_FLIGHT=128
 PROXY_ADMIN_USER=${ADMIN_USER}
+
+# 生成 agent 一键安装命令时用的对外地址；留空则按后台请求的 Host 推断。
+PROXY_PUBLIC_URL=${PUBLIC_HOST:+https://${PUBLIC_HOST}}
+
+# 应用日志文件（按大小轮转）。留空则只写 stdout，由 journald 负责轮转。
+PROXY_LOG_FILE=/var/log/njust-proxy/proxy.log
+PROXY_LOG_MAX_MB=10
+PROXY_LOG_BACKUPS=5
 
 # 前面有自己的 nginx/Caddy 时打开，否则后台看到的来源 IP 全是 127.0.0.1。
 # PROXY_TRUST_PROXY_HEADERS=1
+
+# agent 升级：把 agent 二进制放到下面路径，配置目标版本与 Ed25519 签名。
+# agent 默认从 controller 的 /__agent__/artifact 下载，不依赖 GitHub 或镜像。
+# PROXY_AGENT_ARTIFACT=/var/lib/njust-proxy/njust-proxy-linux-amd64
+# PROXY_AGENT_TARGET_VERSION=v0.4.0
+# PROXY_AGENT_UPDATE_SIGNATURE=
 EOF
+fi
 chmod 0644 "${CONF_DIR}/proxy.env"
 
 echo "==> 安装二进制"
@@ -281,6 +418,8 @@ else
 	WAN_URL="https://<你的域名>/__admin__"
 	WAN_NOTE="（先按下一步配好反代；当前只监听 127.0.0.1，公网 IP 直连打不开）"
 fi
+ask_admin_restrict
+
 cat <<EOF
 
 部署完成。
