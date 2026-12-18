@@ -1544,6 +1544,9 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
     int startSection, {
     int? week,
   }) async {
+    // 长按课表时先把页面里可能残留的输入焦点收掉：新页面是新增课程，
+    // 不该带着上一处的焦点或键盘进去。
+    FocusManager.instance.primaryFocus?.unfocus();
     AppScope.of(context).diagnostics.addAction(
       '长按课表空白处',
       detail: '添加自定义课程（星期${dayIndex + 1}  第${startSection + 1}节起）',

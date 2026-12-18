@@ -328,6 +328,9 @@ class _CustomCourseEditorPageState extends State<CustomCourseEditorPage> {
 
   /// × / 返回键 / 手势返回都走这里：改过没保存时先问一句。
   Future<void> _handleExit() async {
+    // 先真正释放输入焦点。只让系统收起键盘的话，焦点还留在文本框上，
+    // 返回列表或下次进入页面时键盘会自己再弹一次。
+    FocusManager.instance.primaryFocus?.unfocus();
     final navigator = Navigator.of(context);
     if (!_dirty) {
       navigator.pop();
@@ -357,23 +360,36 @@ class _CustomCourseEditorPageState extends State<CustomCourseEditorPage> {
           title: Text(widget.initialCourse == null ? '添加课程' : '编辑课程'),
           backgroundColor: Colors.transparent,
         ),
-        body: ListView(
-          padding: EdgeInsets.fromLTRB(
-            16,
-            12,
-            16,
-            20 + bottomSafePadding(context),
-          ),
-          children: [
-            _CustomCourseEditorForm(
-              initialCourse: widget.initialCourse,
-              initialDayIndex: widget.initialDayIndex,
-              initialStartSection: widget.initialStartSection,
-              initialWeeks: widget.initialWeeks,
-              onSubmitted: (course) => Navigator.of(context).pop(course),
-              onDirtyChanged: (dirty) => _dirty = dirty,
+        body: GestureDetector(
+          // 卡片之间的空隙、列表空白处也要能收键盘。点输入框、按钮、下拉时
+          // 由更内层的手势获胜，这里只处理没人接手的空白区域。
+          behavior: HitTestBehavior.opaque,
+          onTap: () => FocusScope.of(context).unfocus(),
+          child: ListView(
+            // 手指一滚动就释放焦点，避免滚到「保存课程」后键盘仍在、
+            // 再点按钮时又弹一次。
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: EdgeInsets.fromLTRB(
+              16,
+              12,
+              16,
+              20 + bottomSafePadding(context),
             ),
-          ],
+            children: [
+              _CustomCourseEditorForm(
+                initialCourse: widget.initialCourse,
+                initialDayIndex: widget.initialDayIndex,
+                initialStartSection: widget.initialStartSection,
+                initialWeeks: widget.initialWeeks,
+                onSubmitted: (course) {
+                  // 退出路由前先收键盘，返回值与路由动画互不影响。
+                  FocusManager.instance.primaryFocus?.unfocus();
+                  Navigator.of(context).pop(course);
+                },
+                onDirtyChanged: (dirty) => _dirty = dirty,
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -415,6 +431,19 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
   late final TextEditingController _locationController;
   late final TextEditingController _teacherController;
   late final TextEditingController _weeksController;
+
+  // 每个输入框显式持有焦点节点：保存、返回、折叠选填区时可以直接释放它们，
+  // 也让「下一项」的焦点顺序与屏幕上的阅读顺序一致。
+  final FocusNode _titleFocus = FocusNode(debugLabel: 'course-title');
+  final FocusNode _locationFocus = FocusNode(debugLabel: 'course-location');
+  final FocusNode _teacherFocus = FocusNode(debugLabel: 'course-teacher');
+  final FocusNode _weeksFocus = FocusNode(debugLabel: 'course-weeks');
+  final FocusNode _noteFocus = FocusNode(debugLabel: 'course-note');
+  final FocusNode _noteWeekFocus = FocusNode(debugLabel: 'course-note-weeks');
+
+  /// 备注是唯一的选填长文本区。新增课程时默认收起，避免把地点、时间这些
+  /// 重要字段挤到屏幕外；编辑已有备注的课程时自动展开。
+  bool _showNotes = false;
 
   /// 已收集的备注条目：全学期一条 + 若干按周备注。
   final List<_NoteEntry> _noteEntries = [];
@@ -507,6 +536,7 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
         _noteEntries.add(_NoteEntry(text: entry.key, weeks: entry.value));
       }
     }
+    _showNotes = _noteEntries.isNotEmpty;
     _weeksController = TextEditingController(
       text: course != null
           ? viewModel.weeksToInput(course.activeWeeks)
@@ -540,28 +570,76 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
     _locationController.dispose();
     _teacherController.dispose();
     _weeksController.dispose();
+    for (final node in [
+      _titleFocus,
+      _locationFocus,
+      _teacherFocus,
+      _weeksFocus,
+      _noteFocus,
+      _noteWeekFocus,
+    ]) {
+      node.dispose();
+    }
     super.dispose();
+  }
+
+  /// 释放输入焦点，而不只是让系统把键盘藏起来。
+  void _dismissKeyboard() {
+    FocusManager.instance.primaryFocus?.unfocus();
   }
 
   @override
   Widget build(BuildContext context) {
+    // 地点与老师都按重要信息保留在主表单，不折叠、不降级；只把用户此前
+    // 填过的值做成「最近使用」的一键选项，省掉重复打字与输入法来回切换。
+    final recentLocations = _recentValues((course) => course.location);
+    final recentTeachers = _recentValues((course) => course.teacher);
     return Column(
       children: [
         _EditorCard(
           child: Column(
             children: [
-              _Field(controller: _titleController, label: '课程名称'),
+              _Field(
+                controller: _titleController,
+                focusNode: _titleFocus,
+                label: '课程名称',
+                textInputAction: TextInputAction.next,
+              ),
               const SizedBox(height: 14),
-              _buildNoteArea(),
-              const SizedBox(height: 14),
-              _Field(controller: _locationController, label: '上课地点'),
+              _Field(
+                controller: _locationController,
+                focusNode: _locationFocus,
+                label: '上课地点',
+                textInputAction: TextInputAction.next,
+              ),
+              if (recentLocations.isNotEmpty)
+                _RecentSuggestions(
+                  label: '最近地点',
+                  values: recentLocations,
+                  onSelected: (value) =>
+                      _applySuggestion(_locationController, value),
+                ),
               const SizedBox(height: 12),
-              _Field(controller: _teacherController, label: '上课老师'),
+              _Field(
+                controller: _teacherController,
+                focusNode: _teacherFocus,
+                label: '上课老师',
+                textInputAction: TextInputAction.next,
+              ),
+              if (recentTeachers.isNotEmpty)
+                _RecentSuggestions(
+                  label: '最近老师',
+                  values: recentTeachers,
+                  onSelected: (value) =>
+                      _applySuggestion(_teacherController, value),
+                ),
               const SizedBox(height: 12),
               _Field(
                 controller: _weeksController,
+                focusNode: _weeksFocus,
                 label: '上课周次',
                 hintText: '例如 1-8,10,12-16',
+                textInputAction: TextInputAction.done,
               ),
             ],
           ),
@@ -587,6 +665,8 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
             ],
           ),
         ),
+        const SizedBox(height: 14),
+        _buildNotesSection(),
         const SizedBox(height: 18),
         SizedBox(
           width: double.infinity,
@@ -601,6 +681,116 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
           ),
         ),
       ],
+    );
+  }
+
+  /// 从现有课程里取不重复的最近值，供地点、老师这类高频文本一键带入。
+  ///
+  /// 教务课程与自定义课程都算：用户手动补录的往往正是课表上已有的课。
+  /// 最多取 5 个，避免建议区比输入框本身还占地方。
+  List<String> _recentValues(String Function(CourseBlockData course) pick) {
+    final result = <String>[];
+    void collect(Iterable<CourseBlockData> courses) {
+      for (final course in courses) {
+        final value = pick(course).trim();
+        if (value.isNotEmpty && !result.contains(value)) {
+          result.add(value);
+          if (result.length >= 5) return;
+        }
+      }
+    }
+
+    collect(viewModel.customCourses);
+    if (result.length < 5) {
+      final schedule = AppScope.maybeOf(context)?.schedule;
+      if (schedule != null) collect(schedule.scheduleCourses);
+    }
+    return result;
+  }
+
+  /// 点「最近地点 / 最近老师」时直接写入输入框并收键盘。
+  ///
+  /// 这是替代打字，不是替换必填项：用户仍然可以正常输入任何新值。
+  void _applySuggestion(TextEditingController controller, String value) {
+    controller.value = TextEditingValue(
+      text: value,
+      selection: TextSelection.collapsed(offset: value.length),
+    );
+    _dismissKeyboard();
+  }
+
+  /// 备注是唯一的选填长文本区：标题行常驻，内容默认收起。
+  ///
+  /// 地点、老师、持续时间、周次都留在主表单里，不因为「精简」被藏起来。
+  Widget _buildNotesSection() {
+    final hasContent =
+        _noteEntries.isNotEmpty ||
+        _noteController.text.trim().isNotEmpty ||
+        _noteWeekController.text.trim().isNotEmpty;
+    final summary = _noteEntries.isNotEmpty
+        ? '已添加 ${_noteEntries.length} 条备注，点开可继续编辑'
+        : hasContent
+        ? '有尚未添加的备注草稿，点开继续填写'
+        : '全学期或按周备注，可不填';
+    final color = AppColors.textSecondary(context);
+    return _EditorCard(
+      child: Column(
+        children: [
+          InkWell(
+            key: const ValueKey('custom-course-notes-toggle'),
+            borderRadius: BorderRadius.circular(12),
+            onTap: () {
+              // 收起前先释放备注框的焦点，避免输入框被移出树后键盘还停着。
+              _dismissKeyboard();
+              setState(() => _showNotes = !_showNotes);
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.sticky_note_2_outlined,
+                    size: 20,
+                    color: AppColors.accentDeep(context),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '备注（选填）',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textPrimary(context),
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          summary,
+                          style: TextStyle(
+                            fontSize: 12,
+                            height: 1.4,
+                            color: color,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    _showNotes
+                        ? Icons.expand_less_rounded
+                        : Icons.expand_more_rounded,
+                    color: color,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (_showNotes) ...[const SizedBox(height: 14), _buildNoteArea()],
+        ],
+      ),
     );
   }
 
@@ -1163,6 +1353,9 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
   }
 
   Future<void> _submit() async {
+    // 点保存就结束输入：先释放焦点，再校验 / 弹提示 / 保存返回。
+    // 这样即便稍后弹出重叠确认框或保存失败提示，键盘也不会停在页面底部。
+    _dismissKeyboard();
     // 时刻不合法就不往下走：节次由时刻推出，时刻错了节次也没有意义。
     final timeError = _checkTime();
     if (timeError != null) {
@@ -1260,21 +1453,93 @@ class _EditorCard extends StatelessWidget {
 }
 
 class _Field extends StatelessWidget {
-  const _Field({required this.controller, required this.label, this.hintText});
+  const _Field({
+    required this.controller,
+    required this.label,
+    this.hintText,
+    this.focusNode,
+    this.textInputAction = TextInputAction.next,
+  });
 
   final TextEditingController controller;
   final String label;
   final String? hintText;
+  final FocusNode? focusNode;
+  final TextInputAction textInputAction;
 
   @override
   Widget build(BuildContext context) {
     return TextField(
       controller: controller,
+      focusNode: focusNode,
+      textInputAction: textInputAction,
+      // 与全项目统一的 AppTextField 同一口径：手机端点空白只收键盘不会
+      // 清焦点，切回页面时键盘会自己再弹出来。这里直接清掉焦点。
+      // 输入框之间共享 EditableText 的 TapRegion 组，所以点下一个输入框
+      // 不会被当成「外部点击」，不会出现键盘先收再弹的闪动。
+      onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
       style: AppFieldMetrics.textStyle(context),
       decoration: appFieldDecoration(
         context,
         labelText: label,
         hintText: hintText,
+      ),
+    );
+  }
+}
+
+/// 最近使用的地点 / 老师：点一下就带入输入框，仍可继续改或手动输入新值。
+class _RecentSuggestions extends StatelessWidget {
+  const _RecentSuggestions({
+    required this.label,
+    required this.values,
+    required this.onSelected,
+  });
+
+  final String label;
+  final List<String> values;
+  final ValueChanged<String> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = AppColors.accentDeep(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              color: AppColors.textSecondary(context),
+            ),
+          ),
+          for (final value in values)
+            ActionChip(
+              key: ValueKey('suggestion-$label-$value'),
+              visualDensity: VisualDensity.compact,
+              backgroundColor: AppColors.cardSoft(context),
+              side: BorderSide.none,
+              shape: const StadiumBorder(),
+              label: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 140),
+                child: Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: accent,
+                  ),
+                ),
+              ),
+              onPressed: () => onSelected(value),
+            ),
+        ],
       ),
     );
   }

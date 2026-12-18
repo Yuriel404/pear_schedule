@@ -120,6 +120,78 @@ void main() {
     await _switchUnit(tester, 1);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('点编辑页空白释放输入焦点并收起键盘，切到另一个输入框不收起', (tester) async {
+    await _pumpEditor(tester);
+    final titleField = tester.widget<EditableText>(
+      find.byType(EditableText).first,
+    );
+    await tester.tap(find.byType(TextField).first);
+    await tester.pump();
+    expect(titleField.focusNode.hasFocus, isTrue);
+    expect(tester.testTextInput.isVisible, isTrue);
+
+    // 标题栏在输入框之外，点它相当于用户点页面空白。
+    await tester.tap(find.text('添加课程'));
+    await tester.pump();
+    expect(titleField.focusNode.hasFocus, isFalse);
+    expect(tester.testTextInput.isVisible, isFalse);
+
+    // 两个输入框同属文本输入区域：切到地点框后焦点应直接落在新框，
+    // 不能被误判成「点了外部」而把键盘先关掉。
+    await tester.tap(find.byType(TextField).first);
+    await tester.pump();
+    await tester.tap(find.byType(TextField).at(1));
+    await tester.pump();
+    final locationField = tester.widget<EditableText>(
+      find.byType(EditableText).at(1),
+    );
+    expect(titleField.focusNode.hasFocus, isFalse);
+    expect(locationField.focusNode.hasFocus, isTrue);
+    expect(tester.testTextInput.isVisible, isTrue);
+  });
+
+  testWidgets('地点与持续时间常驻主表单，只有备注默认收起且可展开', (tester) async {
+    await _pumpEditor(tester);
+    expect(find.text('上课地点'), findsOneWidget);
+    expect(find.text('持续时长'), findsOneWidget);
+    expect(find.text('备注（选填）'), findsOneWidget);
+    expect(find.text('备注内容'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('custom-course-notes-toggle')));
+    await tester.pumpAndSettle();
+    expect(find.text('备注内容'), findsOneWidget);
+    expect(find.text('适用周次'), findsOneWidget);
+  });
+
+  testWidgets('已有的地点做成最近使用，一键带入且不弹键盘', (tester) async {
+    await _pumpEditor(
+      tester,
+      beforeOpen: (dependencies) async {
+        await dependencies.customCourses.addCustomCourse(
+          dependencies.customCourses.buildCourse(
+            title: '旧课程',
+            weeks: '1-16',
+            note: '',
+            location: '教2-101',
+            teacher: '张老师',
+            dayIndex: 0,
+            startSection: 0,
+            sectionCount: 2,
+          ),
+        );
+      },
+    );
+    final chip = find.byKey(const ValueKey('suggestion-最近地点-教2-101'));
+    expect(chip, findsOneWidget);
+    expect(tester.testTextInput.isVisible, isFalse);
+
+    await tester.tap(chip);
+    await tester.pump();
+    final location = tester.widget<TextField>(find.byType(TextField).at(1));
+    expect(location.controller!.text, '教2-101');
+    expect(tester.testTextInput.isVisible, isFalse);
+  });
 }
 
 Future<void> _pumpEditor(
@@ -127,6 +199,7 @@ Future<void> _pumpEditor(
   int? initialStartSection,
   Size size = const Size(400, 2200),
   void Function(CourseBlockData?)? onSaved,
+  Future<void> Function(AppDependencies dependencies)? beforeOpen,
 }) async {
   // 页高给足，避免时间区被 ListView 裁掉后点不到。
   tester.view.physicalSize = size;
@@ -140,6 +213,7 @@ Future<void> _pumpEditor(
   );
   addTearDown(dependencies.dispose);
   await dependencies.settingsRepository.restore();
+  await beforeOpen?.call(dependencies);
 
   await tester.pumpWidget(
     // AppScope 必须在 MaterialApp 之外：编辑器是新推的路由，它在 Navigator
