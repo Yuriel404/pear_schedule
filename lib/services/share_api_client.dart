@@ -105,6 +105,17 @@ class ShareApiClient {
       request.headers['Content-Type'] = 'application/json';
       // 仅用于限流分摊；服务端缺失或格式不合法时回退到按 IP 限流。
       request.headers['X-Client-Id'] = shareClientId;
+      final tokenProvider = ShareServiceEndpoints.accessTokenProvider;
+      if (tokenProvider != null) {
+        try {
+          final token = (await tokenProvider())?.trim() ?? '';
+          if (token.isNotEmpty) {
+            request.headers['Authorization'] = 'Bearer $token';
+          }
+        } catch (_) {
+          // 账号中心读取/刷新失败时仍发出请求，让服务端返回统一的登录提示。
+        }
+      }
       if (body != null) {
         request.body = jsonEncode(body);
       }

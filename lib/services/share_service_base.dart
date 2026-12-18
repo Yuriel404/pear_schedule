@@ -15,6 +15,10 @@ class ShareServiceEndpoints {
     defaultValue: 'https://share.njust.store',
   );
 
+  /// 账号中心 access_token 提供者；仅用于分享服务 API，不用于 S3 预签名请求。
+  /// 由 AccountCenterController 在应用启动时注册。
+  static Future<String?> Function()? accessTokenProvider;
+
   static bool get isConfigured => baseUrl.trim().isNotEmpty;
 }
 

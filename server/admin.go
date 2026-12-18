@@ -112,6 +112,10 @@ func (a *application) handleAdminPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *application) handleAdminLogin(w http.ResponseWriter, r *http.Request) {
+	if !a.allowRequest(r, "admin-login", 10) {
+		writeError(w, http.StatusTooManyRequests, "rate_limited", "登录尝试过于频繁，请稍后再试")
+		return
+	}
 	var request struct {
 		Token string `json:"token"`
 	}

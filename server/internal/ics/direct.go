@@ -71,6 +71,16 @@ func (s *Service) CompleteUpload(
 	ttl time.Duration,
 	owner, title, school, ip, userAgent, baseURL string,
 ) (*CreatedLink, error) {
+	return s.CompleteUploadAs(ctx, code, ttl, owner, title, school, ip, userAgent, baseURL, "", "")
+}
+
+// CompleteUploadAs 与 CompleteUpload 相同，同时记录可信用户中心身份。
+func (s *Service) CompleteUploadAs(
+	ctx context.Context,
+	code string,
+	ttl time.Duration,
+	owner, title, school, ip, userAgent, baseURL, userID, studentID string,
+) (*CreatedLink, error) {
 	if ttl <= 0 {
 		ttl = 60 * time.Minute
 	}
@@ -101,18 +111,20 @@ func (s *Service) CompleteUpload(
 	}
 	now := time.Now()
 	record := &Record{
-		Code:       code,
-		CreatedAt:  now.Unix(),
-		ExpiresAt:  now.Add(ttl).Unix(),
-		Owner:      truncateRunes(strings.TrimSpace(owner), 40),
-		Title:      truncateRunes(title, 60),
-		School:     truncateRunes(school, 60),
-		EventCount: eventCount,
-		Bytes:      len(data),
-		Backend:    backend.Name(),
-		ObjectKey:  objectKey,
-		CreatorIP:  ip,
-		UserAgent:  truncateRunes(userAgent, 200),
+		Code:           code,
+		CreatedAt:      now.Unix(),
+		ExpiresAt:      now.Add(ttl).Unix(),
+		Owner:          truncateRunes(strings.TrimSpace(owner), 40),
+		Title:          truncateRunes(title, 60),
+		School:         truncateRunes(school, 60),
+		EventCount:     eventCount,
+		Bytes:          len(data),
+		Backend:        backend.Name(),
+		ObjectKey:      objectKey,
+		CreatorIP:      ip,
+		UserAgent:      truncateRunes(userAgent, 200),
+		OwnerUserID:    userID,
+		OwnerStudentID: studentID,
 	}
 	if err := s.store.put(record); err != nil {
 		_ = backend.Delete(ctx, objectKey)

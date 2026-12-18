@@ -7,6 +7,7 @@ import 'account_center_endpoints.dart';
 import 'credential_obfuscation.dart';
 import 'pkce_state_storage.dart';
 import 'preferences_service.dart';
+import 'share_service_base.dart';
 import 'user_center_oauth.dart';
 import 'verify_account_service.dart';
 
@@ -50,7 +51,9 @@ class AccountCenterController extends ChangeNotifier {
     UserCenterOAuth? oauth,
   }) : _preferences = preferences,
        _verify = verify ?? VerifyAccountService(),
-       _oauth = oauth;
+       _oauth = oauth {
+    ShareServiceEndpoints.accessTokenProvider = _shareAccessToken;
+  }
 
   static const String verifyTokenKey = 'account_center.verify_token';
   static const String accessTokenKey = 'account_center.access_token';
@@ -104,6 +107,30 @@ class AccountCenterController extends ChangeNotifier {
 
   /// 是否已持有用户中心官方令牌。
   bool get hasUserCenterToken => (_accessToken ?? '').isNotEmpty;
+
+  /// 当前账号中心 access_token；未登录时为 null。
+  String? get accessToken => _accessToken;
+
+  /// 给分享服务提供 access_token；令牌接近过期或缺失时尝试静默刷新。
+  Future<String?> _shareAccessToken() async {
+    await restore();
+    var token = _accessToken ?? '';
+    final expiresAt = _claims?.expiresAt;
+    final expiring =
+        expiresAt != null &&
+        expiresAt.isBefore(
+          DateTime.now().toUtc().add(const Duration(seconds: 30)),
+        );
+    if ((token.isEmpty || expiring) && (_refreshToken ?? '').isNotEmpty) {
+      try {
+        await refreshUserCenterToken();
+        token = _accessToken ?? '';
+      } catch (_) {
+        // 刷新失败保留旧令牌/空令牌，由服务端返回登录失效提示。
+      }
+    }
+    return token.isEmpty ? null : token;
+  }
 
   /// 用户中心账号已登录，但令牌声明里还没有学籍绑定。
   bool get needsStudentVerification =>

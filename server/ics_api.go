@@ -79,12 +79,15 @@ func (a *application) handleIcsCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ttl := time.Duration(settings.IcsTTLMinutes) * time.Minute
+	identity := identityOf(r)
 	link, err := a.ics.Create(r.Context(), request.Payload, ics.CreateOptions{
-		Owner:   request.Owner,
-		TTL:     ttl,
-		IP:      ip,
-		UA:      r.UserAgent(),
-		BaseURL: a.baseURLOf(r),
+		Owner:     request.Owner,
+		TTL:       ttl,
+		IP:        ip,
+		UA:        r.UserAgent(),
+		UserID:    identity.Subject,
+		StudentID: identity.StudentID,
+		BaseURL:   a.baseURLOf(r),
 	})
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "ics_failed", err.Error())
@@ -164,8 +167,10 @@ func (a *application) handleIcsComplete(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	ttl := time.Duration(settings.IcsTTLMinutes) * time.Minute
-	link, err := a.ics.CompleteUpload(r.Context(), code, ttl,
-		request.Owner, request.Title, request.School, ip, r.UserAgent(), a.baseURLOf(r))
+	identity := identityOf(r)
+	link, err := a.ics.CompleteUploadAs(r.Context(), code, ttl,
+		request.Owner, request.Title, request.School, ip, r.UserAgent(), a.baseURLOf(r),
+		identity.Subject, identity.StudentID)
 	if err != nil {
 		switch {
 		case errors.Is(err, ics.ErrNotFound):

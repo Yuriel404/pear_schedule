@@ -14,6 +14,7 @@ import (
 	"njshare/internal/ics"
 	"njshare/internal/schedule"
 	"njshare/internal/share"
+	"njshare/internal/usercenter"
 	"njshare/internal/wakeup"
 )
 
@@ -88,10 +89,17 @@ func shareClientID(r *http.Request) string {
 // allowRequest 先按客户端标识限流，再叠加一层高阈值的 IP 兜底。
 // 客户端未携带标识时退回按 IP 限流。
 func (a *application) allowRequest(r *http.Request, action string, perMinute int) bool {
+	if a.limiter == nil {
+		return true
+	}
 	if perMinute < 1 {
 		perMinute = 1
 	}
-	if id := shareClientID(r); id != "" {
+	if identity, ok := usercenter.FromContext(r.Context()); ok && identity.Subject != "" {
+		if !a.limiter.allow(action+":user:"+identity.Subject, perMinute) {
+			return false
+		}
+	} else if id := shareClientID(r); id != "" {
 		if !a.limiter.allow(action+":client:"+id, perMinute) {
 			return false
 		}
@@ -162,7 +170,9 @@ func (a *application) handleCreateShare(w http.ResponseWriter, r *http.Request) 
 	request.Payload.CreatedAt = time.Now().UnixMilli()
 
 	ttl := time.Duration(settings.ShareTTLMinutes) * time.Minute
-	record, err := a.store.Create(request.Payload, ttl, request.Owner, ip, r.UserAgent())
+	identity := identityOf(r)
+	record, err := a.store.CreateAs(request.Payload, ttl, request.Owner, ip, r.UserAgent(),
+		identity.Subject, identity.StudentID)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_payload", err.Error())
 		return
@@ -271,8 +281,9 @@ func (a *application) handleCompleteShare(w http.ResponseWriter, r *http.Request
 		return
 	}
 	ttl := time.Duration(settings.ShareTTLMinutes) * time.Minute
-	record, err := a.store.CreateWithPayloadKey(r.Context(), code, &payload, ttl,
-		request.Owner, ip, r.UserAgent())
+	identity := identityOf(r)
+	record, err := a.store.CreateWithPayloadKeyAs(r.Context(), code, &payload, ttl,
+		request.Owner, ip, r.UserAgent(), identity.Subject, identity.StudentID)
 	if err != nil {
 		if errors.Is(err, share.ErrCodeExists) {
 			writeError(w, http.StatusConflict, "code_exists", "分享码已存在")

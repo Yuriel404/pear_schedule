@@ -12,6 +12,29 @@ void main() {
   ShareCodeService build(MockClient client) =>
       ShareCodeService(client: client, baseUrl: baseUrl);
 
+  test('分享服务 API 请求自动携带账号中心 Bearer 令牌', () async {
+    ShareServiceEndpoints.accessTokenProvider = () async => 'test-access-token';
+    addTearDown(() => ShareServiceEndpoints.accessTokenProvider = null);
+    String? authorization;
+    final service = build(
+      MockClient((request) async {
+        authorization = request.headers['Authorization'];
+        return http.Response(
+          jsonEncode({
+            'error': {'code': 'login_required', 'message': '请先登录'},
+          }),
+          401,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }),
+    );
+    await expectLater(
+      service.fetch('a' * 32),
+      throwsA(isA<ShareCodeException>()),
+    );
+    expect(authorization, 'Bearer test-access-token');
+  });
+
   test('正式构建默认分享服务地址为 share.njust.store', () {
     expect(ShareServiceEndpoints.baseUrl, 'https://share.njust.store');
     expect(ShareServiceEndpoints.isConfigured, isTrue);

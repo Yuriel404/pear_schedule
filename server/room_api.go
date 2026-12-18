@@ -93,6 +93,8 @@ func roomError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "nickname_taken", "昵称已被占用，换一个再试")
 	case errors.Is(err, room.ErrForbidden):
 		writeError(w, http.StatusForbidden, "room_forbidden", "没有权限执行该操作")
+	case errors.Is(err, room.ErrAlreadyJoined):
+		writeError(w, http.StatusConflict, "already_joined", "你已经在这个房间中")
 	default:
 		writeError(w, http.StatusBadRequest, "room_failed", err.Error())
 	}
@@ -113,11 +115,14 @@ func (a *application) handleRoomCreate(w http.ResponseWriter, r *http.Request) {
 	if err := readJSON(w, r, &request); err != nil {
 		return
 	}
+	identity := identityOf(r)
 	created, err := func() (*room.Created, error) {
 		if id := strings.TrimSpace(request.SnapshotUploadID); id != "" {
-			return a.rooms.CreateFromUpload(r.Context(), request.Nickname, id)
+			return a.rooms.CreateFromUploadAs(r.Context(), request.Nickname, id,
+				identity.Subject, identity.StudentID)
 		}
-		return a.rooms.Create(request.Nickname, request.Snapshot)
+		return a.rooms.CreateAs(request.Nickname, request.Snapshot,
+			identity.Subject, identity.StudentID)
 	}()
 	if err != nil {
 		roomError(w, err)
@@ -149,11 +154,14 @@ func (a *application) handleRoomJoin(w http.ResponseWriter, r *http.Request) {
 	if err := readJSON(w, r, &request); err != nil {
 		return
 	}
+	identity := identityOf(r)
 	created, err := func() (*room.Created, error) {
 		if id := strings.TrimSpace(request.SnapshotUploadID); id != "" {
-			return a.rooms.JoinFromUpload(r.Context(), code, request.Nickname, id)
+			return a.rooms.JoinFromUploadAs(r.Context(), code, request.Nickname, id,
+				identity.Subject, identity.StudentID)
 		}
-		return a.rooms.Join(code, request.Nickname, request.Snapshot)
+		return a.rooms.JoinAs(code, request.Nickname, request.Snapshot,
+			identity.Subject, identity.StudentID)
 	}()
 	if err != nil {
 		roomError(w, err)

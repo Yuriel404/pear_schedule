@@ -38,19 +38,21 @@ const MaxDirectPayloadBytes = 256 << 10
 
 // Record 是一条分享记录。Payload 只在读取/迁移兼容场景使用，数据库记录只保存 PayloadKey。
 type Record struct {
-	Code        string          `json:"code"`
-	CreatedAt   int64           `json:"createdAt"`
-	ExpiresAt   int64           `json:"expiresAt"`
-	Owner       string          `json:"owner,omitempty"`
-	Title       string          `json:"title,omitempty"`
-	CourseCount int             `json:"courseCount"`
-	Source      string          `json:"source,omitempty"`
-	Views       int             `json:"views"`
-	LastViewAt  int64           `json:"lastViewAt,omitempty"`
-	CreatorIP   string          `json:"creatorIp,omitempty"`
-	UserAgent   string          `json:"userAgent,omitempty"`
-	Payload     json.RawMessage `json:"payload,omitempty"`
-	PayloadKey  string          `json:"payloadKey,omitempty"`
+	Code           string          `json:"code"`
+	CreatedAt      int64           `json:"createdAt"`
+	ExpiresAt      int64           `json:"expiresAt"`
+	Owner          string          `json:"owner,omitempty"`
+	Title          string          `json:"title,omitempty"`
+	CourseCount    int             `json:"courseCount"`
+	Source         string          `json:"source,omitempty"`
+	Views          int             `json:"views"`
+	LastViewAt     int64           `json:"lastViewAt,omitempty"`
+	CreatorIP      string          `json:"creatorIp,omitempty"`
+	UserAgent      string          `json:"userAgent,omitempty"`
+	Payload        json.RawMessage `json:"payload,omitempty"`
+	PayloadKey     string          `json:"payloadKey,omitempty"`
+	OwnerUserID    string          `json:"-"`
+	OwnerStudentID string          `json:"-"`
 }
 
 // Summary 是列表视图，不含课表正文。
@@ -205,6 +207,11 @@ func (s *Store) DiscardUploadedPayload(ctx context.Context, code string) error {
 
 // CreateWithPayloadKey 保存服务端已校验的正文对象，并登记不含正文的分享元数据。
 func (s *Store) CreateWithPayloadKey(ctx context.Context, code string, payload *schedule.Payload, ttl time.Duration, owner, ip, userAgent string) (*Record, error) {
+	return s.CreateWithPayloadKeyAs(ctx, code, payload, ttl, owner, ip, userAgent, "", "")
+}
+
+// CreateWithPayloadKeyAs 与 CreateWithPayloadKey 相同，同时记录已登录用户身份。
+func (s *Store) CreateWithPayloadKeyAs(ctx context.Context, code string, payload *schedule.Payload, ttl time.Duration, owner, ip, userAgent, userID, studentID string) (*Record, error) {
 	payload.Normalize()
 	if err := payload.Validate(); err != nil {
 		return nil, err
@@ -219,8 +226,10 @@ func (s *Store) CreateWithPayloadKey(ctx context.Context, code string, payload *
 		Owner: truncateRunes(strings.TrimSpace(owner), 40),
 		Title: truncateRunes(payload.Title, 60), CourseCount: len(payload.Courses),
 		Source: payload.Source, CreatorIP: ip,
-		UserAgent:  truncateRunes(userAgent, 200),
-		PayloadKey: PayloadObjectKey(code),
+		UserAgent:      truncateRunes(userAgent, 200),
+		PayloadKey:     PayloadObjectKey(code),
+		OwnerUserID:    userID,
+		OwnerStudentID: studentID,
 	}
 	if err := s.insertWithPayload(ctx, record, body); err != nil {
 		return nil, err
@@ -250,11 +259,13 @@ func (s *Store) insertWithPayload(ctx context.Context, record *Record, payload [
 	}
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO shares (code, created_at, expires_at, owner, title, course_count,
-			source, views, last_view_at, creator_ip, user_agent, payload_key)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			source, views, last_view_at, creator_ip, user_agent, payload_key,
+			owner_user_id, owner_student_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		record.Code, record.CreatedAt, record.ExpiresAt, record.Owner, record.Title,
 		record.CourseCount, record.Source, record.Views, record.LastViewAt,
-		record.CreatorIP, record.UserAgent, record.PayloadKey); err != nil {
+		record.CreatorIP, record.UserAgent, record.PayloadKey,
+		record.OwnerUserID, record.OwnerStudentID); err != nil {
 		_ = backend.Delete(ctx, record.PayloadKey)
 		return err
 	}
@@ -268,11 +279,13 @@ func (s *Store) insertWithPayload(ctx context.Context, record *Record, payload [
 func (s *Store) insertRecord(ctx context.Context, record *Record) error {
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO shares (code, created_at, expires_at, owner, title, course_count,
-			source, views, last_view_at, creator_ip, user_agent, payload_key)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			source, views, last_view_at, creator_ip, user_agent, payload_key,
+			owner_user_id, owner_student_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		record.Code, record.CreatedAt, record.ExpiresAt, record.Owner, record.Title,
 		record.CourseCount, record.Source, record.Views, record.LastViewAt,
-		record.CreatorIP, record.UserAgent, record.PayloadKey)
+		record.CreatorIP, record.UserAgent, record.PayloadKey,
+		record.OwnerUserID, record.OwnerStudentID)
 	if isUniqueConstraint(err) {
 		return ErrCodeExists
 	}
@@ -337,6 +350,11 @@ func newCode() (string, error) {
 
 // Create 保存一次分享，返回记录（正文写入对象存储）。
 func (s *Store) Create(payload *schedule.Payload, ttl time.Duration, owner, ip, userAgent string) (*Record, error) {
+	return s.CreateAs(payload, ttl, owner, ip, userAgent, "", "")
+}
+
+// CreateAs 保存一次带可信身份的分享；owner 仍是客户端可选的展示名。
+func (s *Store) CreateAs(payload *schedule.Payload, ttl time.Duration, owner, ip, userAgent, userID, studentID string) (*Record, error) {
 	payload.Normalize()
 	if err := payload.Validate(); err != nil {
 		return nil, err
@@ -355,8 +373,10 @@ func (s *Store) Create(payload *schedule.Payload, ttl time.Duration, owner, ip, 
 		Owner: truncateRunes(strings.TrimSpace(owner), 40),
 		Title: truncateRunes(payload.Title, 60), CourseCount: len(payload.Courses),
 		Source: payload.Source, CreatorIP: ip,
-		UserAgent:  truncateRunes(userAgent, 200),
-		PayloadKey: PayloadObjectKey(code),
+		UserAgent:      truncateRunes(userAgent, 200),
+		PayloadKey:     PayloadObjectKey(code),
+		OwnerUserID:    userID,
+		OwnerStudentID: studentID,
 	}
 	if err := s.insertWithPayload(context.Background(), record, body); err != nil {
 		return nil, err
@@ -370,6 +390,7 @@ func scanRecord(scanner interface{ Scan(...any) error }) (*Record, error) {
 		&record.Code, &record.CreatedAt, &record.ExpiresAt, &record.Owner,
 		&record.Title, &record.CourseCount, &record.Source, &record.Views,
 		&record.LastViewAt, &record.CreatorIP, &record.UserAgent, &record.PayloadKey,
+		&record.OwnerUserID, &record.OwnerStudentID,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
@@ -381,7 +402,7 @@ func scanRecord(scanner interface{ Scan(...any) error }) (*Record, error) {
 }
 
 const shareColumns = `code, created_at, expires_at, owner, title, course_count, source,
-	views, last_view_at, creator_ip, user_agent, payload_key`
+	views, last_view_at, creator_ip, user_agent, payload_key, owner_user_id, owner_student_id`
 
 // Get 读取一条记录并原子累加浏览次数。
 func (s *Store) Get(code string) (*Record, error) {

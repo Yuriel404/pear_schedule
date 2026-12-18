@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -20,7 +22,17 @@ import (
 	"njshare/internal/ics"
 	"njshare/internal/room"
 	"njshare/internal/share"
+	"njshare/internal/usercenter"
 )
+
+type directTestVerifier struct{}
+
+func (directTestVerifier) Verify(ctx context.Context, token string) (usercenter.Identity, error) {
+	if token != "test-token" {
+		return usercenter.Identity{}, errors.New("bad token")
+	}
+	return usercenter.Identity{Subject: "test-subject", StudentID: "2026000001", DisplayName: "测试同学"}, nil
+}
 
 func fakeS3ForDirectTest(t *testing.T) (*httptest.Server, map[string][]byte, *sync.Mutex) {
 	t.Helper()
@@ -151,12 +163,13 @@ func TestDirectShareAndRoomHTTPFlow(t *testing.T) {
 		t.Fatalf("创建日历服务失败：%v", err)
 	}
 	app := &application{
-		store:    shareStore,
-		settings: settings,
-		audit:    audit,
-		rooms:    roomService,
-		ics:      icsService,
-		limiter:  newLimiter(),
+		store:      shareStore,
+		settings:   settings,
+		audit:      audit,
+		rooms:      roomService,
+		ics:        icsService,
+		userCenter: directTestVerifier{},
+		limiter:    newLimiter(),
 	}
 	httpServer := httptest.NewServer(app.routes())
 	defer httpServer.Close()
@@ -165,7 +178,10 @@ func TestDirectShareAndRoomHTTPFlow(t *testing.T) {
 	postJSON := func(url string, body any, target any) int {
 		t.Helper()
 		raw, _ := json.Marshal(body)
-		response, err := client.Post(url, "application/json", bytes.NewReader(raw))
+		request, _ := http.NewRequest(http.MethodPost, url, bytes.NewReader(raw))
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Authorization", "Bearer test-token")
+		response, err := client.Do(request)
 		if err != nil {
 			t.Fatalf("POST %s 失败：%v", url, err)
 		}
@@ -204,7 +220,11 @@ func TestDirectShareAndRoomHTTPFlow(t *testing.T) {
 	}
 	getJSON := func(url string) map[string]any {
 		t.Helper()
-		response, err := client.Get(url)
+		request, _ := http.NewRequest(http.MethodGet, url, nil)
+		if strings.HasPrefix(url, httpServer.URL) {
+			request.Header.Set("Authorization", "Bearer test-token")
+		}
+		response, err := client.Do(request)
 		if err != nil {
 			t.Fatalf("GET %s 失败：%v", url, err)
 		}

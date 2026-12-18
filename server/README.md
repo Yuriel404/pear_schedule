@@ -33,6 +33,9 @@ bcrypt 哈希后写入 SQLite 的 `admin_users` 表，明文不落配置文件�
 | `ADDR` | `:8080` | 监听地址 |
 | `DATA_DIR` | `./data` | 数据目录 |
 | `ADMIN_TOKEN` | 空 | 管理口令引导/重置值（首次启动必填一次）；只用于写入 SQLite 的 bcrypt 哈希，之后可移除 |
+| `USER_CENTER_ISSUER` | `https://auth2.njust.store` | 梨课程用户中心（Casdoor）Issuer |
+| `USER_CENTER_CLIENT_ID` | `c42fd7e2a1dca9af833a` | 客户端已使用的用户中心应用 Client ID，即验签 audience |
+| `USER_CENTER_JWKS_ADDR` | 空 | 可选，服务器经 CDN 访问 JWKS 超时时直连源站地址（如 `ORIGIN_HOST:443`），仍校验用户中心域名证书；仅部署环境配置，程序不含固定 IP |
 | `WAKEUP_API_HOST` | `https://api.wakeup.fun` | WakeUp 接口地址 |
 | `WAKEUP_ANTISPAM_HOST` | 同 `WAKEUP_API_HOST` | anti-spam 地址 |
 | `WAKEUP_ANDROID_ID` | `0000000000000000` | 请求使用的设备标识 |
@@ -63,6 +66,23 @@ S3 模式下，`POST /api/v1/ics/shares` 会优先直接返回对象存储链接
 本服务。`/s/<code>.ics` 保留为兼容入口，会 302 到同一个直链。没有公开域名时，
 每次创建/打开短链都会重新签发短期预签名地址，过期后由清理协程删除对象。
 
+## 用户中心登录校验
+
+分享码、房间、日历短链的写接口，以及全部房间接口，要求：
+
+```http
+Authorization: Bearer <梨课程用户中心 access_token>
+```
+
+服务端用 `https://auth2.njust.store/.well-known/jwks` 本地验证 RS256 JWT，断言
+`iss`、`aud`、`exp`、`tag == "verified_student"`、`properties.student_id` 非空。
+不使用 `/api/userinfo`，也不调用 `verify.njust.store`。已验证的用户 ID/学号写入
+SQLite 的 `owner_user_id`、`owner_student_id`、`room_members.user_id`、
+`room_members.student_id`；客户端可填的 owner/nickname 仍只作展示名。
+
+分享码读取和 `/s/<code>.ics` 保持匿名，方便收件人打开；房间读取也要求登录。
+同一已验证用户在同一房间只占一个席位。
+
 ## 分享码与房间直传
 
 内容存储为 S3 时，客户端优先直传/直下正文与快照：
@@ -88,7 +108,7 @@ S3 模式下，`POST /api/v1/ics/shares` 会优先直接返回对象存储链接
 - 给临时上传前缀（`uploads/` 等）配置生命周期规则，例如 24 小时后自动删除。
 - S3 CORS 的 `AllowedOrigins` 只填实际业务域名，`AllowedHeaders` 允许
   `Content-Type`，`AllowedMethods` 只开 `POST`（公开读对象另需 `GET`）。
-- 上传入口当前仍为匿名接口，公网部署建议增加账号、人机验证或网关全局配额。
+- 上传入口要求已验证学生 access_token，仍需保留账号/网关限流与全局配额。
 - 使用内容存储需要 S3 密钥具备 `ListObjectsV2` 权限。
 
 同一份 S3 配置还可以用于保存分享码、分享正文和房间快照：在「分享码与房间内容存储方式」
@@ -128,9 +148,9 @@ DELETE /api/v1/rooms/{code}                       {"token":"","memberId":""}
 
 默认 12 小时有效、最多 12 人。房主可移除成员或解散；房主退出时房主身份转给最早加入的成员。
 
-限流优先按请求头 `X-Client-Id`（32 位十六进制，由客户端每次启动随机生成，仅用于限流分摊）计算；
-缺失或格式不合法时回退到客户端 IP。另保留一层额度为单客户端 100 倍的 IP 兜底上限，
-避免共享校园网出口的数百名学生共用同一份低配额。
+房间接口要求用户中心登录。限流对已验证请求按用户 ID（JWT `sub`）计数，并叠加 IM
+出口 IP 的 100 倍兜底上限；未登录的公开读取仍按 `X-Client-Id` 分摊（该头仅用于限流
+分摊，不作为身份凭证）。
 
 ## 测试
 

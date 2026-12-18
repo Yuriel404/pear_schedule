@@ -39,6 +39,8 @@ var (
 	ErrNicknameTaken = errors.New("room: 昵称已被占用，换一个再试")
 	// ErrForbidden 表示令牌或房主权限不匹配。
 	ErrForbidden = errors.New("room: 没有权限执行该操作")
+	// ErrAlreadyJoined 表示同一已验证账号已经占用了一个成员席位。
+	ErrAlreadyJoined = errors.New("room: 你已经在这个房间中")
 )
 
 // Snapshot 是成员上传的课表快照，结构由客户端定义，服务端只做浅校验。
@@ -66,6 +68,8 @@ type Member struct {
 	TokenHash   string   `json:"tokenHash"`
 	Snapshot    Snapshot `json:"snapshot"`
 	SnapshotKey string   `json:"snapshotKey,omitempty"`
+	UserID      string   `json:"-"`
+	StudentID   string   `json:"-"`
 }
 
 // Room 是一个房间。
@@ -467,7 +471,7 @@ func (s *Service) loadPublicRoom(ctx context.Context, code string) (*PublicRoom,
 		return nil, err
 	}
 	rows, err := s.store.db.QueryContext(ctx, `
-		SELECT id, nickname, joined_at, updated_at, token_hash, snapshot_key
+		SELECT id, nickname, joined_at, updated_at, token_hash, snapshot_key, user_id, student_id
 		FROM room_members WHERE room_code = ? ORDER BY joined_at ASC, rowid ASC`, code)
 	if err != nil {
 		return nil, err
@@ -477,7 +481,8 @@ func (s *Service) loadPublicRoom(ctx context.Context, code string) (*PublicRoom,
 	for rows.Next() {
 		var member Member
 		if err := rows.Scan(&member.ID, &member.Nickname, &member.JoinedAt,
-			&member.UpdatedAt, &member.TokenHash, &member.SnapshotKey); err != nil {
+			&member.UpdatedAt, &member.TokenHash, &member.SnapshotKey,
+			&member.UserID, &member.StudentID); err != nil {
 			return nil, err
 		}
 		value.Members = append(value.Members, member)
@@ -491,6 +496,11 @@ func (s *Service) loadPublicRoom(ctx context.Context, code string) (*PublicRoom,
 
 // Create 新建房间，创建者自动成为第一位成员。
 func (s *Service) Create(nickname string, snapshot Snapshot) (*Created, error) {
+	return s.CreateAs(nickname, snapshot, "", "")
+}
+
+// CreateAs 新建房间并记录已验证的创建者身份。
+func (s *Service) CreateAs(nickname string, snapshot Snapshot, userID, studentID string) (*Created, error) {
 	nickname, err := normalizeNickname(nickname)
 	if err != nil {
 		return nil, err
@@ -502,7 +512,7 @@ func (s *Service) Create(nickname string, snapshot Snapshot) (*Created, error) {
 	if err != nil {
 		return nil, err
 	}
-	created, err := s.create(context.Background(), nickname, snapshotKey)
+	created, err := s.create(context.Background(), nickname, snapshotKey, userID, studentID)
 	if err != nil {
 		s.store.deleteSnapshot(context.Background(), snapshotKey)
 		return nil, err
@@ -512,11 +522,16 @@ func (s *Service) Create(nickname string, snapshot Snapshot) (*Created, error) {
 
 // CreateFromUpload 使用客户端直接上传到对象存储的快照创建房间。
 func (s *Service) CreateFromUpload(ctx context.Context, nickname, uploadID string) (*Created, error) {
+	return s.CreateFromUploadAs(ctx, nickname, uploadID, "", "")
+}
+
+// CreateFromUploadAs 与 CreateFromUpload 相同，同时记录已验证的创建者身份。
+func (s *Service) CreateFromUploadAs(ctx context.Context, nickname, uploadID, userID, studentID string) (*Created, error) {
 	_, key, err := s.loadUploadedSnapshot(ctx, uploadID)
 	if err != nil {
 		return nil, err
 	}
-	created, err := s.create(ctx, nickname, key)
+	created, err := s.create(ctx, nickname, key, userID, studentID)
 	if err != nil {
 		s.store.deleteSnapshot(ctx, key)
 		return nil, err
@@ -524,7 +539,7 @@ func (s *Service) CreateFromUpload(ctx context.Context, nickname, uploadID strin
 	return created, nil
 }
 
-func (s *Service) create(ctx context.Context, nickname, snapshotKey string) (*Created, error) {
+func (s *Service) create(ctx context.Context, nickname, snapshotKey, userID, studentID string) (*Created, error) {
 	nickname, err := normalizeNickname(nickname)
 	if err != nil {
 		return nil, err
@@ -549,8 +564,9 @@ func (s *Service) create(ctx context.Context, nickname, snapshotKey string) (*Cr
 			return nil, err
 		}
 		_, err = tx.ExecContext(ctx,
-			`INSERT INTO rooms (code, created_at, expires_at, owner_id) VALUES (?, ?, ?, ?)`,
-			code, now.Unix(), expiresAt, memberID)
+			`INSERT INTO rooms (code, created_at, expires_at, owner_id, owner_user_id, owner_student_id)
+			VALUES (?, ?, ?, ?, ?, ?)`,
+			code, now.Unix(), expiresAt, memberID, userID, studentID)
 		if isUniqueViolation(err) {
 			_ = tx.Rollback()
 			continue
@@ -561,8 +577,9 @@ func (s *Service) create(ctx context.Context, nickname, snapshotKey string) (*Cr
 		}
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO room_members (room_code, id, nickname, joined_at, updated_at,
-				token_hash, snapshot_key) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			code, memberID, nickname, now.Unix(), now.Unix(), hashToken(token), snapshotKey); err != nil {
+				token_hash, snapshot_key, user_id, student_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			code, memberID, nickname, now.Unix(), now.Unix(), hashToken(token), snapshotKey,
+			userID, studentID); err != nil {
 			_ = tx.Rollback()
 			return nil, err
 		}
@@ -580,6 +597,11 @@ func (s *Service) create(ctx context.Context, nickname, snapshotKey string) (*Cr
 
 // Join 加入房间。
 func (s *Service) Join(code, nickname string, snapshot Snapshot) (*Created, error) {
+	return s.JoinAs(code, nickname, snapshot, "", "")
+}
+
+// JoinAs 加入房间并记录已验证的成员身份。
+func (s *Service) JoinAs(code, nickname string, snapshot Snapshot, userID, studentID string) (*Created, error) {
 	code = strings.TrimSpace(code)
 	if !isRoomCode(code) {
 		return nil, ErrNotFound
@@ -595,7 +617,7 @@ func (s *Service) Join(code, nickname string, snapshot Snapshot) (*Created, erro
 	if err != nil {
 		return nil, err
 	}
-	created, err := s.join(context.Background(), code, nickname, snapshotKey)
+	created, err := s.join(context.Background(), code, nickname, snapshotKey, userID, studentID)
 	if err != nil {
 		s.store.deleteSnapshot(context.Background(), snapshotKey)
 		return nil, err
@@ -605,11 +627,16 @@ func (s *Service) Join(code, nickname string, snapshot Snapshot) (*Created, erro
 
 // JoinFromUpload 使用客户端直接上传到对象存储的快照加入房间。
 func (s *Service) JoinFromUpload(ctx context.Context, code, nickname, uploadID string) (*Created, error) {
+	return s.JoinFromUploadAs(ctx, code, nickname, uploadID, "", "")
+}
+
+// JoinFromUploadAs 与 JoinFromUpload 相同，同时记录已验证的成员身份。
+func (s *Service) JoinFromUploadAs(ctx context.Context, code, nickname, uploadID, userID, studentID string) (*Created, error) {
 	_, key, err := s.loadUploadedSnapshot(ctx, uploadID)
 	if err != nil {
 		return nil, err
 	}
-	created, err := s.join(ctx, code, nickname, key)
+	created, err := s.join(ctx, code, nickname, key, userID, studentID)
 	if err != nil {
 		s.store.deleteSnapshot(ctx, key)
 		return nil, err
@@ -617,7 +644,7 @@ func (s *Service) JoinFromUpload(ctx context.Context, code, nickname, uploadID s
 	return created, nil
 }
 
-func (s *Service) join(ctx context.Context, code, nickname, snapshotKey string) (*Created, error) {
+func (s *Service) join(ctx context.Context, code, nickname, snapshotKey, userID, studentID string) (*Created, error) {
 	code = strings.TrimSpace(code)
 	if !isRoomCode(code) {
 		return nil, ErrNotFound
@@ -675,12 +702,28 @@ func (s *Service) join(ctx context.Context, code, nickname, snapshotKey string) 
 		_ = tx.Rollback()
 		return nil, err
 	}
+	if userID != "" {
+		err = tx.QueryRowContext(ctx,
+			`SELECT 1 FROM room_members WHERE room_code = ? AND user_id = ?`, code, userID).Scan(&one)
+		if err == nil {
+			_ = tx.Rollback()
+			return nil, ErrAlreadyJoined
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			_ = tx.Rollback()
+			return nil, err
+		}
+	}
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO room_members (room_code, id, nickname, joined_at, updated_at,
-			token_hash, snapshot_key) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		code, memberID, nickname, now.Unix(), now.Unix(), hashToken(token), snapshotKey)
+			token_hash, snapshot_key, user_id, student_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		code, memberID, nickname, now.Unix(), now.Unix(), hashToken(token), snapshotKey,
+		userID, studentID)
 	if isUniqueViolation(err) {
 		_ = tx.Rollback()
+		if strings.Contains(strings.ToLower(err.Error()), "user_id") {
+			return nil, ErrAlreadyJoined
+		}
 		return nil, ErrNicknameTaken
 	}
 	if err != nil {
@@ -923,15 +966,17 @@ func (s *Service) Leave(code, memberID, token string) error {
 		return nil
 	}
 	if ownerID == memberID {
-		var nextOwner string
+		var nextOwner, nextUserID, nextStudentID string
 		if err := tx.QueryRowContext(ctx, `
-			SELECT id FROM room_members WHERE room_code = ?
-			ORDER BY joined_at ASC, rowid ASC LIMIT 1`, code).Scan(&nextOwner); err != nil {
+			SELECT id, user_id, student_id FROM room_members WHERE room_code = ?
+			ORDER BY joined_at ASC, rowid ASC LIMIT 1`, code).
+			Scan(&nextOwner, &nextUserID, &nextStudentID); err != nil {
 			_ = tx.Rollback()
 			return err
 		}
 		if _, err := tx.ExecContext(ctx,
-			`UPDATE rooms SET owner_id = ? WHERE code = ?`, nextOwner, code); err != nil {
+			`UPDATE rooms SET owner_id = ?, owner_user_id = ?, owner_student_id = ? WHERE code = ?`,
+			nextOwner, nextUserID, nextStudentID, code); err != nil {
 			_ = tx.Rollback()
 			return err
 		}

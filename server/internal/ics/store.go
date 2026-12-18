@@ -21,21 +21,23 @@ var ErrNotFound = errors.New("ics: 短链不存在或已过期")
 
 // Record 是一条 .ics 短链的元数据。文件本体在存储后端，这里只记索引。
 type Record struct {
-	Code       string   `json:"code"`
-	CreatedAt  int64    `json:"createdAt"`
-	ExpiresAt  int64    `json:"expiresAt"`
-	Owner      string   `json:"owner,omitempty"`
-	Title      string   `json:"title,omitempty"`
-	School     string   `json:"school,omitempty"`
-	EventCount int      `json:"eventCount"`
-	Bytes      int      `json:"bytes"`
-	Backend    string   `json:"backend"`
-	ObjectKey  string   `json:"objectKey"`
-	Views      int      `json:"views"`
-	LastViewAt int64    `json:"lastViewAt,omitempty"`
-	CreatorIP  string   `json:"creatorIp,omitempty"`
-	UserAgent  string   `json:"userAgent,omitempty"`
-	Warnings   []string `json:"warnings,omitempty"`
+	Code           string   `json:"code"`
+	CreatedAt      int64    `json:"createdAt"`
+	ExpiresAt      int64    `json:"expiresAt"`
+	Owner          string   `json:"owner,omitempty"`
+	Title          string   `json:"title,omitempty"`
+	School         string   `json:"school,omitempty"`
+	EventCount     int      `json:"eventCount"`
+	Bytes          int      `json:"bytes"`
+	Backend        string   `json:"backend"`
+	ObjectKey      string   `json:"objectKey"`
+	Views          int      `json:"views"`
+	LastViewAt     int64    `json:"lastViewAt,omitempty"`
+	CreatorIP      string   `json:"creatorIp,omitempty"`
+	UserAgent      string   `json:"userAgent,omitempty"`
+	Warnings       []string `json:"warnings,omitempty"`
+	OwnerUserID    string   `json:"-"`
+	OwnerStudentID string   `json:"-"`
 }
 
 // Summary 是列表视图。
@@ -117,22 +119,25 @@ func (s *Store) put(record *Record) error {
 	_, err = s.db.Exec(`
 		INSERT INTO ics_links (code, created_at, expires_at, owner, title, school,
 			event_count, bytes, backend, object_key, views, last_view_at,
-			creator_ip, user_agent, warnings_json)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			creator_ip, user_agent, warnings_json, owner_user_id, owner_student_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(code) DO UPDATE SET
 			expires_at = excluded.expires_at, owner = excluded.owner, title = excluded.title,
 			school = excluded.school, event_count = excluded.event_count, bytes = excluded.bytes,
 			backend = excluded.backend, object_key = excluded.object_key, views = excluded.views,
 			last_view_at = excluded.last_view_at, creator_ip = excluded.creator_ip,
-			user_agent = excluded.user_agent, warnings_json = excluded.warnings_json`,
+			user_agent = excluded.user_agent, warnings_json = excluded.warnings_json,
+			owner_user_id = excluded.owner_user_id, owner_student_id = excluded.owner_student_id`,
 		record.Code, record.CreatedAt, record.ExpiresAt, record.Owner, record.Title,
 		record.School, record.EventCount, record.Bytes, record.Backend, record.ObjectKey,
-		record.Views, record.LastViewAt, record.CreatorIP, record.UserAgent, string(warnings))
+		record.Views, record.LastViewAt, record.CreatorIP, record.UserAgent, string(warnings),
+		record.OwnerUserID, record.OwnerStudentID)
 	return err
 }
 
 const icsColumns = `code, created_at, expires_at, owner, title, school, event_count,
-	bytes, backend, object_key, views, last_view_at, creator_ip, user_agent, warnings_json`
+	bytes, backend, object_key, views, last_view_at, creator_ip, user_agent, warnings_json,
+	owner_user_id, owner_student_id`
 
 func scanICSRecord(scanner interface{ Scan(...any) error }) (*Record, error) {
 	record := &Record{}
@@ -140,7 +145,7 @@ func scanICSRecord(scanner interface{ Scan(...any) error }) (*Record, error) {
 	err := scanner.Scan(&record.Code, &record.CreatedAt, &record.ExpiresAt, &record.Owner,
 		&record.Title, &record.School, &record.EventCount, &record.Bytes, &record.Backend,
 		&record.ObjectKey, &record.Views, &record.LastViewAt, &record.CreatorIP,
-		&record.UserAgent, &warnings)
+		&record.UserAgent, &warnings, &record.OwnerUserID, &record.OwnerStudentID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -312,6 +317,9 @@ type CreateOptions struct {
 	TTL   time.Duration
 	IP    string
 	UA    string
+	// UserID/StudentID 是已验证的用户中心身份；匿名调用方留空。
+	UserID    string
+	StudentID string
 	// BaseURL 用于拼出对外短链，形如 https://share.example.com。
 	BaseURL string
 }
@@ -357,19 +365,21 @@ func (s *Service) Create(ctx context.Context, payload *schedule.Payload, options
 	}
 	now := time.Now()
 	record := &Record{
-		Code:       code,
-		CreatedAt:  now.Unix(),
-		ExpiresAt:  now.Add(options.TTL).Unix(),
-		Owner:      truncateRunes(strings.TrimSpace(options.Owner), 40),
-		Title:      truncateRunes(payload.Title, 60),
-		School:     truncateRunes(payload.School, 60),
-		EventCount: rendered.Events,
-		Bytes:      len(rendered.Data),
-		Backend:    backend.Name(),
-		ObjectKey:  objectKey,
-		CreatorIP:  options.IP,
-		UserAgent:  truncateRunes(options.UA, 200),
-		Warnings:   rendered.Warnings,
+		Code:           code,
+		CreatedAt:      now.Unix(),
+		ExpiresAt:      now.Add(options.TTL).Unix(),
+		Owner:          truncateRunes(strings.TrimSpace(options.Owner), 40),
+		Title:          truncateRunes(payload.Title, 60),
+		School:         truncateRunes(payload.School, 60),
+		EventCount:     rendered.Events,
+		Bytes:          len(rendered.Data),
+		Backend:        backend.Name(),
+		ObjectKey:      objectKey,
+		CreatorIP:      options.IP,
+		UserAgent:      truncateRunes(options.UA, 200),
+		Warnings:       rendered.Warnings,
+		OwnerUserID:    options.UserID,
+		OwnerStudentID: options.StudentID,
 	}
 	if err := s.store.put(record); err != nil {
 		_ = backend.Delete(ctx, objectKey)
