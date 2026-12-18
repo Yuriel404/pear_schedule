@@ -238,10 +238,14 @@ class AppDependencies {
       createTeacherDirectoryStore(preferences),
       demoSession: demoSession,
     );
-    // 考试 / 成绩「新增提醒」的判定与去重；与账号无关，全局一份。
+    // 考试 / 成绩「新增提醒」的判定与去重。成绩快照按学号分档：当前学号
+    // 由账号仓库注入，换号后各比各的，不会把 A 的成绩当成 B 的“已移除”。
     // 要在 session 之前建好：SessionActions.restoreCaches 结束时会用它把
     // 本地缓存登记为提醒基线。
-    alerts = ExamScoreAlertService(preferences);
+    alerts = ExamScoreAlertService(
+      preferences,
+      studentIdProvider: () => account.lastLoginStudentId,
+    );
     // 系统通知（考试安排、成绩出分）；平台不支持时自动静默。
     notifications = AppNotificationService(diagnostics: diagnostics);
     // 后台周期检查（考试 / 成绩）的注册状态机：它只负责"注册还是取消"，

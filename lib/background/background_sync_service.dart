@@ -553,9 +553,13 @@ class BackgroundSyncService {
     await _writeScores(latest);
 
     // 不看学期、不看分数排名：整张表相对上次多了什么、少了什么，就是变动。
+    // 快照归属本次查询所用账号的学号：异步写入时即使账号已切换，也不会把
+    // 上一个学号的成绩写进新学号的分档。
+    final studentId = _account.lastLoginStudentId ?? '';
     final changes = await _alerts.pendingScoreChanges(
       latest,
       slot: ScoreAlertSlot.notification,
+      studentId: studentId,
     );
     if (changes.isEmpty) {
       return null;
@@ -569,6 +573,7 @@ class BackgroundSyncService {
       await _alerts.markScoreChangesHandled(
         latest,
         slot: ScoreAlertSlot.notification,
+        studentId: studentId,
       );
     }
     _newScores = changes.fold<int>(

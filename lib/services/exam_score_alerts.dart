@@ -28,9 +28,15 @@ enum ScoreAlertSlot {
 /// 漏掉后补的成绩。
 ///
 /// 这里的判定只有两步：
-/// 1. **首次成功拉取建立基线**：把整张表登记为“已看过”，本次不提醒；
+/// 1. **首次看到某个学号的成绩表时建立基线**：把整张表登记为该学号的
+///    “已看过”，本次不提醒；
 /// 2. 之后每次拉取，按 `(学期, 课程号)` 分组、组内按 `分数|修读方式|学时`
 ///    做**多重集**比对：多出来的算新增，少掉的算移除。
+///
+/// 快照按学号分档保存，不同学号的成绩永远不互相比较：换号后新学号只有自己的
+/// 基线（首次拉取只登记、不提醒），换回旧学号时也只会和它自己上次的成绩表比。
+/// 当前学号由账号仓库注入（[ExamScoreAlertService] 的 `studentIdProvider`），
+/// 调用方也可以显式传入，避免异步处理弹窗期间切换账号写错档。
 ///
 /// 多重集而不是集合：补考又考了同一个分数时，组内会有两份完全相同的记录，
 /// 用计数比对才能发现多了一条；用 `Set` 会把它吞掉。
@@ -39,11 +45,19 @@ enum ScoreAlertSlot {
 /// 教务会话异常、页面改版、参数被拒时都可能返回不完整的表。一次消失太多
 /// 记录绝不当作“成绩被删了”，而是保留旧快照等下次再比。
 class ExamScoreAlertService {
-  ExamScoreAlertService(this._storage, {DateTime Function()? now})
-    : _now = now ?? DateTime.now;
+  ExamScoreAlertService(
+    this._storage, {
+    DateTime Function()? now,
+    String? Function()? studentIdProvider,
+  }) : _now = now ?? DateTime.now,
+       _studentIdProvider = studentIdProvider;
 
   final PreferencesService _storage;
   final DateTime Function() _now;
+
+  /// 当前学号（由账号仓库注入）。学号是成绩快照的归属主体：换号时用它定位
+  /// 到各自的分档，绝不会拿 A 的成绩表和 B 比较。
+  final String? Function()? _studentIdProvider;
 
   static const _examSeenKey = 'exam_alert_seen_keys';
 
@@ -55,21 +69,23 @@ class ExamScoreAlertService {
   static const _examNotifiedKey = 'exam_alert_notified_keys';
   static const _examBaselineKey = 'exam_alert_baseline_done';
 
-  /// 成绩快照与基线按槽位分开存；键名带 v2，避免与旧的“按学期过滤”存档混用。
+  /// 成绩快照按槽位存成「学号 → 成绩列表」的分档表，键名带 v3；每个学号
+  /// 只和自己的历史比较，旧版无学号归属的快照不再读取。
   static const _scoreSnapshotKeys = <ScoreAlertSlot, String>{
-    ScoreAlertSlot.popup: 'score_alert_snapshot_v2_popup',
-    ScoreAlertSlot.notification: 'score_alert_snapshot_v2_notification',
-  };
-  static const _scoreBaselineKeys = <ScoreAlertSlot, String>{
-    ScoreAlertSlot.popup: 'score_alert_baseline_v2_popup',
-    ScoreAlertSlot.notification: 'score_alert_baseline_v2_notification',
+    ScoreAlertSlot.popup: 'score_alert_snapshot_v3_popup',
+    ScoreAlertSlot.notification: 'score_alert_snapshot_v3_notification',
   };
 
-  /// 旧版（按学期过滤）的存档键，只用于 reset 时清理。
+  /// 旧版存档键，只用于清理：v1 按学期过滤；v2 不含学号，直接和当前账号
+  /// 比较会把别人的成绩当成“被移除”，升级后一律丢弃。
   static const _legacyScoreKeys = <String>[
     'score_alert_seen_keys',
     'score_alert_notified_keys',
     'score_alert_baseline_done',
+    'score_alert_snapshot_v2_popup',
+    'score_alert_snapshot_v2_notification',
+    'score_alert_baseline_v2_popup',
+    'score_alert_baseline_v2_notification',
   ];
 
   /// 考试存档最多保留多少个 key。
@@ -131,21 +147,36 @@ class ExamScoreAlertService {
 
   /// 本次拉取相对上次看到的成绩表有哪些变动。
   ///
-  /// 返回空表示：尚未建立基线（本次只登记）、没有变动，或数据异常被跳过。
+  /// 返回空表示：该学号尚未建立基线（本次只登记）、没有变动，或数据异常被跳过。
   /// 调用方在真正展示/通知之后再调用 [markScoreChangesHandled] 落快照。
+  ///
+  /// [studentId] 缺省时取构造时注入的当前学号；显式传入用于把一次弹窗/通知的
+  /// 处理牢牢绑定到它所属的学号上，异步展示期间切换账号也不会写进别人的分档。
   Future<List<ScoreChange>> pendingScoreChanges(
     List<ScoreEntry> scores, {
     ScoreAlertSlot slot = ScoreAlertSlot.popup,
+    String? studentId,
   }) async {
     final prefs = await _storage.open();
-    final baselineKey = _scoreBaselineKeys[slot]!;
     final snapshotKey = _scoreSnapshotKeys[slot]!;
-    if (prefs.getBool(baselineKey) != true) {
-      await prefs.setBool(baselineKey, true);
-      await prefs.setString(snapshotKey, _encodeSnapshot(scores));
+    final owner = _resolveStudentId(studentId);
+    final raw = prefs.getString(snapshotKey);
+    final archive = _decodeArchive(raw);
+    final previousEntries = archive[owner];
+    if (previousEntries == null) {
+      // 这个学号第一次出现：只登记本次成绩表作为它的基线，不和任何其他
+      // 学号（或旧版无归属快照）比较。
+      archive[owner] = List<ScoreEntry>.of(scores);
+      await prefs.setString(snapshotKey, _encodeArchive(archive));
+      await _removeLegacyScoreState(prefs);
       return const [];
     }
-    final previous = _decodeSnapshot(prefs.getString(snapshotKey));
+    if (scores.isEmpty) {
+      // 仓库已约定空列表不代表成绩被删；这里的空表同样可能只是换号时清缓存
+      // 的中间态，不拿它和旧快照比较，更不能把它写成新基线。
+      return const [];
+    }
+    final previous = _buildSnapshot(previousEntries);
     final current = _buildSnapshot(scores);
     final changes = [..._diffSnapshots(previous, current)];
     if (changes.isEmpty) {
@@ -165,13 +196,19 @@ class ExamScoreAlertService {
   }
 
   /// 这批变动已经展示（弹窗）或发出（通知）之后，把当前全量表记为基准。
+  ///
+  /// 只更新该次变动所属学号的分档；[studentId] 的约定见 [pendingScoreChanges]。
   Future<void> markScoreChangesHandled(
     List<ScoreEntry> scores, {
     ScoreAlertSlot slot = ScoreAlertSlot.popup,
+    String? studentId,
   }) async {
     final prefs = await _storage.open();
-    await prefs.setBool(_scoreBaselineKeys[slot]!, true);
-    await prefs.setString(_scoreSnapshotKeys[slot]!, _encodeSnapshot(scores));
+    final snapshotKey = _scoreSnapshotKeys[slot]!;
+    final owner = _resolveStudentId(studentId);
+    final archive = _decodeArchive(prefs.getString(snapshotKey));
+    archive[owner] = List<ScoreEntry>.of(scores);
+    await prefs.setString(snapshotKey, _encodeArchive(archive));
   }
 
   /// 清空全部提醒记录（换号时用）：新账号的历史不该被旧账号的记录影响。
@@ -180,37 +217,58 @@ class ExamScoreAlertService {
     await prefs.remove(_examSeenKey);
     await prefs.remove(_examNotifiedKey);
     await prefs.remove(_examBaselineKey);
-    for (final key in _legacyScoreKeys) {
-      await prefs.remove(key);
-    }
+    await _removeLegacyScoreState(prefs);
     for (final key in _scoreSnapshotKeys.values) {
       await prefs.remove(key);
     }
-    for (final key in _scoreBaselineKeys.values) {
+  }
+
+  String _resolveStudentId(String? explicit) =>
+      (explicit ?? _studentIdProvider?.call() ?? '').trim();
+
+  /// 清掉不再使用的旧成绩提醒存档（含无学号归属的 v2 快照）。
+  Future<void> _removeLegacyScoreState(PreferencesService prefs) async {
+    for (final key in _legacyScoreKeys) {
       await prefs.remove(key);
     }
   }
 
-  String _encodeSnapshot(Iterable<ScoreEntry> scores) {
-    return jsonEncode([for (final entry in scores) entry.toJson()]);
+  String _encodeArchive(Map<String, List<ScoreEntry>> archive) {
+    return jsonEncode({
+      for (final entry in archive.entries)
+        entry.key: [for (final score in entry.value) score.toJson()],
+    });
   }
 
-  _ScoreSnapshot _decodeSnapshot(String? raw) {
+  Map<String, List<ScoreEntry>> _decodeArchive(String? raw) {
     if (raw == null || raw.isEmpty) {
-      return _ScoreSnapshot.empty;
+      return <String, List<ScoreEntry>>{};
     }
     try {
       final decoded = jsonDecode(raw);
-      if (decoded is! List) {
-        return _ScoreSnapshot.empty;
+      if (decoded is! Map) {
+        return <String, List<ScoreEntry>>{};
       }
-      return _buildSnapshot([
-        for (final item in decoded)
-          if (item is Map) ScoreEntry.fromJson(Map<String, dynamic>.from(item)),
-      ]);
+      final archive = <String, List<ScoreEntry>>{};
+      for (final entry in decoded.entries) {
+        final owner = entry.key;
+        final value = entry.value;
+        if (owner is! String || value is! List) continue;
+        final entries = <ScoreEntry>[];
+        for (final item in value) {
+          if (item is! Map) continue;
+          try {
+            entries.add(ScoreEntry.fromJson(Map<String, dynamic>.from(item)));
+          } catch (_) {
+            // 单条坏数据只丢那一条，不让整个学号的存档失效。
+          }
+        }
+        archive[owner] = entries;
+      }
+      return archive;
     } catch (_) {
       // 存档写坏了就当没有基准：下一次拉取会重新建立，宁可漏一次。
-      return _ScoreSnapshot.empty;
+      return <String, List<ScoreEntry>>{};
     }
   }
 
@@ -378,8 +436,6 @@ class ExamScoreAlertService {
 /// 按 `(学期, 课程号)` 分组、组内按值指纹计数的成绩快照。
 class _ScoreSnapshot {
   const _ScoreSnapshot(this.groups);
-
-  static const empty = _ScoreSnapshot({});
 
   final Map<String, Map<String, List<ScoreEntry>>> groups;
 

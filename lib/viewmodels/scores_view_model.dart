@@ -73,6 +73,10 @@ class ScoresViewModel extends ViewModel {
   bool get hasScoresCache => _scores.hasScoresCache;
   bool get isGraduateAccount => _account.isGraduateAccount;
   bool get isLoggedIn => _account.isLoggedIn;
+  bool get isRefreshing => _scores.isRefreshing;
+
+  /// 最近一次成绩同步的错误；换号清空缓存后的中间态也会通过它识别。
+  String? get lastError => _scores.lastError;
   List<ScoreEntry> get scores => _scores.scores;
 
   /// 是否原样列出每一条成绩记录（不合并正考 / 补考 / 重修）。

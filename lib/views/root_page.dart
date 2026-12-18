@@ -406,9 +406,12 @@ class _RootPageState extends State<RootPage> with WidgetsBindingObserver {
         !viewModel.isLoggedIn) {
       return;
     }
+    final dependencies = AppScope.of(context);
+    // 登录 / 换号同步期间仓库可能先被清空再填入新数据：清空只是中间态，
+    // 不拿它做成绩或考试的提醒判定，等同步结束后的那次检查再比。
+    if (dependencies.session.running) return;
     _alertsChecking = true;
     try {
-      final dependencies = AppScope.of(context);
       if (dependencies.account.isDemoSession) return;
       // 「贴脸提醒」这一层由用户说了算，且**考试与成绩各自独立**：关掉哪一项，
       // 哪一项就不再打断当前操作（数据照常同步）。这里刻意**不**标记已读——
@@ -424,11 +427,20 @@ class _RootPageState extends State<RootPage> with WidgetsBindingObserver {
         }
       }
       if (!mounted || !settings.scoreAlertPopupEnabled) return;
+      // 成绩正在刷新或上次刷新失败时，内存里的表可能是换号清空的中间态；
+      // 不把它当基线，等一次成功的成绩同步落定后再比较。
+      if (dependencies.scores.isRefreshing ||
+          dependencies.scores.lastError != null) {
+        return;
+      }
+      // 成绩快照属于当前学号，改动结果也牢牢绑定在这个学号上。
+      final studentId = dependencies.account.lastLoginStudentId ?? '';
       final scoreChanges = await dependencies.alerts.pendingScoreChanges(
         dependencies.scores.scores,
+        studentId: studentId,
       );
       if (!mounted || scoreChanges.isEmpty) return;
-      await _presentScoreAlert(scoreChanges);
+      await _presentScoreAlert(scoreChanges, studentId: studentId);
     } finally {
       _alertsChecking = false;
     }
@@ -464,7 +476,10 @@ class _RootPageState extends State<RootPage> with WidgetsBindingObserver {
 
   /// 展示成绩变动：与考试同一套流程——通知按"已通知"去重，弹窗则每次进来
   /// 都给一次。弹窗与通知各占一个快照槽位，谁先跑都不会吞掉另一边的提醒。
-  Future<void> _presentScoreAlert(List<ScoreChange> changes) async {
+  Future<void> _presentScoreAlert(
+    List<ScoreChange> changes, {
+    required String studentId,
+  }) async {
     final dependencies = AppScope.of(context);
     final scores = dependencies.scores.scores;
     _alertPromptVisible = true;
@@ -474,6 +489,7 @@ class _RootPageState extends State<RootPage> with WidgetsBindingObserver {
         notified = await dependencies.alerts.pendingScoreChanges(
           scores,
           slot: ScoreAlertSlot.notification,
+          studentId: studentId,
         );
         if (notified.isNotEmpty) {
           await dependencies.notifications.notifyScoreChanges(notified);
@@ -485,11 +501,15 @@ class _RootPageState extends State<RootPage> with WidgetsBindingObserver {
       _alertPromptVisible = false;
     }
     if (!mounted) return;
-    await dependencies.alerts.markScoreChangesHandled(scores);
+    await dependencies.alerts.markScoreChangesHandled(
+      scores,
+      studentId: studentId,
+    );
     if (notified.isNotEmpty) {
       await dependencies.alerts.markScoreChangesHandled(
         scores,
         slot: ScoreAlertSlot.notification,
+        studentId: studentId,
       );
     }
   }
