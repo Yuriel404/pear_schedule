@@ -63,6 +63,9 @@ void main() {
     final weekStart = _addDays(today, -(today.weekday - 1));
 
     final weekTodo = agenda.draftTodo(date: today).copyWith(title: '本周作业');
+    final doneTodo = agenda
+        .draftTodo(date: today)
+        .copyWith(title: '已完成作业', done: true);
     final weekEvent = agenda
         .draftEvent(date: _addDays(today, 1), startMinute: 10 * 60)
         .copyWith(title: '小组讨论');
@@ -73,7 +76,7 @@ void main() {
       title: '未安排复习',
       clearDate: true,
     );
-    for (final entry in [weekTodo, weekEvent, overdue, unscheduled]) {
+    for (final entry in [weekTodo, doneTodo, weekEvent, overdue, unscheduled]) {
       await agenda.save(entry);
     }
 
@@ -88,11 +91,17 @@ void main() {
             body: SizedBox(
               width: 360,
               height: 640,
-              child: ScheduleAgendaTray(
-                weekStart: weekStart,
-                onOpenEntry: (entry) => opened.add(entry.id),
-                onToggleEntry: (entry) => toggled.add(entry.id),
-                onOpenAgenda: () => openedAgenda += 1,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ScheduleAgendaButton(weekStart: weekStart, onPressed: () {}),
+                  ScheduleAgendaTray(
+                    weekStart: weekStart,
+                    onOpenEntry: (entry) => opened.add(entry.id),
+                    onToggleEntry: (entry) => toggled.add(entry.id),
+                    onOpenAgenda: () => openedAgenda += 1,
+                  ),
+                ],
               ),
             ),
           ),
@@ -103,10 +112,24 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
 
-    expect(find.text('本周待办 1'), findsOneWidget);
-    expect(find.text('日程 1'), findsOneWidget);
-    expect(find.text('逾期 1'), findsOneWidget);
-    expect(find.text('未安排 1'), findsOneWidget);
+    expect(find.text('待办 1/2'), findsOneWidget);
+    final tray = find.byKey(const ValueKey('schedule-agenda-tray'));
+    expect(
+      find.descendant(of: tray, matching: find.text('本周待办 1/2')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: tray, matching: find.text('日程 1')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: tray, matching: find.text('逾期 1')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: tray, matching: find.text('未安排 1')),
+      findsOneWidget,
+    );
 
     await tester.tap(find.byKey(const ValueKey('schedule-agenda-tray-toggle')));
     await tester.pumpAndSettle();
@@ -114,6 +137,8 @@ void main() {
     expect(find.text('小组讨论'), findsOneWidget);
     expect(find.text('补交作业'), findsOneWidget);
     expect(find.text('未安排复习'), findsOneWidget);
+    final doneText = tester.widget<Text>(find.text('已完成作业'));
+    expect(doneText.style?.decoration, TextDecoration.lineThrough);
 
     await tester.tap(
       find.byKey(ValueKey('schedule-agenda-tray-toggle-${weekTodo.id}')),
@@ -121,9 +146,12 @@ void main() {
     await tester.pump();
     expect(toggled, [weekTodo.id]);
 
-    await tester.tap(
-      find.byKey(ValueKey('schedule-agenda-tray-entry-${weekEvent.id}')),
+    final eventRow = find.byKey(
+      ValueKey('schedule-agenda-tray-entry-${weekEvent.id}'),
     );
+    await tester.ensureVisible(eventRow);
+    await tester.pumpAndSettle();
+    await tester.tap(eventRow);
     await tester.pump();
     expect(opened, [weekEvent.id]);
 

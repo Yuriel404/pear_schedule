@@ -243,13 +243,15 @@ class _AgendaMonthViewState extends State<AgendaMonthView> {
       ...data.timedEntries,
       ...data.allDayEntries,
     ].where((entry) => entry.isEvent).length;
-    final todoCount = [
-      ...data.timedEntries,
-      ...data.allDayEntries,
-    ].where((entry) => entry.isTodo && !entry.done).length;
+    final todoEntries = [
+      for (final entry in [...data.timedEntries, ...data.allDayEntries])
+        if (entry.isTodo) entry,
+    ];
+    final todoCount = todoEntries.length;
+    final todoDoneCount = todoEntries.where((entry) => entry.done).length;
     final meta = [
       if (eventCount > 0) '$eventCount 项日程',
-      if (todoCount > 0) '$todoCount 项待办',
+      if (todoCount > 0) '待办 $todoDoneCount/$todoCount',
     ].join(' · ');
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 14, 10, 8),

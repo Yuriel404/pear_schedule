@@ -698,9 +698,12 @@ class _AgendaPageState extends State<AgendaPage> {
     final eventCount =
         timed.where((entry) => entry.isEvent).length +
         allDay.where((entry) => entry.isEvent).length;
-    final todoCount =
-        timed.where((entry) => entry.isTodo && !entry.done).length +
-        allDay.where((entry) => entry.isTodo && !entry.done).length;
+    final dayTodos = [
+      for (final entry in [...timed, ...allDay])
+        if (entry.isTodo) entry,
+    ];
+    final todoCount = dayTodos.length;
+    final todoDoneCount = dayTodos.where((entry) => entry.done).length;
     final dateKey = AgendaEntry.formatDateKey(date);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -712,6 +715,7 @@ class _AgendaPageState extends State<AgendaPage> {
             today: viewModel.today,
             eventCount: eventCount,
             todoCount: todoCount,
+            todoDoneCount: todoDoneCount,
           ),
         ),
         const SizedBox(height: 4),

@@ -3878,15 +3878,24 @@ class _CourseTodoDot extends StatelessWidget {
     return ListenableBuilder(
       listenable: agenda,
       builder: (context, child) {
-        final todos = agenda.unfinishedTodoCountForCourse(courseKey);
+        final todoEntries = [
+          for (final entry in agenda.entries)
+            if (entry.isTodo && entry.courseKey == courseKey) entry,
+        ];
+        final totalTodos = todoEntries.length;
+        final doneTodos = todoEntries.where((entry) => entry.done).length;
+        final pendingTodos = totalTodos - doneTodos;
         final events = agenda.upcomingEventCountForCourse(courseKey);
-        if (todos <= 0 && events <= 0) return const SizedBox.shrink();
+        if (totalTodos <= 0 && events <= 0) return const SizedBox.shrink();
         // 有逾期未完成待办时，实心点用警示色，优先于普通主题色。
         final accent = agenda.hasOverdueTodoForCourse(courseKey)
             ? Theme.of(context).colorScheme.error
             : AppColors.accentDeep(context);
+        final badgeColor = pendingTodos > 0
+            ? accent
+            : AppColors.textSecondary(context);
         final semanticLabel = [
-          if (todos > 0) '$todos 项未完成待办',
+          if (totalTodos > 0) '待办 $doneTodos/$totalTodos，已完成 $doneTodos 项',
           if (events > 0) '$events 项未过期日程',
         ].join('，');
         return Semantics(
@@ -3895,28 +3904,28 @@ class _CourseTodoDot extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (todos > 0)
+                if (totalTodos > 0)
                   Container(
-                    constraints: const BoxConstraints(minWidth: 14),
+                    constraints: const BoxConstraints(minWidth: 18),
                     height: 14,
                     padding: const EdgeInsets.symmetric(horizontal: 3),
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: accent,
+                      color: badgeColor,
                       borderRadius: BorderRadius.circular(999),
                     ),
                     child: Text(
-                      todos > 99 ? '99+' : '$todos',
+                      '$doneTodos/$totalTodos',
                       maxLines: 1,
                       style: const TextStyle(
-                        fontSize: 8.5,
+                        fontSize: 8,
                         height: 1,
                         fontWeight: FontWeight.w800,
                         color: Colors.white,
                       ),
                     ),
                   ),
-                if (todos > 0 && events > 0) const SizedBox(width: 2),
+                if (totalTodos > 0 && events > 0) const SizedBox(width: 2),
                 if (events > 0) _dot(filled: false, accent: accent),
               ],
             ),

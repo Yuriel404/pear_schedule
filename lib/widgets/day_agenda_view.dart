@@ -118,7 +118,6 @@ class DayAgendaView extends StatefulWidget {
 class _DayAgendaViewState extends State<DayAgendaView> {
   Timer? _ticker;
   DateTime _now = DateTime.now();
-  bool _completedExpanded = false;
 
   final ScrollController _scrollController = ScrollController();
   String? _autoScrolledDate;
@@ -364,6 +363,11 @@ class _DayAgendaViewState extends State<DayAgendaView> {
         for (final entry in [...widget.timedEntries, ...widget.allDayEntries])
           if (isCompletedTodo(entry)) entry,
     ];
+    final todayTodos = [
+      for (final entry in [...widget.timedEntries, ...widget.allDayEntries])
+        if (entry.isTodo) entry,
+    ];
+    final todoDoneCount = todayTodos.where((entry) => entry.done).length;
 
     final allDay = <_AgendaBlock>[
       for (final entry in widget.allDayEntries)
@@ -557,7 +561,12 @@ class _DayAgendaViewState extends State<DayAgendaView> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _buildAllDayStrip(allDay),
-        _buildTodoSection(untimedTodos, completed),
+        _buildTodoSection(
+          untimedTodos,
+          completed,
+          todoDoneCount: todoDoneCount,
+          todoTotalCount: todayTodos.length,
+        ),
         Expanded(child: body),
       ],
     );
@@ -720,8 +729,10 @@ class _DayAgendaViewState extends State<DayAgendaView> {
   /// 独立的「待办」区：无时刻待办和逾期项不再混进全天日程。
   Widget _buildTodoSection(
     List<_AgendaBlock> untimedTodos,
-    List<AgendaEntry> completed,
-  ) {
+    List<AgendaEntry> completed, {
+    required int todoDoneCount,
+    required int todoTotalCount,
+  }) {
     final overdue = [
       for (final entry in widget.overdueTodos)
         if (!entry.done && entry.date != null) entry,
@@ -755,23 +766,28 @@ class _DayAgendaViewState extends State<DayAgendaView> {
                   color: AppColors.textPrimary(context),
                 ),
               ),
-              const SizedBox(width: 7),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                decoration: BoxDecoration(
-                  color: AppColors.card(context),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  '$count',
-                  key: const ValueKey('day-agenda-todo-count'),
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: secondary,
+              if (todoTotalCount > 0) ...[
+                const SizedBox(width: 7),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.card(context),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    '$todoDoneCount/$todoTotalCount',
+                    key: const ValueKey('day-agenda-todo-count'),
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: secondary,
+                    ),
                   ),
                 ),
-              ),
+              ],
               const Spacer(),
               if (widget.onAddTodo != null)
                 TextButton.icon(
@@ -824,7 +840,24 @@ class _DayAgendaViewState extends State<DayAgendaView> {
                         ),
                     ],
                     for (final block in untimedTodos) _buildAllDayRow(block),
-                    if (completed.isNotEmpty) _buildCompletedSection(completed),
+                    if (completed.isNotEmpty) ...[
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(4, 4, 4, 2),
+                        child: Text(
+                          '已完成 · ${completed.length}',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: secondary,
+                          ),
+                        ),
+                      ),
+                      for (final entry in completed)
+                        _buildAllDayRow(
+                          _entryBlock(entry, timed: false),
+                          trailing: entry.timeLabel,
+                        ),
+                    ],
                   ],
                 ),
               ),
@@ -912,88 +945,8 @@ class _DayAgendaViewState extends State<DayAgendaView> {
     );
   }
 
-  /// 已完成待办的折叠行。默认收起，只显示条数，点开才能取消勾选。
-  Widget _buildCompletedSection(List<AgendaEntry> completed) {
-    final accent = AppColors.accentDeep(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        InkWell(
-          borderRadius: BorderRadius.circular(10),
-          onTap: () => setState(() => _completedExpanded = !_completedExpanded),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-            child: Row(
-              children: [
-                Icon(
-                  _completedExpanded
-                      ? Icons.expand_less_rounded
-                      : Icons.expand_more_rounded,
-                  size: 16,
-                  color: AppColors.textSecondary(context),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  '已完成 ${completed.length} 项',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textSecondary(context),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        if (_completedExpanded)
-          for (final entry in completed)
-            InkWell(
-              borderRadius: BorderRadius.circular(10),
-              onTap: () => widget.onEntryTap?.call(entry),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
-                child: Row(
-                  children: [
-                    GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => widget.onEntryToggle?.call(entry),
-                      child: Icon(
-                        Icons.check_circle_rounded,
-                        size: 17,
-                        color: accent.withValues(alpha: 0.6),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        entry.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: AppColors.textSecondary(context),
-                          decoration: TextDecoration.lineThrough,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      entry.timeLabel,
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: AppColors.textSecondary(context),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-      ],
-    );
-  }
-
-  /// 时间轴上的块。已完成的待办不会进到这里：`build` 已把它们抽到顶部折叠行，
-  /// 所以这里不需要处理完成态的不透明度与删除线。
+  /// 时间轴上的块。已完成的待办不会进到这里：`build` 已把它们抽到待办区的
+  /// 已完成列表，所以这里不需要处理完成态的不透明度与删除线。
   /// 从通知深链进来时，给目标块加一圈描边，几秒后自动消失。
   Widget _withHighlight(_AgendaBlock block, Widget child) {
     final target = widget.highlightEntryId;

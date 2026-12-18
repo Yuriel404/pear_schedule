@@ -1633,21 +1633,6 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                       ),
                     ),
                   const CourseWeekChangeCard(),
-                  if (!isLarge && !_dayMode) ...[
-                    const SizedBox(height: 8),
-                    ScheduleAgendaTray(
-                      weekStart: trayWeekStart,
-                      onOpenEntry: (entry) =>
-                          _openAgendaEditor(entry, allowDelete: true),
-                      onToggleEntry: (entry) =>
-                          unawaited(agenda.toggleDone(entry.id)),
-                      onOpenAgenda: () => unawaited(
-                        _openAgendaCalendar(
-                          initialMode: AgendaViewMode.grouped,
-                        ),
-                      ),
-                    ),
-                  ],
                   SizedBox(height: sectionGap),
                   Expanded(
                     child: Container(
@@ -1781,7 +1766,36 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                 ],
               ),
             );
-            if (!isLarge) return scheduleBody;
+            if (!isLarge) {
+              return Stack(
+                children: [
+                  Positioned.fill(child: scheduleBody),
+                  if (!_dayMode)
+                    Positioned(
+                      right: 16,
+                      bottom: bottomObstructed + 10,
+                      child: ScheduleAgendaButton(
+                        weekStart: trayWeekStart,
+                        onPressed: () => unawaited(
+                          showScheduleAgendaSheet(
+                            context,
+                            weekStart: trayWeekStart,
+                            onOpenEntry: (entry) =>
+                                _openAgendaEditor(entry, allowDelete: true),
+                            onToggleEntry: (entry) =>
+                                unawaited(agenda.toggleDone(entry.id)),
+                            onOpenAgenda: () => unawaited(
+                              _openAgendaCalendar(
+                                initialMode: AgendaViewMode.grouped,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            }
             return Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [

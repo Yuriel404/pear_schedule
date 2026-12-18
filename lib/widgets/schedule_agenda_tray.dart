@@ -15,6 +15,7 @@ class ScheduleAgendaTray extends StatefulWidget {
     required this.onOpenEntry,
     required this.onToggleEntry,
     required this.onOpenAgenda,
+    this.initiallyExpanded = false,
   });
 
   /// 当前查看周的周一零点。
@@ -22,13 +23,14 @@ class ScheduleAgendaTray extends StatefulWidget {
   final ValueChanged<AgendaEntry> onOpenEntry;
   final ValueChanged<AgendaEntry> onToggleEntry;
   final VoidCallback onOpenAgenda;
+  final bool initiallyExpanded;
 
   @override
   State<ScheduleAgendaTray> createState() => _ScheduleAgendaTrayState();
 }
 
 class _ScheduleAgendaTrayState extends State<ScheduleAgendaTray> {
-  bool _expanded = false;
+  late bool _expanded = widget.initiallyExpanded;
 
   @override
   Widget build(BuildContext context) {
@@ -38,25 +40,43 @@ class _ScheduleAgendaTrayState extends State<ScheduleAgendaTray> {
       builder: (context, child) {
         final weekEnd = widget.weekStart.add(const Duration(days: 6));
         final today = AgendaEntry.dayOnly(agenda.today);
-        final weekEntries =
-            agenda.entriesBetween(widget.weekStart, weekEnd).where((entry) {
-              if (entry.isTodo && entry.done) return false;
-              final date = entry.date;
-              return !(entry.isTodo &&
-                  date != null &&
-                  AgendaEntry.dayOnly(date).isBefore(today));
-            }).toList()..sort(AgendaEntry.compareEntries);
-        final weekTodos = weekEntries.where((entry) => entry.isTodo).toList();
-        final weekEvents = weekEntries.where((entry) => entry.isEvent).toList();
+        final allWeekEntries =
+            agenda.entriesBetween(widget.weekStart, weekEnd).toList()
+              ..sort(AgendaEntry.compareEntries);
+        final weekTodos = [
+          for (final entry in allWeekEntries)
+            if (entry.isTodo &&
+                (entry.date == null ||
+                    !AgendaEntry.dayOnly(entry.date!).isBefore(today)))
+              entry,
+        ];
+        final doneTodoCount = weekTodos.where((entry) => entry.done).length;
+        final weekEvents = allWeekEntries
+            .where((entry) => entry.isEvent)
+            .toList();
+        final weekEntries = [
+          for (final entry in allWeekEntries)
+            if (!(entry.isTodo &&
+                entry.date != null &&
+                AgendaEntry.dayOnly(entry.date!).isBefore(today)))
+              entry,
+        ];
+        final visibleWeekEntries = [
+          for (final entry in weekEntries)
+            if (!(entry.isTodo && entry.done) || agenda.showCompleted) entry,
+        ];
         final overdue = agenda.overdueTodoEntries;
         final unscheduled = agenda.unscheduledEntries;
 
         final dayGroups = <DateTime, List<AgendaEntry>>{};
-        for (final entry in weekEntries) {
+        for (final entry in visibleWeekEntries) {
           final date = entry.date;
           if (date == null) continue;
           dayGroups.putIfAbsent(AgendaEntry.dayOnly(date), () => []).add(entry);
         }
+        final todoProgress = weekTodos.isEmpty
+            ? '本周待办'
+            : '本周待办 $doneTodoCount/${weekTodos.length}';
 
         return Container(
           key: const ValueKey('schedule-agenda-tray'),
@@ -96,7 +116,7 @@ class _ScheduleAgendaTrayState extends State<ScheduleAgendaTray> {
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             _SummaryText(
-                              '本周待办 ${weekTodos.length}',
+                              todoProgress,
                               key: const ValueKey('schedule-tray-todo-count'),
                             ),
                             if (weekEvents.isNotEmpty)
@@ -129,7 +149,7 @@ class _ScheduleAgendaTrayState extends State<ScheduleAgendaTray> {
                   thickness: 0.8,
                   color: AppColors.divider(context).withValues(alpha: 0.6),
                 ),
-                if (weekEntries.isEmpty &&
+                if (visibleWeekEntries.isEmpty &&
                     overdue.isEmpty &&
                     unscheduled.isEmpty)
                   Padding(
@@ -263,7 +283,7 @@ class _ScheduleAgendaTrayState extends State<ScheduleAgendaTray> {
                       ? Icons.check_circle_rounded
                       : Icons.radio_button_unchecked_rounded,
                   size: 19,
-                  color: accent,
+                  color: entry.done ? secondary : accent,
                 ),
               )
             else
@@ -293,7 +313,12 @@ class _ScheduleAgendaTrayState extends State<ScheduleAgendaTray> {
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
-                      color: AppColors.textPrimary(context),
+                      color: entry.done
+                          ? secondary
+                          : AppColors.textPrimary(context),
+                      decoration: entry.done
+                          ? TextDecoration.lineThrough
+                          : null,
                     ),
                   ),
                   const SizedBox(height: 1),
@@ -324,6 +349,135 @@ class _ScheduleAgendaTrayState extends State<ScheduleAgendaTray> {
     final prefix = date == todayOnly ? '今天 · ' : '';
     return '$prefix${date.month}/${date.day} 周${weekdays[date.weekday - 1]}';
   }
+}
+
+/// 课表页右下角的待办入口：不占课表纵向空间，点开底部待办面板。
+class ScheduleAgendaButton extends StatelessWidget {
+  const ScheduleAgendaButton({
+    super.key,
+    required this.weekStart,
+    required this.onPressed,
+  });
+
+  final DateTime weekStart;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final agenda = AppScope.of(context).agenda;
+    return ListenableBuilder(
+      listenable: agenda,
+      builder: (context, child) {
+        final today = AgendaEntry.dayOnly(agenda.today);
+        final weekEntries = agenda.entriesBetween(
+          weekStart,
+          weekStart.add(const Duration(days: 6)),
+        );
+        final weekTodos = [
+          for (final entry in weekEntries)
+            if (entry.isTodo &&
+                (entry.date == null ||
+                    !AgendaEntry.dayOnly(entry.date!).isBefore(today)))
+              entry,
+        ];
+        final doneCount = weekTodos.where((entry) => entry.done).length;
+        final overdueCount = agenda.overdueTodoEntries.length;
+        final label = weekTodos.isEmpty
+            ? '待办'
+            : '待办 $doneCount/${weekTodos.length}';
+        return Material(
+          color: AppColors.card(context),
+          elevation: 4,
+          shadowColor: AppColors.shadow(context),
+          borderRadius: BorderRadius.circular(999),
+          child: InkWell(
+            key: const ValueKey('schedule-agenda-button'),
+            onTap: onPressed,
+            borderRadius: BorderRadius.circular(999),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.checklist_rounded,
+                    size: 18,
+                    color: AppColors.accentDeep(context),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary(context),
+                    ),
+                  ),
+                  if (overdueCount > 0) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 5,
+                        vertical: 1,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.danger(
+                          context,
+                        ).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        '逾期 $overdueCount',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.danger(context),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// 从课表页打开底部待办面板。
+Future<void> showScheduleAgendaSheet(
+  BuildContext context, {
+  required DateTime weekStart,
+  required ValueChanged<AgendaEntry> onOpenEntry,
+  required ValueChanged<AgendaEntry> onToggleEntry,
+  required VoidCallback onOpenAgenda,
+}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (sheetContext) => SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+        child: ScheduleAgendaTray(
+          weekStart: weekStart,
+          initiallyExpanded: true,
+          onOpenEntry: (entry) {
+            Navigator.of(sheetContext).pop();
+            onOpenEntry(entry);
+          },
+          onToggleEntry: onToggleEntry,
+          onOpenAgenda: () {
+            Navigator.of(sheetContext).pop();
+            onOpenAgenda();
+          },
+        ),
+      ),
+    ),
+  );
 }
 
 class _SummaryText extends StatelessWidget {

@@ -520,12 +520,14 @@ class AgendaDayHeading extends StatelessWidget {
     required this.today,
     required this.eventCount,
     required this.todoCount,
+    required this.todoDoneCount,
   });
 
   final DateTime date;
   final DateTime today;
   final int eventCount;
   final int todoCount;
+  final int todoDoneCount;
 
   @override
   Widget build(BuildContext context) {
@@ -536,7 +538,7 @@ class AgendaDayHeading extends StatelessWidget {
         '${isToday ? '今天 · ' : ''}$year${date.month} 月 ${date.day} 日 周$weekday';
     final parts = <String>[
       if (eventCount > 0) '$eventCount 项日程',
-      if (todoCount > 0) '$todoCount 项待办',
+      if (todoCount > 0) '待办 $todoDoneCount/$todoCount',
     ];
     return SizedBox(
       height: 30 + (_headerTextScale(context) - 1) * 14,

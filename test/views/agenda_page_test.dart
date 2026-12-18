@@ -467,6 +467,9 @@ void main() {
           agenda.draftTodo(date: today).copyWith(title: '交实验报告'),
         );
         await agenda.save(
+          agenda.draftTodo(date: today).copyWith(title: '已完成的预习', done: true),
+        );
+        await agenda.save(
           agenda.draftTodo(date: _addDays(today, -1)).copyWith(title: '补交上周作业'),
         );
       },
@@ -483,6 +486,21 @@ void main() {
       find.descendant(of: section, matching: find.text('补交上周作业')),
       findsOneWidget,
     );
+    expect(
+      find.descendant(of: section, matching: find.text('已完成的预习')),
+      findsOneWidget,
+    );
+    final doneText = tester.widget<Text>(find.text('已完成的预习'));
+    expect(doneText.style?.decoration, TextDecoration.lineThrough);
+    expect(
+      find.descendant(
+        of: section,
+        matching: find.byKey(const ValueKey('day-agenda-todo-count')),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('1/2'), findsOneWidget);
+    expect(find.textContaining('待办 1/2'), findsOneWidget);
     expect(find.text('全天会议'), findsOneWidget);
   });
 
