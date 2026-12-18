@@ -43,9 +43,11 @@ void main() {
       expect(
         await service(
           c,
-          http.Response('nope', 404, headers: {
-            'date': 'Thu, 15 Oct 2026 13:00:00 GMT',
-          }),
+          http.Response(
+            'nope',
+            404,
+            headers: {'date': 'Thu, 15 Oct 2026 13:00:00 GMT'},
+          ),
         ).fetchUpdate(),
         isNull,
       );
@@ -59,10 +61,7 @@ void main() {
         http.Response(
           '{}',
           200,
-          headers: {
-            'date': 'Thu, 15 Oct 2026 12:20:00 GMT',
-            'age': '600',
-          },
+          headers: {'date': 'Thu, 15 Oct 2026 12:20:00 GMT', 'age': '600'},
         ),
       ).fetchNotices();
       expect(c.offset, const Duration(minutes: 30));
@@ -70,7 +69,10 @@ void main() {
 
     test('没有 Date 头时静默跳过，不影响调用方', () async {
       final c = clock();
-      expect(await service(c, http.Response('{}', 200)).fetchNotices(), isEmpty);
+      expect(
+        await service(c, http.Response('{}', 200)).fetchNotices(),
+        isEmpty,
+      );
       expect(c.hasSynced, isFalse);
       expect(c.offset, Duration.zero);
     });
@@ -78,7 +80,11 @@ void main() {
     test('不传 clock 时行为与从前一致', () async {
       final service = RemoteContentService(
         client: MockClient(
-          (request) async => jsonResponse({'items': [{'title': 'A'}]}),
+          (request) async => jsonResponse({
+            'items': [
+              {'title': 'A'},
+            ],
+          }),
         ),
       );
       expect(await service.fetchNotices(), hasLength(1));
@@ -239,6 +245,141 @@ void main() {
       );
       expect(await service.fetchUpdate(), isNull);
       expect((await service.fetchNotices()).single.title, '公告照常');
+    });
+  });
+
+  group('智慧理工教学周历', () {
+    ServerClock fixedClock() =>
+        ServerClock(localNow: () => DateTime(2026, 12, 18, 12));
+
+    Map<String, Object?> payload(
+      String qsrq, {
+      String term = '2026-2027-1',
+      Object code = 10000,
+      String qszc = '1',
+    }) {
+      return {
+        'code': code,
+        'message': code == 10000 ? 'ok' : 'error',
+        'result': {
+          'data': [
+            {'XNXQH': term, 'QSRQ': qsrq, 'QSZC': qszc, 'JSZC': '21'},
+          ],
+        },
+      };
+    }
+
+    test('POST JSON 请求 XNXQH，并解析已发布的周一日期', () async {
+      late http.Request captured;
+      final service = RemoteContentService(
+        client: MockClient((request) async {
+          captured = request;
+          return jsonResponse(payload('2026-08-24'));
+        }),
+        clock: fixedClock(),
+      );
+      final date = await service.fetchTeachingWeekStartDate(' 2026-2027-1 ');
+      expect(date, DateTime(2026, 8, 24));
+      expect(captured.method, 'POST');
+      expect(captured.url.path, contains('/cus/open_api/customizationnew/'));
+      expect(captured.headers['Content-Type'], 'application/json');
+      final body = jsonDecode(captured.body) as Map<String, Object?>;
+      expect(body['XNXQH'], '2026-2027-1');
+      expect(body['page'], 1);
+      expect(body['per_page'], 10);
+      expect(body['order'], {'QSRQ': 'desc'});
+    });
+
+    test('业务码不是 10000、结构不对、HTML、网络异常一律 null 不抛', () async {
+      final cases = <RemoteContentService>[
+        RemoteContentService(
+          client: MockClient(
+            (request) async => jsonResponse(payload('2026-08-24', code: 99999)),
+          ),
+          clock: fixedClock(),
+        ),
+        RemoteContentService(
+          client: MockClient((request) async => jsonResponse({'code': 20013})),
+          clock: fixedClock(),
+        ),
+        RemoteContentService(
+          client: MockClient(
+            (request) async => http.Response('<html>error</html>', 200),
+          ),
+          clock: fixedClock(),
+        ),
+        RemoteContentService(
+          client: MockClient(
+            (request) async => http.Response.bytes(const [], 200),
+          ),
+          clock: fixedClock(),
+        ),
+        RemoteContentService(
+          client: MockClient(
+            (request) async => throw http.ClientException('boom'),
+          ),
+          clock: fixedClock(),
+        ),
+      ];
+      for (final service in cases) {
+        expect(await service.fetchTeachingWeekStartDate('2026-2027-1'), isNull);
+      }
+    });
+
+    test('忽略未发布的未来行（预填数据不可信）', () async {
+      final service = RemoteContentService(
+        client: MockClient(
+          (request) async => jsonResponse(payload('2027-03-01')),
+        ),
+        clock: fixedClock(),
+      );
+      expect(await service.fetchTeachingWeekStartDate('2026-2027-2'), isNull);
+    });
+
+    test('忽略非周一、起始周次不是 1、学期不匹配的行', () async {
+      final badRows = <Map<String, Object?>>[
+        payload('2026-08-25'), // 周二
+        payload('2026-08-24', qszc: '2'),
+        payload('2026-08-24', term: '2025-2026-1'),
+      ];
+      for (final row in badRows) {
+        final service = RemoteContentService(
+          client: MockClient((request) async => jsonResponse(row)),
+          clock: fixedClock(),
+        );
+        expect(await service.fetchTeachingWeekStartDate('2026-2027-1'), isNull);
+      }
+    });
+
+    test('同一学期出现两个矛盾的可信日期时 fail-closed 返回 null', () async {
+      final service = RemoteContentService(
+        client: MockClient(
+          (request) async => jsonResponse({
+            'code': 10000,
+            'result': {
+              'data': [
+                {'XNXQH': '2026-2027-1', 'QSRQ': '2026-08-24', 'QSZC': '1'},
+                {'XNXQH': '2026-2027-1', 'QSRQ': '2026-08-31', 'QSZC': '1'},
+              ],
+            },
+          }),
+        ),
+        clock: fixedClock(),
+      );
+      expect(await service.fetchTeachingWeekStartDate('2026-2027-1'), isNull);
+    });
+
+    test('空学期不发请求直接返回 null', () async {
+      var requests = 0;
+      final service = RemoteContentService(
+        client: MockClient((request) async {
+          requests++;
+          return jsonResponse(payload('2026-08-24'));
+        }),
+        clock: fixedClock(),
+      );
+      expect(await service.fetchTeachingWeekStartDate('  '), isNull);
+      expect(requests, 0);
     });
   });
 }

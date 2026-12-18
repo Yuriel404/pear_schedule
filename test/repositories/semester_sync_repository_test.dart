@@ -9,6 +9,8 @@ import 'package:njust_schedule/repositories/settings_repository.dart';
 import 'package:njust_schedule/services/image_picker_service.dart';
 import 'package:njust_schedule/services/preferences_service.dart';
 import 'package:njust_schedule/services/remote_content_service.dart';
+import 'package:njust_schedule/services/server_clock.dart';
+import 'package:njust_schedule/viewmodels/semester_sync_view_model.dart';
 
 class _FakeStorage implements PreferencesService {
   final Map<String, Object?> values = {};
@@ -53,11 +55,39 @@ const _catalog = {
   ],
 };
 
+Map<String, Object?> _teachingWeekPayload(
+  DateTime? date, {
+  String term = '2026-2027-1',
+  Object? code,
+}) {
+  if (date == null) {
+    return {'code': 20013, 'message': '查询结果为空', 'result': null};
+  }
+  final month = date.month.toString().padLeft(2, '0');
+  final day = date.day.toString().padLeft(2, '0');
+  return {
+    'code': code ?? 10000,
+    'message': 'ok',
+    'result': {
+      'data': [
+        {
+          'XNXQH': term,
+          'QSRQ': '${date.year}-$month-$day',
+          'QSZC': '1',
+          'JSZC': '21',
+        },
+      ],
+    },
+  };
+}
+
 Future<_Fixture> _fixture(
   Object payload, {
   _FakeStorage? storage,
   SettingsRepository? settings,
   JwcSemesterDateFetcher? fetchFromAcademicAffairs,
+  DateTime? ehall2Date,
+  Object? teachingWeekPayload,
 }) async {
   final resolvedStorage = storage ?? _FakeStorage();
   final resolvedSettings =
@@ -66,11 +96,22 @@ Future<_Fixture> _fixture(
   // 开学日期只有在同意协议后才会参与恢复，这里先同意（数据收集选择无关本用例，
   // 一律不收集），专注同步逻辑本身。
   await resolvedSettings.acceptCurrentPolicy(dataCollection: false);
+  final requests = <http.Request>[];
   final remote = RemoteContentService(
-    client: MockClient(
-      (request) async =>
-          http.Response.bytes(utf8.encode(jsonEncode(payload)), 200),
-    ),
+    client: MockClient((request) async {
+      requests.add(request);
+      if (request.method == 'POST') {
+        return http.Response.bytes(
+          utf8.encode(
+            jsonEncode(teachingWeekPayload ?? _teachingWeekPayload(ehall2Date)),
+          ),
+          200,
+        );
+      }
+      return http.Response.bytes(utf8.encode(jsonEncode(payload)), 200);
+    }),
+    // 固定“今天”，保证智慧理工接口的“已发布行”判断可复现。
+    clock: ServerClock(localNow: () => DateTime(2026, 12, 18, 12)),
   );
   final repository = LocalSemesterSyncRepository(
     remote,
@@ -80,7 +121,7 @@ Future<_Fixture> _fixture(
   );
   await repository.restore();
   await repository.ensureCatalog();
-  return _Fixture(resolvedStorage, resolvedSettings, repository);
+  return _Fixture(resolvedStorage, resolvedSettings, repository, requests);
 }
 
 /// 与界面 evaluate 相同的路径：先按学期补拉（含教务处），再做判断。
@@ -90,10 +131,11 @@ Future<SemesterSyncPlan?> _plan(_Fixture fixture, String term) async {
 }
 
 class _Fixture {
-  _Fixture(this.storage, this.settings, this.repository);
+  _Fixture(this.storage, this.settings, this.repository, this.requests);
   final _FakeStorage storage;
   final SettingsRepository settings;
   final LocalSemesterSyncRepository repository;
+  final List<http.Request> requests;
 }
 
 void main() {
@@ -257,10 +299,9 @@ void main() {
     });
 
     test('云端校历完全拉不到但教务处可用 → 仍能给出参考', () async {
-      final fixture = await _fixture(
-        <String, Object?>{'broken': true},
-        fetchFromAcademicAffairs: (_) async => DateTime(2026, 8, 24),
-      );
+      final fixture = await _fixture(<String, Object?>{
+        'broken': true,
+      }, fetchFromAcademicAffairs: (_) async => DateTime(2026, 8, 24));
       final p = await _plan(fixture, '2026-2027-1');
       expect(p!.kind, SemesterSyncKind.referenceMismatch);
       expect(p.cloudDate, isNull);
@@ -399,10 +440,13 @@ void main() {
         _catalog,
         fetchFromAcademicAffairs: (_) async => null,
       );
-      expect((await _plan(fixture, '2025-2026-2'))!.kind, SemesterSyncKind.missing);
+      expect(
+        (await _plan(fixture, '2025-2026-2'))!.kind,
+        SemesterSyncKind.missing,
+      );
       expect(
         fixture.repository.explainQuiet('2025-2026-2'),
-        contains('教务处系统与云端校历均未提供 2025-2026-2'),
+        contains('教务处系统、云端校历与智慧理工教学周历均未提供 2025-2026-2'),
       );
     });
 
@@ -467,6 +511,246 @@ void main() {
       );
       await rebooted.restore();
       expect(rebooted.sourceLabel('2026-2027-1'), '云端同步');
+    });
+  });
+
+  group('智慧理工教学周历（ehall2）', () {
+    test('本地为空，教务处 = 云端 = 智慧理工 → autoAdopt，不询问', () async {
+      final fixture = await _fixture(
+        _catalog,
+        fetchFromAcademicAffairs: (_) async => DateTime(2026, 8, 24),
+        ehall2Date: DateTime(2026, 8, 24),
+      );
+      final p = await _plan(fixture, '2026-2027-1');
+      expect(p!.kind, SemesterSyncKind.autoAdopt);
+      expect(p.willAutoAdopt, isTrue);
+      expect(p.needsPrompt, isFalse);
+      expect(p.jwcDate, DateTime(2026, 8, 24));
+      expect(p.cloudDate, DateTime(2026, 8, 24));
+      expect(p.ehall2Date, DateTime(2026, 8, 24));
+      expect(p.localDate, isNull);
+      expect(p.referenceDate, DateTime(2026, 8, 24));
+    });
+
+    test('本地为空，仅智慧理工提供日期 → 也直接采用', () async {
+      final fixture = await _fixture(<String, Object?>{
+        'broken': true,
+      }, ehall2Date: DateTime(2026, 8, 24));
+      final p = await _plan(fixture, '2026-2027-1');
+      expect(p!.kind, SemesterSyncKind.autoAdopt);
+      expect(p.cloudDate, isNull);
+      expect(p.jwcDate, isNull);
+      expect(p.ehall2Date, DateTime(2026, 8, 24));
+    });
+
+    test('本地为空，ViewModel 自动采用并标注来源，不产生询问', () async {
+      final fixture = await _fixture(
+        _catalog,
+        fetchFromAcademicAffairs: (_) async => DateTime(2026, 8, 24),
+        ehall2Date: DateTime(2026, 8, 24),
+      );
+      final viewModel = SemesterSyncViewModel(fixture.repository);
+      final plan = await viewModel.evaluate('2026-2027-1');
+      expect(plan, isNull);
+      expect(fixture.settings.semesterStartDate, DateTime(2026, 8, 24));
+      expect(fixture.repository.sourceLabel('2026-2027-1'), '智慧理工同步');
+      expect(viewModel.message, isNull);
+      viewModel.dispose();
+    });
+
+    test('教务处 = 云端 ≠ 智慧理工 → sourceConflict，展示三者', () async {
+      final fixture = await _fixture(
+        _catalog,
+        fetchFromAcademicAffairs: (_) async => DateTime(2026, 8, 24),
+        ehall2Date: DateTime(2026, 8, 31),
+      );
+      final p = await _plan(fixture, '2026-2027-1');
+      expect(p!.kind, SemesterSyncKind.sourceConflict);
+      expect(p.needsPrompt, isTrue);
+      expect(p.hasConflict, isTrue);
+      expect(p.jwcDate, DateTime(2026, 8, 24));
+      expect(p.cloudDate, DateTime(2026, 8, 24));
+      expect(p.ehall2Date, DateTime(2026, 8, 31));
+      expect(p.referenceDate, isNull);
+    });
+
+    test('智慧理工 = 云端 ≠ 教务处 → 仍为 sourceConflict', () async {
+      final fixture = await _fixture(
+        _catalog,
+        fetchFromAcademicAffairs: (_) async => DateTime(2026, 8, 31),
+        ehall2Date: DateTime(2026, 8, 24),
+      );
+      final p = await _plan(fixture, '2026-2027-1');
+      expect(p!.kind, SemesterSyncKind.sourceConflict);
+      expect(p.jwcDate, DateTime(2026, 8, 31));
+      expect(p.cloudDate, DateTime(2026, 8, 24));
+      expect(p.ehall2Date, DateTime(2026, 8, 24));
+    });
+
+    test('本地 ≠ 三个一致来源 → referenceMismatch，计划带上智慧理工日期', () async {
+      final fixture = await _fixture(
+        _catalog,
+        fetchFromAcademicAffairs: (_) async => DateTime(2026, 8, 24),
+        ehall2Date: DateTime(2026, 8, 24),
+      );
+      await fixture.settings.setSemesterStartDate(DateTime(2026, 9, 4));
+      final p = await _plan(fixture, '2026-2027-1');
+      expect(p!.kind, SemesterSyncKind.referenceMismatch);
+      expect(p.ehall2Date, DateTime(2026, 8, 24));
+      expect(p.referenceDate, DateTime(2026, 8, 24));
+    });
+
+    test('本地 = 三个一致来源 → 不提示', () async {
+      final fixture = await _fixture(
+        _catalog,
+        fetchFromAcademicAffairs: (_) async => DateTime(2026, 8, 24),
+        ehall2Date: DateTime(2026, 8, 24),
+      );
+      await fixture.settings.setSemesterStartDate(DateTime(2026, 8, 24));
+      expect(await _plan(fixture, '2026-2027-1'), isNull);
+    });
+
+    test('来源冲突已决定过：同一组三来源不再询问；带智慧理工的决策签名生效', () async {
+      final fixture = await _fixture(
+        _catalog,
+        fetchFromAcademicAffairs: (_) async => DateTime(2026, 8, 24),
+        ehall2Date: DateTime(2026, 8, 31),
+      );
+      await fixture.settings.setSemesterStartDate(DateTime(2026, 8, 24));
+      final p = (await _plan(fixture, '2026-2027-1'))!;
+      expect(p.kind, SemesterSyncKind.sourceConflict);
+      await fixture.repository.rememberDecision(
+        p.semester,
+        jwcDate: p.jwcDate,
+        cloudDate: p.cloudDate,
+        ehall2Date: p.ehall2Date,
+      );
+      expect(await _plan(fixture, '2026-2027-1'), isNull);
+      final review = fixture.repository.planFor(
+        '2026-2027-1',
+        forceReview: true,
+      );
+      expect(review!.kind, SemesterSyncKind.sourceConflict);
+    });
+
+    test('手动改过后自动路径静默，不再被智慧理工日期切回；手动核对称仍冲突', () async {
+      final fixture = await _fixture(
+        _catalog,
+        fetchFromAcademicAffairs: (_) async => DateTime(2026, 8, 24),
+        ehall2Date: DateTime(2026, 8, 24),
+      );
+      // 先采用智慧理工日期（模拟云端/接口获取后的状态）。
+      await fixture.repository.applyCloudDate(
+        '2026-2027-1',
+        DateTime(2026, 8, 24),
+        source: 'ehall2',
+      );
+      expect(fixture.repository.sourceLabel('2026-2027-1'), '智慧理工同步');
+      // 用户随后手动改成另一个日期。
+      await fixture.settings.setSemesterStartDate(DateTime(2026, 9, 4));
+      await fixture.repository.noteManualSetting('2026-2027-1');
+      expect(fixture.repository.sourceLabel('2026-2027-1'), '手动设置');
+
+      // 自动路径：不切换、不打扰。
+      expect(await _plan(fixture, '2026-2027-1'), isNull);
+      expect(fixture.settings.semesterStartDate, DateTime(2026, 9, 4));
+      // 手动核对：仍会提示与参考日期不一致。
+      final review = fixture.repository.planFor(
+        '2026-2027-1',
+        forceReview: true,
+      );
+      expect(review!.kind, SemesterSyncKind.referenceMismatch);
+    });
+
+    test('智慧理工接口失败不影响其它来源：不抛异常，已有流程照常', () async {
+      final fixture = await _fixture(
+        _catalog,
+        fetchFromAcademicAffairs: (_) async => DateTime(2026, 8, 24),
+        teachingWeekPayload: {'code': 99999, 'message': '系统错误'},
+      );
+      await fixture.settings.setSemesterStartDate(DateTime(2026, 9, 4));
+      final p = await _plan(fixture, '2026-2027-1');
+      expect(p!.kind, SemesterSyncKind.referenceMismatch);
+      expect(p.ehall2Date, isNull);
+      expect(p.referenceDate, DateTime(2026, 8, 24));
+    });
+
+    test('接口一次会话只查一次；手动强制重拉时再查', () async {
+      final fixture = await _fixture(
+        _catalog,
+        fetchFromAcademicAffairs: (_) async => DateTime(2026, 8, 24),
+        ehall2Date: DateTime(2026, 8, 24),
+      );
+      int posts() =>
+          fixture.requests.where((request) => request.method == 'POST').length;
+      await _plan(fixture, '2026-2027-1');
+      expect(posts(), 1);
+      await _plan(fixture, '2026-2027-1');
+      expect(posts(), 1);
+      await fixture.repository.ensureCatalog(
+        force: true,
+        semester: '2026-2027-1',
+      );
+      expect(posts(), 2);
+    });
+
+    test('智慧理工来源跨冷启动仍标注为智慧理工同步', () async {
+      final fixture = await _fixture(
+        _catalog,
+        ehall2Date: DateTime(2026, 8, 24),
+      );
+      await fixture.repository.applyCloudDate(
+        '2026-2027-1',
+        DateTime(2026, 8, 24),
+        source: 'ehall2',
+      );
+      final rebooted = LocalSemesterSyncRepository(
+        RemoteContentService(
+          client: MockClient(
+            (request) async =>
+                http.Response.bytes(utf8.encode(jsonEncode(_catalog)), 200),
+          ),
+        ),
+        fixture.settings,
+        fixture.storage,
+      );
+      await rebooted.restore();
+      expect(rebooted.sourceLabel('2026-2027-1'), '智慧理工同步');
+    });
+
+    test('研究生 / 本科教务不可用（抛异常）：跳过该来源，云端=智慧理工仍自动采用', () async {
+      final fixture = await _fixture(
+        _catalog,
+        fetchFromAcademicAffairs: (_) async => throw StateError('研究生进不去本科教务系统'),
+        ehall2Date: DateTime(2026, 8, 24),
+      );
+      final p = await _plan(fixture, '2026-2027-1');
+      expect(p!.kind, SemesterSyncKind.autoAdopt);
+      expect(p.jwcDate, isNull);
+      expect(p.cloudDate, DateTime(2026, 8, 24));
+      expect(p.ehall2Date, DateTime(2026, 8, 24));
+    });
+
+    test('研究生 / 本科教务返回 null：云端≠智慧理工仍询问冲突', () async {
+      final fixture = await _fixture(
+        _catalog,
+        fetchFromAcademicAffairs: (_) async => null,
+        ehall2Date: DateTime(2026, 8, 31),
+      );
+      final p = await _plan(fixture, '2026-2027-1');
+      expect(p!.kind, SemesterSyncKind.sourceConflict);
+      expect(p.jwcDate, isNull);
+      expect(p.cloudDate, DateTime(2026, 8, 24));
+      expect(p.ehall2Date, DateTime(2026, 8, 31));
+    });
+
+    test('云端没有该学期但智慧理工有 → 不误判为 unavailable', () async {
+      final fixture = await _fixture(<String, Object?>{
+        'broken': true,
+      }, ehall2Date: DateTime(2026, 8, 24));
+      final p = await _plan(fixture, '2026-2027-1');
+      expect(p, isNotNull);
+      expect(p!.kind, SemesterSyncKind.autoAdopt);
     });
   });
 }

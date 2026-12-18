@@ -72,13 +72,13 @@ class RemoteEndpoints {
         'https://course-cdn.njust.store/NJUSTSchedule/feature_flags.json',
   );
 
-  /// 分享服务（本站分享码与 WakeUp 口令解析）。
+  /// 分享服务（本站分享码、房间协作、日历短链与 WakeUp 口令解析）。
   ///
-  /// 留空表示该功能在构建中关闭：界面会提示「分享服务未配置」，
-  /// 不会去请求不存在的域名。本地联调用 `--dart-define=SHARE_SERVICE_URL`。
+  /// 正式构建默认使用 `https://share.njust.store`；本地联调可用
+  /// `--dart-define=SHARE_SERVICE_URL=http://10.0.2.2:8080` 覆盖。
   static const String shareServiceUrl = String.fromEnvironment(
     'SHARE_SERVICE_URL',
-    defaultValue: '',
+    defaultValue: 'https://share.njust.store',
   );
 
   /// 教务通知镜像服务（`tools/njust-mirrors`）基址。
@@ -99,5 +99,14 @@ class RemoteEndpoints {
   static const String courseCategoryUrl = String.fromEnvironment(
     'COURSE_CATEGORY_URL',
     defaultValue: 'https://enhance.njust.store/data/xxk.json',
+  );
+
+  /// 智慧理工（ehall2）教学周历接口：匿名 POST，按 `XNXQH` 返回各学期
+  /// 起始日期（`QSRQ`）、起始周次与结束周次。用于和云端校历、教务处
+  /// 教学周历交叉核对开学日期。
+  static const String ehall2TeachingWeekUrl = String.fromEnvironment(
+    'EHALL2_TEACHING_WEEK_URL',
+    defaultValue:
+        'https://ehall2.njust.edu.cn/cus/open_api/customizationnew/tgxxsbzksggjxzl/full',
   );
 }

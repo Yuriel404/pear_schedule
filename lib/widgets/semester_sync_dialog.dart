@@ -9,7 +9,7 @@ enum SemesterSyncChoice {
   /// 保留本地设置（或本地未设置时的「稍后自己设置」）。
   keepLocal,
 
-  /// 采用参考日期（教务处与云端校历一致时的那个值）。
+  /// 采用参考日期（教务处、云端与智慧理工日期一致时）。
   useReference,
 
   /// 采用教务处系统给出的日期（来源冲突时）。
@@ -17,6 +17,9 @@ enum SemesterSyncChoice {
 
   /// 采用云端校历给出的日期（来源冲突时）。
   useCloud,
+
+  /// 采用智慧理工（ehall2）教学周历给出的日期（来源冲突时）。
+  useEhall2,
 
   /// 暂不处理。
   postpone,
@@ -27,8 +30,8 @@ enum SemesterSyncChoice {
 /// 两种形态共用这一个框：
 /// - 参考数据一致（或只有一个来源）：展示来源明细 + 问句，
 ///   主按钮「使用参考日期」，次按钮「保留本地设置 / 稍后自己设置」；
-/// - 来源互相冲突：教务处系统 / 云端校历 / 当前设置三行并列展示差异，
-///   三个按钮由用户自己挑，**不替用户宣布哪个来源更正确**。
+/// - 来源互相冲突：教务处系统 / 云端校历 / 智慧理工周历 / 当前设置并列展示差异，
+///   按钮由用户自己挑，**不替用户宣布哪个来源更正确**。
 Future<SemesterSyncChoice?> showSemesterSyncDialog(
   BuildContext context,
   SemesterSyncPlan plan,
@@ -68,13 +71,21 @@ class SemesterSyncDialog extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 来源明细按行展示：教务处系统 → 云端校历 → 当前设置。
+          // 来源明细按行展示：教务处系统 → 云端校历 → 智慧理工周历 → 当前设置。
           // 顺序与弹窗文案无关紧要，关键是用户能一眼对出差异在哪。
           if (plan.jwcDate != null)
             _PlanRow(label: '教务处系统', value: formatSemesterDate(plan.jwcDate!)),
           if (plan.cloudDate != null) ...[
             if (plan.jwcDate != null) const SizedBox(height: 8),
             _PlanRow(label: '云端校历', value: formatSemesterDate(plan.cloudDate!)),
+          ],
+          if (plan.ehall2Date != null) ...[
+            if (plan.jwcDate != null || plan.cloudDate != null)
+              const SizedBox(height: 8),
+            _PlanRow(
+              label: '智慧理工周历',
+              value: formatSemesterDate(plan.ehall2Date!),
+            ),
           ],
           if (plan.localDate != null) ...[
             const SizedBox(height: 8),
@@ -93,20 +104,29 @@ class SemesterSyncDialog extends StatelessWidget {
       ),
       actions: [
         if (plan.hasConflict) ...[
-          // 冲突：三个并列选项，不预设哪个来源更正确；
-          // 主按钮给「保留本地设置」，保护用户自己的选择。
-          TextButton(
-            style: TextButton.styleFrom(foregroundColor: textSecondary),
-            onPressed: () =>
-                Navigator.of(context).pop(SemesterSyncChoice.useJwc),
-            child: const Text('使用教务处日期'),
-          ),
-          TextButton(
-            style: TextButton.styleFrom(foregroundColor: textSecondary),
-            onPressed: () =>
-                Navigator.of(context).pop(SemesterSyncChoice.useCloud),
-            child: const Text('使用云端校历日期'),
-          ),
+          // 冲突：按可用来源并列展示选项，不预设哪个来源更正确；
+          // 研究生 / 本科教务不可用时没有教务处按钮，避免点了无反应。
+          if (plan.jwcDate != null)
+            TextButton(
+              style: TextButton.styleFrom(foregroundColor: textSecondary),
+              onPressed: () =>
+                  Navigator.of(context).pop(SemesterSyncChoice.useJwc),
+              child: const Text('使用教务处日期'),
+            ),
+          if (plan.cloudDate != null)
+            TextButton(
+              style: TextButton.styleFrom(foregroundColor: textSecondary),
+              onPressed: () =>
+                  Navigator.of(context).pop(SemesterSyncChoice.useCloud),
+              child: const Text('使用云端校历日期'),
+            ),
+          if (plan.ehall2Date != null)
+            TextButton(
+              style: TextButton.styleFrom(foregroundColor: textSecondary),
+              onPressed: () =>
+                  Navigator.of(context).pop(SemesterSyncChoice.useEhall2),
+              child: const Text('使用智慧理工日期'),
+            ),
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: AppColors.accentButtonSurface(context),

@@ -133,9 +133,9 @@ abstract class SettingsRepository extends Repository {
   bool get showSyncReadyNotice;
   Future<void> setShowSyncReadyNotice(bool value);
 
-  /// 「教务处与云端都没有这个学期的开学日期」提示是否显示。
+  /// 「各来源都没有这个学期的开学日期」提示是否显示。
   ///
-  /// 默认 true：某学期两个来源都查不到日期时，登录后用提示条告诉用户可以去
+  /// 默认 true：某学期各来源都查不到日期时，登录后用提示条告诉用户可以去
   /// 设置里手动选（内容见 `syncSemesterStartDate` 的 missing 分支）。提示条
   /// 右侧提供「不再提示」，点过之后写为 false 不再展示；重新开启的入口在
   /// 设置 → 通用设置 →「开学日期缺失提示」。

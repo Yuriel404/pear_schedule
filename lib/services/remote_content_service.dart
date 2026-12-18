@@ -43,6 +43,11 @@ class RemoteContentService {
     RemoteEndpoints.semesterDatesUrl,
   );
 
+  /// 智慧理工（ehall2）教学周历接口（匿名 POST）。
+  static final Uri teachingWeekUri = Uri.parse(
+    RemoteEndpoints.ehall2TeachingWeekUrl,
+  );
+
   /// 常用链接表：分组、条目与地址，可随时在 CDN 上增删替换。
   static final Uri commonLinksUri = Uri.parse(RemoteEndpoints.commonLinksUrl);
 
@@ -123,8 +128,87 @@ class RemoteContentService {
     return SemesterDateCatalog.tryParse(payload);
   }
 
+  /// 从智慧理工（ehall2）教学周历查询某学期第 1 周周一的日期。
+  ///
+  /// 接口匿名可访问，失败（网络异常、非 JSON、业务码不是 10000、没有该
+  /// 学期、行未发布/非周一）一律返回 null，不抛异常——等价于「没有这个
+  /// 参考来源」，不阻塞其它来源与本地设置。
+  ///
+  /// 只用已正式发布的学期行：`QSRQ` 晚于今天的行是后台预填数据，可能与
+  /// 官方校历不符，直接忽略。口径见 `docs/ehall2-teaching-week-api.md`。
+  Future<DateTime?> fetchTeachingWeekStartDate(String semester) async {
+    final term = semester.trim();
+    if (term.isEmpty) return null;
+    final payload = await _postJson(teachingWeekUri, '智慧理工教学周历', {
+      'XNXQH': term,
+      'page': 1,
+      'per_page': 10,
+      'order': {'QSRQ': 'desc'},
+    });
+    final date = _parseTeachingWeekStartDate(payload, term);
+    if (date != null) {
+      _log('智慧理工教学周历', '$term 第 1 周周一：${formatSemesterDate(date)}');
+    }
+    return date;
+  }
+
+  /// 解析教学周历响应；只返回可信的已发布行，异常结构一律 null。
+  DateTime? _parseTeachingWeekStartDate(Object? payload, String term) {
+    if (payload is! Map) return null;
+    final code = payload['code'];
+    if (code != 10000 && code?.toString() != '10000') return null;
+    final result = payload['result'];
+    if (result is! Map) return null;
+    final rows = result['data'];
+    if (rows is! List) return null;
+
+    final now = _clock?.now() ?? DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final target = normalizeTermKey(term);
+    DateTime? found;
+
+    for (final row in rows) {
+      if (row is! Map) continue;
+      final rowTerm = row['XNXQH']?.toString().trim() ?? '';
+      if (rowTerm.isEmpty || normalizeTermKey(rowTerm) != target) continue;
+      // 起始周次不是第 1 周的行不能当学期开学日。
+      final firstWeek = row['QSZC']?.toString().trim();
+      if (firstWeek != null && firstWeek.isNotEmpty && firstWeek != '1') {
+        continue;
+      }
+      final date = SemesterDateCatalog.parseDate(row['QSRQ']);
+      if (date == null) continue;
+      // 开学日期定义为第 1 周周一；历史脏数据里存在非周一的行。
+      if (date.weekday != DateTime.monday) continue;
+      // 未发布学期的行是预填值，不能作为开学日期依据。
+      if (date.isAfter(today)) continue;
+      if (found != null && !_isSameDay(found, date)) {
+        // 同一学期出现互相矛盾的多个可信日期：宁可不给参考值。
+        return null;
+      }
+      found = date;
+    }
+    return found;
+  }
+
+  static bool _isSameDay(DateTime left, DateTime right) =>
+      left.year == right.year &&
+      left.month == right.month &&
+      left.day == right.day;
+
   /// 唯一的网络出口：所有失败都在这里被吃掉，绝不上抛。
-  Future<Object?> _getJson(Uri uri, String label) async {
+  Future<Object?> _getJson(Uri uri, String label) =>
+      _requestJson(uri, label, method: 'GET');
+
+  Future<Object?> _postJson(Uri uri, String label, Object? body) =>
+      _requestJson(uri, label, method: 'POST', body: body);
+
+  Future<Object?> _requestJson(
+    Uri uri,
+    String label, {
+    required String method,
+    Object? body,
+  }) async {
     final client =
         _client ??
         managedHttpClient(
@@ -134,9 +218,14 @@ class RemoteContentService {
         );
     final ownsClient = _client == null;
     try {
-      final response = await client
-          .get(uri, headers: _requestHeaders)
-          .timeout(timeout);
+      final headers = <String, String>{
+        ..._requestHeaders,
+        if (method == 'POST') 'Content-Type': 'application/json',
+      };
+      final request = method == 'POST'
+          ? client.post(uri, headers: headers, body: jsonEncode(body))
+          : client.get(uri, headers: headers);
+      final response = await request.timeout(timeout);
       // 任何一个响应都带着服务器的 `Date`：不论后面解析成功与否，先把这一刻
       // 用来校准设备时钟（零额外请求——客户端本来就要打这几个地址）。
       _syncClock(response);

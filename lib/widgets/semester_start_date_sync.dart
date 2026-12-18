@@ -33,7 +33,7 @@ String? syncReadyNoticeText({
       '（$sourceLabel）';
 }
 
-/// 「两个来源都没有开学日期」这条提示是否该弹出。
+/// 「三个来源都没有开学日期」这条提示是否该弹出。
 ///
 /// 自动路径（登录后的启动补同步）受用户开关控制——点过「不再提示」就不再打扰；
 /// 手动路径（设置页点「同步开学日期」、切换学期）是用户明确发起的操作，
@@ -76,7 +76,8 @@ SnackBar buildSyncNoticeSnackBar({
 ///   强制重拉云端校历并**强制重审**——绕过「已决定过」与「本地为手动设置」
 ///   两类抑制，只要参考日期与本地不同就弹窗；无论结果如何都有可见反馈。
 /// - **自动**（[manual] = false）：进入页面后的启动补同步。本地未设置时
-///   弹窗帮忙带上当前学期的日期；本地是学生手动设置的 → 完全静默；
+///   若明了各来源一致，自动采用智慧理工教学周历日期；否则弹窗帮忙带上
+///   当前学期的日期。本地是学生手动设置的 → 完全静默；
 ///   拉不到数据 → 静默，与公告 / 更新同一套契约。
 ///
 /// **提示不依赖调用方页面存活**：等待网络期间发起页面可能被销毁——典型如
@@ -133,7 +134,7 @@ Future<void> syncSemesterStartDate(
     );
   }
 
-  /// 「不再提示」按钮：持久化关闭「两个来源都没有开学日期」这条提示。
+  /// 「不再提示」按钮：持久化关闭「三个来源都没有开学日期」这条提示。
   SnackBarAction missingNoticeDisableAction() {
     return SnackBarAction(
       label: '不再提示',
@@ -197,7 +198,7 @@ Future<void> syncSemesterStartDate(
     // 手动点击是学生明确发起的操作，结果要回显。
     if (plan.kind == SemesterSyncKind.unavailable && !manual) return;
     if (plan.kind == SemesterSyncKind.missing) {
-      // 「教务处与云端都没有这个学期」每次登录 / 启动都会命中，是最容易变成
+      // 「三个来源都没有这个学期」每次登录 / 启动都会命中，是最容易变成
       // 噪音的一条：自动路径尊重开关，手动路径始终回显。
       if (!shouldShowMissingNotice(
         manual: manual,
@@ -232,6 +233,8 @@ Future<void> syncSemesterStartDate(
       await viewModel.useJwcDate(plan);
     case SemesterSyncChoice.useCloud:
       await viewModel.useCloudDate(plan);
+    case SemesterSyncChoice.useEhall2:
+      await viewModel.useEhall2Date(plan);
     case SemesterSyncChoice.keepLocal:
       await viewModel.keepLocalDate(plan);
     case SemesterSyncChoice.postpone:

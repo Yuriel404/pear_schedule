@@ -114,7 +114,7 @@ class SemesterDateCatalog {
         final Map<Object?, Object?> fields = pair.value is Map
             ? Map<Object?, Object?>.of(pair.value as Map)
             : const {};
-        final date = _parseDate(
+        final date = parseDate(
           pair.value is String
               ? pair.value
               : fields['startDate'] ?? fields['date'] ?? fields['start'],
@@ -146,7 +146,7 @@ class SemesterDateCatalog {
         _readText(raw['name']) ??
         _readText(raw['title']);
     if (term == null || term.isEmpty) return null;
-    final date = _parseDate(
+    final date = parseDate(
       raw['startDate'] ??
           raw['start_date'] ??
           raw['date'] ??
@@ -164,7 +164,9 @@ class SemesterDateCatalog {
 
   /// 日期解析：`2026-08-24` / `2026/8/24` / `20260824` 都认，
   /// 非法日期（`2026-02-31`）返回 null 而不是「悄悄进位」。
-  static DateTime? _parseDate(Object? raw) {
+  ///
+  /// 供云端校历与智慧理工教学周历等远端日期解析共用，避免各写一套口径。
+  static DateTime? parseDate(Object? raw) {
     if (raw is DateTime) return raw;
     if (raw is num) return _build(raw.toString());
     if (raw is! String) return null;

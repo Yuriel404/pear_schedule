@@ -14,7 +14,7 @@ import 'settings_repository.dart';
 /// 调用方按“没有这个来源”处理，不抛异常。
 typedef JwcSemesterDateFetcher = Future<DateTime?> Function(String semester);
 
-/// 学期开学日期的同步（云端校历 + 教务处教学周历两个远端来源）。
+/// 学期开学日期的同步（云端校历 + 教务处教学周历 + 智慧理工教学周历三个远端来源）。
 ///
 /// 职责只有三件：保管远端校历、**判断某个学期要不要打扰用户**、记住用户的选择。
 /// 开学日期本身仍然只由 [SettingsRepository] 持有，这里通过它读写，
@@ -22,7 +22,11 @@ typedef JwcSemesterDateFetcher = Future<DateTime?> Function(String semester);
 ///
 /// 数据来源按优先级排列：
 /// 1. 云端校历 JSON（[RemoteContentService]，一个文件覆盖全部学期，无需登录）；
-/// 2. 教务处教学周历（需要本科登录态，只在云端缺这个学期时作为回退）。
+/// 2. 教务处教学周历（需要本科登录态）；
+/// 3. 智慧理工（ehall2）教学周历（匿名接口，按学期返回已发布行的起始日期）。
+///
+/// 前两个来源与 ehall2 并列参与判断：任一来源日期不同都要询问用户；本地未设置
+/// 且三个来源没有冲突时，直接采用 ehall2 返回的值，不弹窗。
 ///
 /// 一条贯穿始终的原则：**本地没有被同步设为的值，永远不会被远端改写。**
 /// 判断依据是"这个日期当初是谁写进去的"（见 [_TrackedDate]）：
@@ -43,8 +47,8 @@ abstract class SemesterSyncRepository extends Repository {
 
   /// 确保校历已就绪；[force] 用于用户手动点击时的强制重拉。
   ///
-  /// [semester] 是当前关心的学期：云端校历缺这个学期时，会再尝试
-  /// 教务处教学周历作为回退；不传则只拉云端校历。
+  /// [semester] 是当前关心的学期：会尝试云端校历缺该学期时的教务处教学周历，
+  /// 以及智慧理工（ehall2）教学周历；不传则只拉云端校历。
   Future<void> ensureCatalog({bool force, String? semester});
 
   /// 判断某个学期是否需要同步；返回 null 表示"这次不用打扰用户"。
@@ -66,10 +70,10 @@ abstract class SemesterSyncRepository extends Repository {
   /// 不能笼统地说成"没有获取到云端校历"。
   String explainQuiet(String semester);
 
-  /// 采用远端日期（用户确认后调用）。
+  /// 采用远端日期（用户确认或本地为空且无冲突时自动调用）。
   ///
-  /// [source] 记录这个日期来自哪个来源（`cloud` 云端校历 / `jwc` 教务处），
-  /// 设置页的「来源」标注要如实区分二者。
+  /// [source] 记录这个日期来自哪个来源（`cloud` 云端校历 / `jwc` 教务处 /
+  /// `ehall2` 智慧理工教学周历），设置页的「来源」标注要如实区分。
   Future<void> applyCloudDate(
     String semester,
     DateTime date, {
@@ -77,11 +81,12 @@ abstract class SemesterSyncRepository extends Repository {
   });
 
   /// 记下用户对这组来源日期的决定（无论当时选了哪个），
-  /// 同一个「教务处|云端」组合不再重复询问。
+  /// 同一个「教务处|云端|智慧理工」组合不再重复询问。
   Future<void> rememberDecision(
     String semester, {
     DateTime? jwcDate,
     DateTime? cloudDate,
+    DateTime? ehall2Date,
   });
 
   /// 界面里手动改过开学日期后调用，让来源回到"手动"。
@@ -125,15 +130,21 @@ class LocalSemesterSyncRepository extends SemesterSyncRepository {
   /// 避免每次切换学期都白等一次教学周历请求。手动点击（force）可以重来。
   final Set<String> _jwcTried = <String>{};
 
+  /// 本次会话内已经尝试过智慧理工教学周历查询的学期；规则同上。
+  final Set<String> _ehall2Tried = <String>{};
+
   /// 教务处教学周历提供的日期，与云端校历并列持有、互不覆盖：
-  /// 两个来源是互补关系，冲突时要在弹窗里同时展示差异。
+  /// 来源是互补关系，冲突时要在弹窗里同时展示差异。
   final Map<String, DateTime> _jwcDates = <String, DateTime>{};
+
+  /// 智慧理工（ehall2）教学周历提供的日期；失败或没有该学期时不写入。
+  final Map<String, DateTime> _ehall2Dates = <String, DateTime>{};
 
   /// 归一化学期 → 这个日期当初是谁写进去的。
   Map<String, _TrackedDate> _tracked = const {};
 
   /// 归一化学期 → 已经问过一次的「来源组合签名」
-  /// （`教务处日期|云端日期`，缺失的来源记 `-`）。
+  /// （`教务处日期|云端日期|智慧理工日期`，缺失的来源记 `-`）。
   /// 同一组日期无论用户当时选了哪个，都不再重复询问。
   Map<String, String> _decisions = const {};
 
@@ -189,24 +200,58 @@ class LocalSemesterSyncRepository extends SemesterSyncRepository {
       }
     }
 
-    // 2. 教务处教学周历：与云端校历并列的另一个参考来源。
-    //    同一学期一次会话只查一次（force 除外）；失败等价于"没有这个来源"，
-    //    不影响云端校历单独参与判断。
+    // 2. 教务处教学周历与智慧理工教学周历：与云端校历并列的另外两个参考来源。
+    //    同一学期一次会话只各查一次（force 除外）；失败等价于"没有这个来源"，
+    //    两者并发拉取，互不阻塞，也不影响云端校历单独参与判断。
     final term = semester?.trim() ?? '';
-    if (term.isEmpty || _jwcFetcher == null) return;
-    if (_jwcTried.contains(_key(term)) && !force) return;
-    _jwcTried.add(_key(term));
+    if (term.isEmpty) return;
+    final key = _key(term);
+    await Future.wait([
+      _ensureJwcDate(term, key, force: force),
+      _ensureEhall2Date(term, key, force: force),
+    ]);
+  }
+
+  Future<void> _ensureJwcDate(
+    String term,
+    String key, {
+    required bool force,
+  }) async {
+    final fetcher = _jwcFetcher;
+    if (fetcher == null) return;
+    if (_jwcTried.contains(key) && !force) return;
+    _jwcTried.add(key);
     try {
-      final date = await _jwcFetcher(term);
+      final date = await fetcher(term);
       if (date != null) {
-        _jwcDates[_key(term)] = date;
+        _jwcDates[key] = date;
         // 教务处补上了数据："没有这个学期"的提示记录失效了，值得再评估一次。
-        _missingNotified.remove(_key(term));
+        _missingNotified.remove(key);
         notifyListeners();
       }
     } catch (_) {
       // 教务处拉取失败（会话失效、页面改版）等价于"没有这个来源"：
-      // planFor 会用另一个来源继续判断，不影响本地设置。
+      // planFor 会用其它来源继续判断，不影响本地设置。
+    }
+  }
+
+  Future<void> _ensureEhall2Date(
+    String term,
+    String key, {
+    required bool force,
+  }) async {
+    if (_ehall2Tried.contains(key) && !force) return;
+    _ehall2Tried.add(key);
+    try {
+      final date = await _remote.fetchTeachingWeekStartDate(term);
+      if (date != null) {
+        _ehall2Dates[key] = date;
+        _missingNotified.remove(key);
+        notifyListeners();
+      }
+    } catch (_) {
+      // 接口匿名可访问但可能被网络/跨域/网关拦截；失败等价于"没有这个来源"，
+      // 不让异常冒泡阻塞其它来源和本地设置。
     }
   }
 
@@ -215,27 +260,30 @@ class LocalSemesterSyncRepository extends SemesterSyncRepository {
     if (_demoSession?.active ?? false) return null;
     final term = semester.trim();
     if (term.isEmpty || !_enabled) return null;
-    if (!hasCatalog && !_jwcDates.containsKey(_key(term))) {
+    final key = _key(term);
+    if (!hasCatalog &&
+        !_jwcDates.containsKey(key) &&
+        !_ehall2Dates.containsKey(key)) {
       return SemesterSyncPlan.unavailable(term);
     }
 
     final cloudDate = _catalog.entryOf(term)?.startDate;
-    final jwcDate = _jwcDates[_key(term)];
+    final jwcDate = _jwcDates[key];
+    final ehall2Date = _ehall2Dates[key];
     final localDate = _settings.semesterStartDate;
-    final key = _key(term);
 
-    if (cloudDate == null && jwcDate == null) {
-      // 两个来源都没有这个学期——不是错误，同一会话只提示一次。
+    if (cloudDate == null && jwcDate == null && ehall2Date == null) {
+      // 三个来源都没有这个学期——不是错误，同一会话只提示一次。
       if (!_missingNotified.add(key)) return null;
       return SemesterSyncPlan.missing(term);
     }
 
     if (localDate != null) {
-      // 参考数据与本地一致（或本地未设置时无从谈起）：
-      // 教务处 = 校历 = 本地 → 不提示。
+      // 参考数据与本地一致：教务处 = 校历 = 智慧理工 = 本地 → 不提示。
       final matchesEveryKnownSource =
           (cloudDate == null || _isSameDay(cloudDate, localDate)) &&
-          (jwcDate == null || _isSameDay(jwcDate, localDate));
+          (jwcDate == null || _isSameDay(jwcDate, localDate)) &&
+          (ehall2Date == null || _isSameDay(ehall2Date, localDate));
       if (matchesEveryKnownSource) return null;
 
       // 本地日期是学生自己坚持设置的（弹窗后手动改过 = manual 且与当前值
@@ -248,31 +296,51 @@ class LocalSemesterSyncRepository extends SemesterSyncRepository {
           _isSameDay(record.date, localDate);
       if (isFirmManual && !forceReview) return null;
 
-      // 这组「教务处|云端」组合已经问过一次（无论当时选了哪个）就不再打扰，
-      // 否则用户采用教务处日期后，还会因为云端不同又被问一遍。
+      // 这组「教务处|云端|智慧理工」组合已经问过一次（无论当时选了哪个）
+      // 就不再打扰，否则用户采用某个来源后，还会因为另一个来源不同又被问一遍。
       if (!forceReview &&
-          _decisions[key] == _decisionSignature(jwcDate, cloudDate)) {
+          _decisions[key] ==
+              _decisionSignature(jwcDate, cloudDate, ehall2Date)) {
         return null;
       }
     }
 
-    // 两个来源同时在场且互相冲突 → 展示差异，让用户挑，不强推任何一个。
-    if (cloudDate != null &&
-        jwcDate != null &&
-        !_isSameDay(cloudDate, jwcDate)) {
+    final knownRemoteDates = [
+      cloudDate,
+      jwcDate,
+      ehall2Date,
+    ].whereType<DateTime>().toList();
+    final hasRemoteConflict = knownRemoteDates.any(
+      (date) => !_isSameDay(date, knownRemoteDates.first),
+    );
+    // 任意两个参考来源冲突 → 展示全部差异，让用户挑，不强推任何一个。
+    if (hasRemoteConflict) {
       return SemesterSyncPlan.sourceConflict(
         semester: term,
         jwcDate: jwcDate,
         cloudDate: cloudDate,
+        ehall2Date: ehall2Date,
         localDate: localDate,
       );
     }
 
-    // 剩下的就是「参考数据与本地不一致」（含本地未设置）。
+    // 本地未设置且所有可用来源（含智慧理工教学周历）一致：
+    // 无需询问，直接使用该接口值。
+    if (localDate == null && ehall2Date != null) {
+      return SemesterSyncPlan.autoAdopt(
+        semester: term,
+        ehall2Date: ehall2Date,
+        jwcDate: jwcDate,
+        cloudDate: cloudDate,
+      );
+    }
+
+    // 剩下的就是「参考数据与本地不一致」（含本地未设置但接口无值）。
     return SemesterSyncPlan.referenceMismatch(
       semester: term,
       jwcDate: jwcDate,
       cloudDate: cloudDate,
+      ehall2Date: ehall2Date,
       localDate: localDate,
     );
   }
@@ -300,13 +368,14 @@ class LocalSemesterSyncRepository extends SemesterSyncRepository {
     String semester, {
     DateTime? jwcDate,
     DateTime? cloudDate,
+    DateTime? ehall2Date,
   }) async {
     if (_demoSession?.active ?? false) return;
     final term = semester.trim();
     if (term.isEmpty) return;
     await restore();
     _decisions = Map<String, String>.of(_decisions)
-      ..[_key(term)] = _decisionSignature(jwcDate, cloudDate);
+      ..[_key(term)] = _decisionSignature(jwcDate, cloudDate, ehall2Date);
     await _persist();
     notifyListeners();
   }
@@ -358,8 +427,9 @@ class LocalSemesterSyncRepository extends SemesterSyncRepository {
     }
     final cloudDate = _catalog.entryOf(term)?.startDate;
     final jwcDate = _jwcDates[_key(term)];
+    final ehall2Date = _ehall2Dates[_key(term)];
     final localDate = _settings.semesterStartDate;
-    if (cloudDate == null && jwcDate == null) {
+    if (cloudDate == null && jwcDate == null && ehall2Date == null) {
       if (!hasCatalog) {
         return '暂时没有获取到校历数据，可稍后重试或在下方手动选择日期。';
       }
@@ -371,7 +441,8 @@ class LocalSemesterSyncRepository extends SemesterSyncRepository {
     final localMatchesAll =
         localDate != null &&
         (cloudDate == null || _isSameDay(cloudDate, localDate)) &&
-        (jwcDate == null || _isSameDay(jwcDate, localDate));
+        (jwcDate == null || _isSameDay(jwcDate, localDate)) &&
+        (ehall2Date == null || _isSameDay(ehall2Date, localDate));
     if (localMatchesAll) {
       return '本地日期与参考日期一致（${formatSemesterDate(localDate)}），无需更新。';
     }
@@ -390,14 +461,16 @@ class LocalSemesterSyncRepository extends SemesterSyncRepository {
       return '本地日期 ${formatSemesterDate(localDate)} 为手动设置，'
           '不会被自动同步覆盖（参考日期：教务处系统 '
           '${jwcDate == null ? '未提供' : formatSemesterDate(jwcDate)}、'
-          '云端校历 ${cloudDate == null ? '未提供' : formatSemesterDate(cloudDate)}）。'
+          '云端校历 ${cloudDate == null ? '未提供' : formatSemesterDate(cloudDate)}、'
+          '智慧理工教学周历 ${ehall2Date == null ? '未提供' : formatSemesterDate(ehall2Date)}）。'
           '如需改用参考日期，可点击「同步开学日期」重新核对。';
     }
     // 本地与参考不一致、但已经决定过：如实说明两边分别是什么，
     // 不解释历史决定（用户想改用参考日期时，「修改开始日期」随时可用）。
     return '本地日期 ${formatSemesterDate(localDate)} 与参考日期不一致：'
         '教务处系统 ${jwcDate == null ? '未提供' : formatSemesterDate(jwcDate)}、'
-        '云端校历 ${cloudDate == null ? '未提供' : formatSemesterDate(cloudDate)}。'
+        '云端校历 ${cloudDate == null ? '未提供' : formatSemesterDate(cloudDate)}、'
+        '智慧理工教学周历 ${ehall2Date == null ? '未提供' : formatSemesterDate(ehall2Date)}。'
         '如需改用参考日期，可点击「修改开始日期」选择。';
   }
 
@@ -415,6 +488,8 @@ class LocalSemesterSyncRepository extends SemesterSyncRepository {
         return '教务处同步';
       case 'cloud':
         return '云端同步';
+      case 'ehall2':
+        return '智慧理工同步';
       default:
         return '手动设置';
     }
@@ -422,11 +497,16 @@ class LocalSemesterSyncRepository extends SemesterSyncRepository {
 
   String _key(String term) => normalizeTermKey(term);
 
-  /// 一组「教务处|云端」日期的唯一签名；缺失的来源记 `-`。
-  String _decisionSignature(DateTime? jwcDate, DateTime? cloudDate) {
+  /// 一组「教务处|云端|智慧理工」日期的唯一签名；缺失的来源记 `-`。
+  String _decisionSignature(
+    DateTime? jwcDate,
+    DateTime? cloudDate,
+    DateTime? ehall2Date,
+  ) {
     final jwc = jwcDate == null ? '-' : formatSemesterDate(jwcDate);
     final cloud = cloudDate == null ? '-' : formatSemesterDate(cloudDate);
-    return '$jwc|$cloud';
+    final ehall2 = ehall2Date == null ? '-' : formatSemesterDate(ehall2Date);
+    return '$jwc|$cloud|$ehall2';
   }
 
   bool _isSameDay(DateTime left, DateTime right) =>
@@ -461,11 +541,12 @@ class LocalSemesterSyncRepository extends SemesterSyncRepository {
         if (fields is! Map) continue;
         final date = _decode(fields['date']?.toString());
         if (date == null) continue;
-        // 新存档带 source（cloud / jwc / manual）；旧存档只有 cloud 布尔值。
+        // 新存档带 source（cloud / jwc / ehall2 / manual）；旧存档只有 cloud 布尔值。
         final rawSource = fields['source'];
         final source =
             (rawSource == 'cloud' ||
                 rawSource == 'jwc' ||
+                rawSource == 'ehall2' ||
                 rawSource == 'manual')
             ? rawSource.toString()
             : (fields['cloud'] == true ? 'cloud' : 'manual');
@@ -514,11 +595,13 @@ class _TrackedDate {
 
   final DateTime date;
 
-  /// 写入来源：`cloud`（云端校历）/ `jwc`（教务处教学周历）/ `manual`（学生自己设置）。
+  /// 写入来源：`cloud`（云端校历）/ `jwc`（教务处教学周历）
+  /// / `ehall2`（智慧理工教学周历）/ `manual`（学生自己设置）。
   ///
   /// 来自任一远端来源的日期，远端再变时可以直接跟着更新（仍会询问）；
   /// 学生自己设置/修改过的日期，远端不允许覆盖。
   final String source;
 
-  bool get fromRemote => source == 'cloud' || source == 'jwc';
+  bool get fromRemote =>
+      source == 'cloud' || source == 'jwc' || source == 'ehall2';
 }

@@ -438,7 +438,7 @@ class _SettingsPageState extends State<SettingsPage> {
                                               vertical: 14,
                                             ),
                                           ),
-                                          // 这个动作比对的是两个来源（教务处教学周历与云端校历），
+                                          // 这个动作比对的是三个来源（教务处教学周历、云端校历与智慧理工教学周历），
                                           // 因此不说"从云端获取"；与开关「云端开学日期同步」同口径。
                                           child: const Text('同步开学日期'),
                                         ),
@@ -487,7 +487,7 @@ class _SettingsPageState extends State<SettingsPage> {
                               _buildSwitchCard(
                                 context,
                                 title: '开学日期同步',
-                                description: '自动比对校历与云端，询问后更新',
+                                description: '自动比对教务处、云端与智慧理工校历，冲突时询问',
                                 value: cloudSyncEnabled,
                                 onChanged: AppScope.of(
                                   context,
@@ -514,7 +514,7 @@ class _SettingsPageState extends State<SettingsPage> {
                                 context,
                                 title: '开学日期缺失提示',
                                 description:
-                                    '某学期教务处与云端都查不到开学日期时，'
+                                    '某学期各来源都查不到开学日期时，'
                                     '登录后提示去手动设置；'
                                     '提示条上的「不再提示」与这里共用同一个开关',
                                 value: AppScope.of(

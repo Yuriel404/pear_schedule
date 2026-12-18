@@ -22,7 +22,7 @@ class SemesterSyncViewModel extends ViewModel {
 
   bool _busy = false;
 
-  /// 是否正在拉取云端校历（只有用户手动点击时才可能为 true）。
+  /// 是否正在拉取远端参考日期（手动点击或自动补同步都可能为 true）。
   bool get isBusy => _busy;
 
   String? _message;
@@ -50,29 +50,44 @@ class SemesterSyncViewModel extends ViewModel {
     await _sync.restore();
     if (!_sync.enabled) return null;
 
-    // 云端缺这个学期时也要走一次补拉：ensureCatalog 会再尝试教务处回退
-    // （同一学期一次会话只试一次，不会反复等待网络）。
-    final needFetch =
-        forceRefresh ||
-        !_sync.hasCatalog ||
-        _sync.catalog.entryOf(term) == null;
-    if (needFetch) {
-      _setBusy(true);
-      try {
-        await _sync.ensureCatalog(force: forceRefresh, semester: term);
-      } finally {
-        _setBusy(false);
-      }
+    // 每次评估都让 repository 补齐该学期的三个参考来源；它内部按会话做了
+    // 缓存（云端整份一次、教务处/智慧理工按学期各一次），不会重复请求。
+    _setBusy(true);
+    try {
+      await _sync.ensureCatalog(force: forceRefresh, semester: term);
+    } catch (_) {
+      // 远端来源属于"有就用、没有就算了"：拉取异常不该阻塞本地设置与界面。
+    } finally {
+      _setBusy(false);
     }
-    return _sync.planFor(term, forceReview: forceReview);
+    final plan = _sync.planFor(term, forceReview: forceReview);
+    if (plan == null || !plan.willAutoAdopt) return plan;
+
+    // 本地未设置，且各来源之间没有冲突：直接采用智慧理工教学周历的值，
+    // 不弹窗询问。采用后回到 plan == null 的常规路径（自动路径显示就绪
+    // 提示，手动路径说明本地日期已一致）。
+    final date = plan.ehall2Date;
+    if (date != null) {
+      await _adopt(plan, date, source: 'ehall2', announce: false);
+      _diagnostics?.addAction(
+        '开学日期同步',
+        detail: '${plan.semester} 本地未设置且来源无冲突，自动采用智慧理工教学周历',
+      );
+    }
+    return null;
   }
 
-  /// 采用参考日期（教务处与云端校历一致时）。
+  /// 采用参考日期（各来源一致时）。
   Future<void> useReferenceDate(SemesterSyncPlan plan) async {
     final date = plan.referenceDate;
     if (date == null) return;
-    // 两个来源一致时优先记成云端校历（本应用维护的那份），来源标注如实展示。
-    await _adopt(plan, date, source: plan.cloudDate != null ? 'cloud' : 'jwc');
+    // 来源一致时如实记录日期来源：云端优先，其次教务处，最后智慧理工。
+    final source = plan.cloudDate != null
+        ? 'cloud'
+        : plan.jwcDate != null
+        ? 'jwc'
+        : 'ehall2';
+    await _adopt(plan, date, source: source);
   }
 
   /// 采用教务处系统给出的日期（来源冲突时用户二选一）。
@@ -89,26 +104,52 @@ class SemesterSyncViewModel extends ViewModel {
     await _adopt(plan, date, source: 'cloud');
   }
 
+  /// 采用智慧理工（ehall2）教学周历给出的日期（来源冲突时用户选择，或自动采用）。
+  Future<void> useEhall2Date(SemesterSyncPlan plan) async {
+    final date = plan.ehall2Date;
+    if (date == null) return;
+    await _adopt(plan, date, source: 'ehall2');
+  }
+
   /// 采纳一个日期：写进本地设置、记下来源，并把这组来源组合标记为已处理。
   Future<void> _adopt(
     SemesterSyncPlan plan,
     DateTime date, {
     required String source,
+    bool announce = true,
   }) async {
     await _sync.applyCloudDate(plan.semester, date, source: source);
     await _sync.rememberDecision(
       plan.semester,
       jwcDate: plan.jwcDate,
       cloudDate: plan.cloudDate,
+      ehall2Date: plan.ehall2Date,
     );
     _diagnostics?.add(
       step: '开学日期同步',
       detail:
-          '${plan.semester} 采用${source == 'jwc' ? '教务处' : '云端校历'}'
-          ' ${formatSemesterDate(date)}',
+          '${plan.semester} 采用${_sourceName(source)} '
+          '${formatSemesterDate(date)}',
     );
-    _message = '已将 ${plan.semester} 的开学日期设为 ${formatSemesterDate(date)}';
+    if (announce) {
+      _message = '已将 ${plan.semester} 的开学日期设为 ${formatSemesterDate(date)}';
+    } else {
+      _message = null;
+    }
     notifyListeners();
+  }
+
+  String _sourceName(String source) {
+    switch (source) {
+      case 'jwc':
+        return '教务处';
+      case 'cloud':
+        return '云端校历';
+      case 'ehall2':
+        return '智慧理工教学周历';
+      default:
+        return '手动设置';
+    }
   }
 
   /// 保留本地日期（本地是学生自己设置的，或者暂时不想动）。
@@ -139,6 +180,7 @@ class SemesterSyncViewModel extends ViewModel {
       plan.semester,
       jwcDate: plan.jwcDate,
       cloudDate: plan.cloudDate,
+      ehall2Date: plan.ehall2Date,
     );
   }
 
