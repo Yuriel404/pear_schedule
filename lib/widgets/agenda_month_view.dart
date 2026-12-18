@@ -661,7 +661,8 @@ class _MonthAgendaRow extends StatelessWidget {
       if (row.isCarry) '接昨日' else row.timeLabel,
       if ((entry?.location ?? course?.location ?? '').trim().isNotEmpty)
         (entry?.location ?? course!.location).trim(),
-      if (entry != null && entry.courseTitle.isNotEmpty) entry.courseTitle,
+      if (entry != null && entry.courseTitle.isNotEmpty)
+        '课程 · ${entry.courseTitle}',
       if (course != null && course.teacher.isNotEmpty) course.teacher,
     ].join(' · ');
     return InkWell(

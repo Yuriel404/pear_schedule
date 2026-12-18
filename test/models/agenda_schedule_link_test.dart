@@ -52,7 +52,9 @@ void main() {
       final courses = agendaCoursesOn(
         date: DateTime(2026, 11, 27),
         semesterStartDate: _semesterStart,
-        courses: [_course(weeks: const [1, 2, 3])],
+        courses: [
+          _course(weeks: const [1, 2, 3]),
+        ],
       );
       expect(courses, isEmpty);
     });
@@ -115,6 +117,45 @@ void main() {
         ],
       );
       expect(courses.map((course) => course.title), ['第一门', '第二门']);
+    });
+  });
+
+  group('课程详情新增日程的默认日期', () {
+    test('按当前周与课程星期落在课程当天', () {
+      expect(
+        agendaCourseDateInWeek(
+          semesterStartDate: _semesterStart,
+          selectedWeek: 5,
+          dayIndex: 4,
+          wholeSemester: false,
+          today: DateTime(2026, 12, 18),
+        ),
+        DateTime(2026, 11, 27),
+      );
+    });
+
+    test('整学期或没有开学日期时退回今天', () {
+      final today = DateTime(2026, 12, 18, 15, 30);
+      expect(
+        agendaCourseDateInWeek(
+          semesterStartDate: _semesterStart,
+          selectedWeek: 5,
+          dayIndex: 4,
+          wholeSemester: true,
+          today: today,
+        ),
+        DateTime(2026, 12, 18),
+      );
+      expect(
+        agendaCourseDateInWeek(
+          semesterStartDate: null,
+          selectedWeek: 5,
+          dayIndex: 4,
+          wholeSemester: false,
+          today: today,
+        ),
+        DateTime(2026, 12, 18),
+      );
     });
   });
 

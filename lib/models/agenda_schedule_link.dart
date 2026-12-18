@@ -26,6 +26,30 @@ String agendaCourseKeyOf(CourseBlockData course) {
   return 'name:${course.title.trim()}|${course.teacher.trim()}';
 }
 
+/// 课程详情里新增日程 / 待办时的默认日期。
+///
+/// 周课表正在看某一周时，落在「这一周、这门课上课的那一天」；整学期视图或
+/// 没有开学日期时无法确定具体周次，退回今天。这样从课程详情添加的待办不会
+/// 因为日程页上次停在别的月份而落到一个用户看不到的日期。
+DateTime agendaCourseDateInWeek({
+  required DateTime? semesterStartDate,
+  required int selectedWeek,
+  required int dayIndex,
+  required bool wholeSemester,
+  required DateTime today,
+}) {
+  final start = semesterStartDate;
+  if (start == null || wholeSemester || selectedWeek < 1) {
+    return DateTime(today.year, today.month, today.day);
+  }
+  final weekStart = DateTime(
+    start.year,
+    start.month,
+    start.day,
+  ).add(Duration(days: (selectedWeek - 1) * 7));
+  return weekStart.add(Duration(days: dayIndex.clamp(0, 6)));
+}
+
 /// 某一日期实际要上的课。
 ///
 /// 与周课表的判定完全一致：先由开学日期算出周次与星期，再按 `activeWeeks`

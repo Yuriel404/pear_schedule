@@ -57,6 +57,7 @@ AgendaEntry _entry({
   int? end,
   bool allDay = false,
   bool todo = false,
+  String courseTitle = '',
 }) {
   return AgendaEntry(
     id: id,
@@ -66,6 +67,8 @@ AgendaEntry _entry({
     startMinute: start,
     endMinute: todo ? null : end,
     allDay: allDay,
+    courseKey: courseTitle.isEmpty ? '' : 'code:cs',
+    courseTitle: courseTitle,
     createdAt: _date,
   );
 }
@@ -304,6 +307,25 @@ void main() {
     expect(range.start, 9 * 60);
     expect(range.end, 10 * 60 + 30);
     expect(find.text('09:00-10:30'), findsNothing);
+  });
+
+  testWidgets('关联课程的日程在时间轴副标题显示课程名', (tester) async {
+    await pumpView(
+      tester,
+      timed: [
+        _entry(
+          id: 'e-course',
+          title: '提交实验报告',
+          start: 9 * 60,
+          end: 10 * 60,
+          todo: true,
+          courseTitle: '数据结构',
+        ),
+      ],
+      allDay: const [],
+    );
+
+    expect(find.textContaining('课程 · 数据结构'), findsOneWidget);
   });
 
   testWidgets('长按拖动已有日程到新时间，时长保持不变', (tester) async {

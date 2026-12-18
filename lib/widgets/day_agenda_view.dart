@@ -749,6 +749,27 @@ class _DayAgendaViewState extends State<DayAgendaView> {
                 ),
               ),
             ),
+            if (entry != null && entry.courseTitle.isNotEmpty) ...[
+              const SizedBox(width: 6),
+              Container(
+                constraints: const BoxConstraints(maxWidth: 96),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: AppColors.accentTint(context),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  '课程 · ${entry.courseTitle}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.navSelected(context),
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(width: 8),
             Text(
               block.tag,
@@ -1007,10 +1028,17 @@ class _DayAgendaViewState extends State<DayAgendaView> {
   }
 
   _AgendaBlock _entryBlock(AgendaEntry entry, {required bool timed}) {
+    final parts = <String>[
+      if (entry.location.isNotEmpty)
+        entry.location
+      else if (entry.note.isNotEmpty)
+        entry.note,
+      if (entry.courseTitle.isNotEmpty) '课程 · ${entry.courseTitle}',
+    ];
     return _AgendaBlock(
       id: entry.id,
       title: entry.title,
-      subtitle: entry.location.isNotEmpty ? entry.location : entry.note,
+      subtitle: parts.join(' · '),
       startMinute: timed ? entry.startMinute : null,
       endMinute: timed ? entry.effectiveEndMinute : null,
       entry: entry,

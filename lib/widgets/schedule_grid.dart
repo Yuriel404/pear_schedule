@@ -14,6 +14,7 @@ import '../viewmodels/schedule_view_model.dart';
 // 自定义课程编辑器只在用户编辑课程时才需要，改成 deferred 导入让 Web 端把它切出
 // 主 chunk（课表网格本身在首屏）。调用前先 loadLibrary，见 _editCourse。
 import '../views/custom_courses_page.dart' deferred as custom_courses_page;
+import '../views/agenda_page.dart' deferred as agenda_page;
 import '../app/app_colors.dart';
 import '../app/course_color_shading.dart';
 import '../app/motion_spec.dart';
@@ -23,6 +24,7 @@ import '../data/course_color_sets.dart';
 import '../models/background_image_transform.dart';
 import '../models/agenda_entry.dart';
 import '../models/agenda_schedule_link.dart';
+import '../models/agenda_view_mode.dart';
 import '../models/course_block_data.dart';
 import '../models/course_color_override.dart';
 import '../models/course_color_preference.dart';
@@ -3943,6 +3945,7 @@ class _CourseAgendaSection extends StatelessWidget {
         ]..sort(AgendaEntry.compareEntries);
         final accent = AppColors.accentDeep(context);
         final secondary = AppColors.textSecondary(context);
+        final defaultDate = _defaultDate(context);
         return Container(
           padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
           decoration: BoxDecoration(
@@ -3970,8 +3973,19 @@ class _CourseAgendaSection extends StatelessWidget {
                     ),
                   ],
                   const Spacer(),
+                  TextButton(
+                    key: const ValueKey('course-open-agenda'),
+                    onPressed: () => _openAgenda(context, defaultDate),
+                    style: TextButton.styleFrom(
+                      foregroundColor: secondary,
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      minimumSize: const Size(0, 32),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: const Text('查看', style: TextStyle(fontSize: 12.5)),
+                  ),
                   TextButton.icon(
-                    onPressed: () => _add(context, key),
+                    onPressed: () => _add(context, key, defaultDate),
                     style: TextButton.styleFrom(
                       foregroundColor: accent,
                       padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -4141,9 +4155,37 @@ class _CourseAgendaSection extends StatelessWidget {
     return '${date.month}/${date.day}';
   }
 
-  Future<void> _add(BuildContext context, String courseKey) async {
+  DateTime _defaultDate(BuildContext context) {
+    final schedule = AppScope.of(context).schedule;
+    final agenda = AppScope.of(context).agenda;
+    return agendaCourseDateInWeek(
+      semesterStartDate: schedule.semesterStartDate,
+      selectedWeek: schedule.selectedWeek,
+      dayIndex: course.dayIndex,
+      wholeSemester: schedule.showWholeSemester,
+      today: agenda.today,
+    );
+  }
+
+  Future<void> _openAgenda(BuildContext context, DateTime date) async {
+    final agenda = AppScope.of(context).agenda;
+    agenda.selectDate(date);
+    await agenda.setViewMode(AgendaViewMode.timeline);
+    await agenda_page.loadLibrary();
+    if (!context.mounted) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(builder: (_) => agenda_page.AgendaPage()),
+    );
+  }
+
+  Future<void> _add(
+    BuildContext context,
+    String courseKey,
+    DateTime defaultDate,
+  ) async {
     final agenda = AppScope.of(context).agenda;
     final draft = agenda.draftTodo(
+      date: defaultDate,
       courseKey: courseKey,
       courseTitle: course.title,
     );

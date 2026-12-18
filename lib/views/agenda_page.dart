@@ -1408,7 +1408,7 @@ class _GroupedRow extends StatelessWidget {
         entry.timeLabel
       else
         '${entry.date!.month}/${entry.date!.day}  ${entry.timeLabel}',
-      if (entry.courseTitle.isNotEmpty) entry.courseTitle,
+      if (entry.courseTitle.isNotEmpty) '课程 · ${entry.courseTitle}',
     ];
     return parts.join('  ');
   }
