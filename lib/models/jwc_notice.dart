@@ -83,6 +83,13 @@ class JwcNoticeGroup {
 
   /// 源站标注的总数，可能为空。
   final int? total;
+
+  Map<String, dynamic> toJson() => {
+    'key': key,
+    'name': name,
+    'fetched': fetched,
+    'total': total,
+  };
 }
 
 /// `/api/sources/jwc-notices` 返回的数据源目录与统计。
@@ -120,6 +127,14 @@ class JwcNoticesSource {
   final String generatedAt;
   final int itemCount;
   final List<JwcNoticeGroup> groups;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'generated_at': generatedAt,
+    'item_count': itemCount,
+    'groups': [for (final group in groups) group.toJson()],
+  };
 }
 
 /// 列表接口返回的单条通知摘要（列表不返回正文）。
@@ -175,6 +190,19 @@ class JwcNoticeSummary {
     if (keys.isEmpty) return group;
     return keys.map(jwcNoticeGroupLabel).where((e) => e.isNotEmpty).join(' / ');
   }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'title': title,
+    'date': date,
+    'url': url,
+    'group': group,
+    'group_key': groupKey,
+    'categories': categories,
+    'summary': summary,
+    'has_detail': hasDetail,
+    'attachments_count': attachmentsCount,
+  };
 }
 
 /// 列表接口的完整响应。
@@ -217,6 +245,15 @@ class JwcNoticePage {
   final int limit;
   final List<JwcNoticeSummary> items;
   final bool hasMore;
+
+  Map<String, dynamic> toJson() => {
+    'source': source,
+    'total': total,
+    'offset': offset,
+    'limit': limit,
+    'items': [for (final item in items) item.toJson()],
+    'has_more': hasMore,
+  };
 }
 
 /// 附件元数据。默认模式下只有名称与 URL；开启服务端下载模式时还会带 `file`

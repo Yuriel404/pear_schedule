@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/models/employment_info.dart';
 import 'package:njust_schedule/repositories/employment_repository.dart';
 import 'package:njust_schedule/views/employment_info_page.dart';
+import 'package:njust_schedule/widgets/app_column_pager.dart';
+import 'package:njust_schedule/widgets/app_content_skeleton.dart';
 import 'package:njust_schedule/widgets/app_refresh_view.dart';
 
 class _FakeEmploymentRepository extends EmploymentRepository {
@@ -69,7 +73,112 @@ class _FakeEmploymentRepository extends EmploymentRepository {
   void clearCache() {}
 }
 
+class _PendingDetailRepository extends _FakeEmploymentRepository {
+  final Completer<EmploymentDetail> _pending = Completer<EmploymentDetail>();
+
+  @override
+  Future<EmploymentDetail> loadDetail(EmploymentColumn column, String id) {
+    return _pending.future;
+  }
+}
+
+class _PendingEmploymentRepository extends EmploymentRepository {
+  final Completer<EmploymentPage> _pending = Completer<EmploymentPage>();
+
+  @override
+  Future<EmploymentPage> loadPage(
+    EmploymentColumn column, {
+    required int page,
+    String keyword = '',
+  }) {
+    return _pending.future;
+  }
+}
+
 void main() {
+  testWidgets('左右滑动切换栏目并同步统一栏目标签', (tester) async {
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final repository = _FakeEmploymentRepository();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(
+          colorScheme: ColorScheme.fromSeed(seedColor: Colors.purple),
+        ),
+        home: EmploymentInfoPage(repository: repository),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AppColumnTabs), findsOneWidget);
+    expect(
+      tester
+          .widget<ChoiceChip>(find.byKey(const ValueKey('column-tab-jobs')))
+          .selected,
+      isTrue,
+    );
+    expect(find.text('后端开发工程师'), findsOneWidget);
+
+    await tester.drag(
+      find.byKey(const ValueKey('app_column_pager')),
+      const Offset(-600, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<ChoiceChip>(find.byKey(const ValueKey('column-tab-fairs')))
+          .selected,
+      isTrue,
+    );
+    expect(find.text('秋季校园招聘会'), findsOneWidget);
+
+    await tester.drag(
+      find.byKey(const ValueKey('app_column_pager')),
+      const Offset(600, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<ChoiceChip>(find.byKey(const ValueKey('column-tab-jobs')))
+          .selected,
+      isTrue,
+    );
+    expect(find.text('后端开发工程师'), findsOneWidget);
+  });
+
+  testWidgets('就业信息列表加载使用列表骨架而不是文章骨架', (tester) async {
+    final repository = _PendingEmploymentRepository();
+    await tester.pumpWidget(
+      MaterialApp(home: EmploymentInfoPage(repository: repository)),
+    );
+    await tester.pump();
+    expect(find.byType(AppContentListSkeleton), findsOneWidget);
+    expect(find.byType(AppArticleSkeleton), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('就业信息详情加载使用文章骨架而不是列表骨架', (tester) async {
+    final repository = _PendingDetailRepository();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: EmploymentDetailPage(
+          repository: repository,
+          column: EmploymentColumn.jobs,
+          id: 'job-1',
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byType(AppArticleSkeleton), findsOneWidget);
+    expect(find.byType(AppContentListSkeleton), findsNothing);
+    expect(
+      find.byKey(const ValueKey('app_article_skeleton_body')),
+      findsOneWidget,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('就业信息列表与栏目切换使用统一的卡片和筛选样式', (tester) async {
     final repository = _FakeEmploymentRepository();
     await tester.pumpWidget(

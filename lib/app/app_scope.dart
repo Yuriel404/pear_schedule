@@ -3,6 +3,7 @@ import 'dart:async';
 import '../repositories/notice_repository.dart';
 import '../repositories/common_links_repository.dart';
 import '../repositories/jwc_notices_repository.dart';
+import '../repositories/employment_repository.dart';
 import '../repositories/mentor_directory_repository.dart';
 import '../repositories/mentor_roster_repository.dart';
 import '../repositories/credits_repository.dart';
@@ -14,6 +15,8 @@ import '../services/build_info_service.dart';
 import '../services/app_update_service.dart';
 import '../services/remote_content_service.dart';
 import '../services/jwc_notices_service.dart';
+import '../services/employment_service.dart';
+import '../services/njust_session.dart';
 import '../services/server_clock.dart';
 import '../services/diagnostic/alert_center.dart';
 import '../services/diagnostic_log.dart';
@@ -458,6 +461,13 @@ class AppDependencies {
       preferences: preferences,
       service: JwcNoticesService(diagnostics: diagnostics),
     );
+    // 就业信息：公开接口 + 第一页本地短时缓存，跨页面复用同一份内存缓存与预取。
+    employment = EmploymentRepository(
+      preferences: preferences,
+      service: EmploymentService(
+        sessionFactory: () => NjustSession(diagnostics: diagnostics),
+      ),
+    );
     freeClassrooms = FreeClassroomsViewModel(
       account,
       scheduleRepository,
@@ -899,6 +909,7 @@ class AppDependencies {
   late final BackgroundSettingsViewModel backgroundSettings;
   late final AppsViewModel apps;
   late final JwcNoticesRepository jwcNotices;
+  late final EmploymentRepository employment;
   late final FreeClassroomsViewModel freeClassrooms;
 
   /// 教室课表（按教学楼整楼查询，点教室看整周）。

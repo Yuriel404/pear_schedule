@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -15,9 +14,13 @@ import '../repositories/jwc_notices_repository.dart';
 import '../services/external_link_service.dart';
 import '../services/jwc_attachment_opener.dart';
 import '../services/jwc_notices_service.dart';
+import '../widgets/app_column_pager.dart';
+import '../widgets/app_content_skeleton.dart';
 import '../widgets/app_empty_state.dart';
 import '../widgets/app_field.dart';
+import '../widgets/app_motion.dart';
 import '../widgets/app_page_body.dart';
+import '../widgets/app_refresh_view.dart';
 import '../widgets/app_section_card.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/bottom_safe_area.dart';
@@ -25,8 +28,8 @@ import '../widgets/cached_network_image.dart';
 import '../widgets/image_preview_dialog.dart';
 import '../widgets/jwc_notice_table_view.dart';
 import '../widgets/jwc_pdf_preview.dart';
-import '../widgets/list_skeleton.dart';
 import 'jwc_notice_webview_page.dart';
+import 'jwc_notices_pane.dart';
 
 const int _jwcNoticePageSize = 20;
 
@@ -58,6 +61,9 @@ String _friendlyError(Object error) {
 /// 数据来自 `tools/njust-mirrors` 的只读接口；新通知以本地记录的未读 ID
 /// 为准：首次打开只建立基线，之后检查到的新文章会带“新”标志与顶部横幅，
 /// 打开详情或点“全部已读”后消失。
+///
+/// 多个栏目共用一套栏目标签，支持左右滑动切换；每个栏目独立分页、独立刷新，
+/// 冷启动先展示本地缓存并在后台预取相邻栏目。
 class JwcNoticesPage extends StatefulWidget {
   const JwcNoticesPage({super.key, this.repository});
 
@@ -78,19 +84,16 @@ class _JwcNoticesPageState extends State<JwcNoticesPage> {
   String _query = '';
   String _selectedGroup = '';
   List<JwcNoticeGroup> _groups = const [];
-  List<JwcNoticeSummary> _items = const [];
-  int _total = 0;
-  bool _hasMore = false;
-  bool _loading = false;
-  bool _loadingMore = false;
-  String? _error;
-  int _listToken = 0;
+  Future<void>? _sourceTask;
 
   @override
   void initState() {
     super.initState();
     _repository.addListener(_onRepositoryChanged);
-    unawaited(_refresh());
+    final cached = _repository.cachedSource;
+    if (cached != null) _groups = cached.groups;
+    _preloadAround(_selectedGroup);
+    unawaited(_refreshSource());
   }
 
   @override
@@ -116,119 +119,60 @@ class _JwcNoticesPageState extends State<JwcNoticesPage> {
     }
   }
 
-  Future<void> _refresh() async {
-    if (_loading) return;
-    final token = ++_listToken;
-    setState(() {
-      _loading = true;
-      _error = null;
+  Future<void> _refreshSource({bool showToast = true}) {
+    final running = _sourceTask;
+    if (running != null) return running;
+    final future = _runRefreshSource(showToast);
+    _sourceTask = future;
+    future.whenComplete(() {
+      if (identical(_sourceTask, future)) _sourceTask = null;
     });
+    return future;
+  }
+
+  Future<void> _runRefreshSource(bool showToast) async {
     try {
       final source = await _repository.fetchSource();
-      if (!mounted || token != _listToken) return;
-      if (_selectedGroup.isNotEmpty &&
-          !source.groups.any((group) => group.key == _selectedGroup)) {
-        _selectedGroup = '';
-      }
-      // 源目录请求已刷新 generated_at 版本，后续列表与新通知检查共享同一 v。
-      final checkFuture = _checkNewSafe(refreshSource: false);
-      final page = await _repository.loadPage(
-        group: _selectedGroup,
-        query: _query,
-        limit: _jwcNoticePageSize,
-        offset: 0,
-      );
-      if (!mounted || token != _listToken) return;
+      if (!mounted) return;
+      final keys = {for (final group in source.groups) group.key};
       setState(() {
         _groups = source.groups;
-        _items = page.items;
-        _total = page.total;
-        _hasMore = page.hasMore;
-        _loading = false;
-        _error = null;
+        if (_selectedGroup.isNotEmpty && !keys.contains(_selectedGroup)) {
+          _selectedGroup = '';
+        }
       });
-      final check = await checkFuture;
-      if (!mounted || token != _listToken) return;
-      if (check != null && check.newCount > 0) {
+      _preloadAround(_selectedGroup);
+      final check = await _checkNewSafe(refreshSource: false);
+      if (!mounted || check == null) return;
+      if (check.newCount > 0 && showToast) {
         AppToast.show(context, '发现 ${check.newCount} 条新通知');
       }
     } catch (error) {
-      if (!mounted || token != _listToken) return;
-      final message = _friendlyError(error);
-      setState(() {
-        _loading = false;
-        if (_items.isEmpty) _error = message;
-      });
-      if (_items.isNotEmpty) {
-        AppToast.show(context, '刷新失败：$message', error: true);
+      if (!mounted) return;
+      if (_groups.isEmpty && showToast) {
+        AppToast.show(context, '刷新失败：${_friendlyError(error)}', error: true);
       }
     }
   }
 
-  Future<void> _loadList({bool reset = false}) async {
-    if (reset) {
-      final token = ++_listToken;
-      setState(() {
-        _loading = true;
-        _loadingMore = false;
-        _error = null;
-        _items = const [];
-        _total = 0;
-        _hasMore = false;
-      });
-      try {
-        final page = await _repository.loadPage(
-          group: _selectedGroup,
-          query: _query,
-          limit: _jwcNoticePageSize,
-          offset: 0,
-        );
-        if (!mounted || token != _listToken) return;
-        setState(() {
-          _items = page.items;
-          _total = page.total;
-          _hasMore = page.hasMore;
-          _loading = false;
-          _error = null;
-        });
-      } catch (error) {
-        if (!mounted || token != _listToken) return;
-        setState(() {
-          _loading = false;
-          _error = _friendlyError(error);
-        });
+  void _preloadAround(String groupKey) {
+    final keys = <String>['', for (final group in _groups) group.key];
+    final index = keys.indexOf(groupKey);
+    if (index < 0) return;
+    unawaited(() async {
+      if (index > 0) {
+        await _repository.preloadFirstPage(group: keys[index - 1]);
       }
-      return;
-    }
+      if (index + 1 < keys.length) {
+        await _repository.preloadFirstPage(group: keys[index + 1]);
+      }
+    }());
+  }
 
-    if (_loading || _loadingMore || !_hasMore) return;
-    final token = _listToken;
-    setState(() {
-      _loadingMore = true;
-      _error = null;
-    });
-    try {
-      final page = await _repository.loadPage(
-        group: _selectedGroup,
-        query: _query,
-        limit: _jwcNoticePageSize,
-        offset: _items.length,
-      );
-      if (!mounted || token != _listToken) return;
-      setState(() {
-        _items = [..._items, ...page.items];
-        _total = page.total;
-        _hasMore = page.hasMore;
-        _loadingMore = false;
-        _error = null;
-      });
-    } catch (error) {
-      if (!mounted || token != _listToken) return;
-      setState(() {
-        _loadingMore = false;
-        _error = _friendlyError(error);
-      });
-    }
+  void _selectGroup(String key) {
+    if (key == _selectedGroup) return;
+    setState(() => _selectedGroup = key);
+    _preloadAround(key);
   }
 
   void _toggleSearch() {
@@ -249,7 +193,6 @@ class _JwcNoticesPageState extends State<JwcNoticesPage> {
       _searchOpen = false;
       _query = keyword;
     });
-    unawaited(_loadList(reset: true));
   }
 
   void _clearSearch() {
@@ -259,13 +202,6 @@ class _JwcNoticesPageState extends State<JwcNoticesPage> {
       return;
     }
     setState(() => _query = '');
-    unawaited(_loadList(reset: true));
-  }
-
-  void _selectGroup(String key) {
-    if (_loading || key == _selectedGroup) return;
-    setState(() => _selectedGroup = key);
-    unawaited(_loadList(reset: true));
   }
 
   Future<void> _markAllRead() async {
@@ -274,25 +210,14 @@ class _JwcNoticesPageState extends State<JwcNoticesPage> {
     AppToast.show(context, '已全部标为已读');
   }
 
-  Future<void> _openDetail(JwcNoticeSummary item) async {
-    unawaited(_repository.markRead(item.id));
-    if (kIsWeb) {
-      // Web 端只保留列表，点击直接新标签页打开学校原站，不请求详情。
-      await openJwcOriginal(context, url: item.url, title: item.title);
-      return;
-    }
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (_) =>
-            JwcNoticeDetailPage(repository: _repository, summary: item),
-        settings: RouteSettings(name: '/jwc-notices/${item.id}'),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final unread = _repository.unreadCount;
+    final tabs = <AppColumnTab>[
+      const AppColumnTab(key: '', label: '全部'),
+      for (final group in _groups)
+        AppColumnTab(key: group.key, label: group.name),
+    ];
     return Scaffold(
       appBar: AppBar(
         title: const Text('教务通知'),
@@ -308,15 +233,29 @@ class _JwcNoticesPageState extends State<JwcNoticesPage> {
       ),
       body: AppPageBody(
         maxWidth: 840,
-        child: SizedBox.expand(
-          child: Column(
-            children: [
-              if (_searchOpen) _buildSearchField(context),
-              _buildGroupBar(context),
-              if (unread > 0) _buildNewBanner(context, unread),
-              Expanded(child: _buildBody(context)),
-            ],
-          ),
+        child: Column(
+          children: [
+            if (_searchOpen) _buildSearchField(context),
+            Expanded(
+              child: AppColumnPager(
+                tabs: tabs,
+                selectedKey: _selectedGroup,
+                onSelected: _selectGroup,
+                header: unread > 0 ? _buildNewBanner(context, unread) : null,
+                itemBuilder: (context, tab, index) => JwcNoticeListPane(
+                  key: ValueKey(
+                    'jwc-pane-${tab.key.isEmpty ? 'all' : tab.key}',
+                  ),
+                  repository: _repository,
+                  groupKey: tab.key,
+                  query: _query,
+                  pageSize: _jwcNoticePageSize,
+                  onRefreshSource: () => _refreshSource(),
+                  onClearSearch: _clearSearch,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -351,53 +290,9 @@ class _JwcNoticesPageState extends State<JwcNoticesPage> {
           ),
           const SizedBox(width: 8),
           FilledButton.tonal(
-            onPressed: _loading
-                ? null
-                : () => _submitSearch(_searchController.text),
+            onPressed: () => _submitSearch(_searchController.text),
             child: const Text('搜索'),
           ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildGroupBar(BuildContext context) {
-    final selected = AppColors.accentDeep(context);
-    final options = <({String key, String label})>[
-      (key: '', label: '全部'),
-      for (final group in _groups) (key: group.key, label: group.name),
-    ];
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
-      child: Row(
-        children: [
-          for (final option in options)
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: ChoiceChip(
-                label: Text(option.label),
-                selected: option.key == _selectedGroup,
-                onSelected: (_) => _selectGroup(option.key),
-                showCheckmark: false,
-                visualDensity: VisualDensity.compact,
-                labelStyle: AppType.caption.copyWith(
-                  fontWeight: option.key == _selectedGroup
-                      ? FontWeight.w600
-                      : FontWeight.w500,
-                  color: option.key == _selectedGroup
-                      ? selected
-                      : AppColors.textPrimary(context),
-                ),
-                backgroundColor: AppColors.cardSoft(context),
-                selectedColor: selected.withValues(alpha: 0.12),
-                side: BorderSide(
-                  color: option.key == _selectedGroup
-                      ? selected.withValues(alpha: 0.35)
-                      : AppColors.divider(context),
-                ),
-              ),
-            ),
         ],
       ),
     );
@@ -438,286 +333,6 @@ class _JwcNoticesPageState extends State<JwcNoticesPage> {
               child: const Text('全部已读'),
             ),
           ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildBody(BuildContext context) {
-    if (_loading && _items.isEmpty) {
-      return const _JwcPulseLoading(itemCount: 5);
-    }
-    if (_error != null && _items.isEmpty) {
-      return RefreshIndicator(onRefresh: _refresh, child: _buildError(context));
-    }
-    if (_items.isEmpty) {
-      return RefreshIndicator(onRefresh: _refresh, child: _buildEmpty(context));
-    }
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
-          child: Row(
-            children: [
-              Text(
-                '共 $_total 条',
-                style: AppType.caption.copyWith(
-                  color: AppColors.textSecondary(context),
-                ),
-              ),
-              const Spacer(),
-              if (_query.isNotEmpty)
-                Flexible(
-                  child: Text(
-                    '“$_query”',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppType.caption.copyWith(
-                      color: AppColors.textSecondary(context),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: RefreshIndicator(
-            onRefresh: _refresh,
-            child: ListView.builder(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: EdgeInsets.fromLTRB(
-                16,
-                0,
-                16,
-                24 + bottomSafePadding(context),
-              ),
-              itemCount: _items.length + 1,
-              itemBuilder: (context, index) {
-                if (index < _items.length) {
-                  final item = _items[index];
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: _JwcNoticeCard(
-                      key: ValueKey('jwc-notice-${item.id}'),
-                      item: item,
-                      isNew: _repository.isUnread(item.id),
-                      onTap: () => unawaited(_openDetail(item)),
-                    ),
-                  );
-                }
-                return _buildFooter(context);
-              },
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildEmpty(BuildContext context) {
-    final hasKeyword = _query.isNotEmpty;
-    return AppEmptyState(
-      icon: Icons.campaign_outlined,
-      title: hasKeyword ? '没有找到相关通知' : '暂无教务通知',
-      message: hasKeyword ? '换个关键词试试' : '稍后再来看看',
-      scrollable: true,
-      actions: [
-        if (hasKeyword)
-          TextButton(onPressed: _clearSearch, child: const Text('清空搜索')),
-      ],
-    );
-  }
-
-  Widget _buildError(BuildContext context) {
-    return AppEmptyState(
-      icon: Icons.cloud_off_rounded,
-      title: '加载失败',
-      message: _error ?? '请检查网络后重试',
-      scrollable: true,
-      actions: [
-        FilledButton.icon(
-          onPressed: () => unawaited(_refresh()),
-          icon: const Icon(Icons.refresh_rounded, size: 18),
-          label: const Text('重试'),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildFooter(BuildContext context) {
-    if (_loadingMore) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 16),
-        child: Center(
-          child: SizedBox(
-            width: 20,
-            height: 20,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              color: AppColors.accentDeep(context),
-            ),
-          ),
-        ),
-      );
-    }
-    if (!_hasMore) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 14),
-        child: Center(
-          child: Text(
-            '已显示全部 $_total 条',
-            style: AppType.caption.copyWith(
-              color: AppColors.textSecondary(context),
-            ),
-          ),
-        ),
-      );
-    }
-    if (_error != null) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        child: Center(
-          child: TextButton(
-            onPressed: () => unawaited(_loadList()),
-            child: const Text('加载失败，点此重试'),
-          ),
-        ),
-      );
-    }
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      child: Center(
-        child: OutlinedButton.icon(
-          onPressed: () => unawaited(_loadList()),
-          icon: const Icon(Icons.expand_more_rounded, size: 18),
-          label: const Text('加载更多'),
-        ),
-      ),
-    );
-  }
-}
-
-class _JwcNoticeCard extends StatelessWidget {
-  const _JwcNoticeCard({
-    super.key,
-    required this.item,
-    required this.isNew,
-    required this.onTap,
-  });
-
-  final JwcNoticeSummary item;
-  final bool isNew;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final accent = AppColors.accentDeep(context);
-    final secondary = AppColors.textSecondary(context);
-    final categoryLabel = item.categoryLabel.isEmpty
-        ? item.group
-        : item.categoryLabel;
-
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(14, 13, 10, 13),
-          decoration: BoxDecoration(
-            color: AppColors.card(context),
-            borderRadius: BorderRadius.circular(16),
-            border: isNew
-                ? Border.all(color: accent.withValues(alpha: 0.35))
-                : null,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (isNew) ...[
-                    _JwcMetaTag(label: '新', accent: accent),
-                    const SizedBox(width: 6),
-                  ],
-                  Expanded(
-                    child: Text(
-                      item.title,
-                      style: AppType.bodyDense.copyWith(
-                        height: 1.45,
-                        fontWeight: isNew ? FontWeight.w700 : FontWeight.w600,
-                        color: AppColors.textPrimary(context),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    size: 18,
-                    color: secondary.withValues(alpha: 0.6),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  if (categoryLabel.isNotEmpty)
-                    _JwcMetaTag(label: categoryLabel, accent: accent),
-                  if (item.date.isNotEmpty)
-                    Text(
-                      item.date,
-                      style: AppType.caption.copyWith(color: secondary),
-                    ),
-                  if (item.attachmentsCount > 0)
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.attach_file_rounded,
-                          size: 13,
-                          color: secondary,
-                        ),
-                        const SizedBox(width: 2),
-                        Text(
-                          '${item.attachmentsCount}',
-                          style: AppType.caption.copyWith(color: secondary),
-                        ),
-                      ],
-                    ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _JwcMetaTag extends StatelessWidget {
-  const _JwcMetaTag({required this.label, required this.accent});
-
-  final String label;
-  final Color accent;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-      decoration: BoxDecoration(
-        color: accent.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Text(
-        label,
-        style: AppType.micro.copyWith(
-          color: accent,
-          fontWeight: FontWeight.w600,
-          height: 1.1,
         ),
       ),
     );
@@ -1075,14 +690,20 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
       ),
       body: AppPageBody(
         maxWidth: 720,
-        child: _loading && detail == null
-            ? const _JwcPulseLoading(itemCount: 3)
-            : _error != null && detail == null
-            ? _buildError(context, sourceUrl)
-            : RefreshIndicator(
-                onRefresh: _load,
-                child: _buildDetail(context, detail!),
-              ),
+        child: AppAnimatedContent(
+          child: _loading && detail == null
+              ? const AppArticleSkeleton(key: ValueKey('jwc-article-skeleton'))
+              : _error != null && detail == null
+              ? KeyedSubtree(
+                  key: const ValueKey('jwc-detail-error'),
+                  child: _buildError(context, sourceUrl),
+                )
+              : AppRefreshView(
+                  key: ValueKey('jwc-detail-content-${widget.summary.id}'),
+                  onRefresh: _load,
+                  child: _buildDetail(context, detail!),
+                ),
+        ),
       ),
     );
   }
@@ -1325,47 +946,6 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
       child: Text(
         message,
         style: AppType.bodyDense.copyWith(color: secondary, height: 1.6),
-      ),
-    );
-  }
-}
-
-/// 通知页与详情页首屏加载时的脉冲骨架。
-class _JwcPulseLoading extends StatefulWidget {
-  const _JwcPulseLoading({this.itemCount = 5});
-
-  final int itemCount;
-
-  @override
-  State<_JwcPulseLoading> createState() => _JwcPulseLoadingState();
-}
-
-class _JwcPulseLoadingState extends State<_JwcPulseLoading>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1100),
-  )..repeat(reverse: true);
-  late final Animation<double> _opacity = Tween<double>(
-    begin: 0.45,
-    end: 1,
-  ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeInOut));
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      label: '正在加载',
-      child: ExcludeSemantics(
-        child: FadeTransition(
-          opacity: _opacity,
-          child: ListSkeleton(itemCount: widget.itemCount),
-        ),
       ),
     );
   }

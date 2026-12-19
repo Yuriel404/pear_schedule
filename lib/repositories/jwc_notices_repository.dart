@@ -29,9 +29,14 @@ class JwcNoticesCheckResult {
 
 /// 教务通知仓储。
 ///
-/// 除了转发列表/详情请求，还负责在本地记住「已知通知 ID」与「未读的新通知
-/// ID」，用于列表里的“新”标志、页面横幅和应用中心角标。状态以 JSON 存入
-/// [PreferencesService]；没有登录态依赖，教务通知是公开数据。
+/// 除了转发列表/详情请求，还负责：
+/// - 在本地记住「已知通知 ID」与「未读的新通知 ID」，用于列表里的“新”标志、
+///   页面横幅和应用中心角标；
+/// - 把目录与各栏目第一页写入本地缓存，冷启动时先展示缓存，再静默刷新；
+/// - 为相邻栏目预取第一页，左右滑动切换栏目时直接命中内存缓存。
+///
+/// 缓存以 JSON 存入 [PreferencesService]，损坏时静默忽略并回退到网络。
+/// 教务通知是公开数据，不依赖登录态，换号也不需要清理。
 class JwcNoticesRepository extends ChangeNotifier {
   JwcNoticesRepository({
     required PreferencesService preferences,
@@ -39,9 +44,12 @@ class JwcNoticesRepository extends ChangeNotifier {
   }) : _preferences = preferences,
        _service = service ?? JwcNoticesService() {
     _restoreNewState();
+    _restoreCache();
   }
 
   static const String stateKey = 'jwc_notices_new_state_v1';
+  static const String sourceCacheKey = 'jwc_notices_source_cache_v1';
+  static const String pageCachePrefix = 'jwc_notices_page_cache_v1_';
   static const int _maxKnownIds = 1000;
   static const int _maxUnreadIds = 500;
 
@@ -49,6 +57,14 @@ class JwcNoticesRepository extends ChangeNotifier {
   final JwcNoticesService _service;
   final Map<String, JwcNoticeDetail> _detailCache = {};
 
+  /// 本次进程内已取到的列表页（含预取），按版本隔离。
+  final Map<String, JwcNoticePage> _freshPages = {};
+
+  /// 从本地恢复的各栏目第一页（无搜索词），按栏目键存放。
+  final Map<String, JwcNoticePage> _persistedPages = {};
+  final Map<String, Future<JwcNoticePage>> _inflight = {};
+
+  JwcNoticesSource? _cachedSource;
   LinkedHashSet<String> _knownIds = LinkedHashSet<String>();
   LinkedHashSet<String> _unreadIds = LinkedHashSet<String>();
   bool _initialized = false;
@@ -60,18 +76,62 @@ class JwcNoticesRepository extends ChangeNotifier {
   /// 当前数据快照版本（服务端 `generated_at`），用于列表/详情请求的 `v` 参数。
   String get version => _version;
 
+  /// 上次持久化或拉取到的数据源目录，供页面冷启动先搭出栏目栏。
+  JwcNoticesSource? get cachedSource => _cachedSource;
+
   int get unreadCount => _unreadIds.length;
 
   bool isUnread(String id) => _unreadIds.contains(id);
 
+  static String _groupKey(String group) {
+    final trimmed = group.trim();
+    return trimmed.isEmpty ? 'all' : trimmed;
+  }
+
+  String _freshKey({
+    required String version,
+    required String group,
+    required String query,
+    required int limit,
+    required int offset,
+  }) => '$version|${group.trim()}|${query.trim()}|$limit|$offset';
+
+  /// 读取某栏目第一页的本地/内存缓存；搜索词非空或非第一页时不走缓存。
+  JwcNoticePage? cachedPage({
+    String group = '',
+    String query = '',
+    int limit = 20,
+    int offset = 0,
+  }) {
+    if (query.trim().isNotEmpty || offset != 0) return null;
+    final key = _freshKey(
+      version: _version,
+      group: group,
+      query: '',
+      limit: limit,
+      offset: 0,
+    );
+    return _freshPages[key] ?? _persistedPages[_groupKey(group)];
+  }
+
   /// 拉取目录并要求最新版本：源目录请求带 `_t` 缓存击穿参数，拿到新的
   /// `generated_at` 后，后续列表/详情请求使用该版本作为 `v` 参数。
+  ///
+  /// 新版本到达时旧版本的列表缓存立即作废，避免把旧快照当新数据展示。
   Future<JwcNoticesSource> fetchSource() async {
     final source = await _service.fetchSource(
       cacheBuster: '${DateTime.now().millisecondsSinceEpoch}',
     );
     final generatedAt = source.generatedAt.trim();
-    if (generatedAt.isNotEmpty) _version = generatedAt;
+    if (generatedAt.isNotEmpty) {
+      final previous = _version;
+      _version = generatedAt;
+      if (previous.isNotEmpty && previous != generatedAt) {
+        await _dropPageCache();
+      }
+    }
+    _cachedSource = source;
+    await _persistSourceCache(source);
     return source;
   }
 
@@ -80,14 +140,59 @@ class JwcNoticesRepository extends ChangeNotifier {
     String query = '',
     int limit = 20,
     int offset = 0,
-  }) {
-    return _service.fetchItems(
-      group: group,
-      query: query,
+    bool forceRefresh = false,
+  }) async {
+    final normalizedGroup = group.trim();
+    final normalizedQuery = query.trim();
+    final requestVersion = _version;
+    final key = _freshKey(
+      version: requestVersion,
+      group: normalizedGroup,
+      query: normalizedQuery,
       limit: limit,
       offset: offset,
-      version: _version,
     );
+    if (!forceRefresh) {
+      final fresh = _freshPages[key];
+      if (fresh != null) return fresh;
+    }
+    final running = _inflight[key];
+    if (running != null) return running;
+    final future = _service
+        .fetchItems(
+          group: normalizedGroup,
+          query: normalizedQuery,
+          limit: limit,
+          offset: offset,
+          version: requestVersion,
+        )
+        .then((page) async {
+          // 请求期间版本变了：这份结果只返回给本次调用，不写入当前版本缓存。
+          if (_version == requestVersion) {
+            _freshPages[key] = page;
+            if (offset == 0 && normalizedQuery.isEmpty) {
+              _persistedPages[_groupKey(normalizedGroup)] = page;
+              await _persistPage(normalizedGroup, page, requestVersion);
+            }
+          }
+          return page;
+        });
+    _inflight[key] = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_inflight[key], future)) _inflight.remove(key);
+    }
+  }
+
+  /// 预取栏目第一页；已有缓存或已在请求中时直接返回，失败静默。
+  Future<void> preloadFirstPage({String group = '', int limit = 20}) async {
+    if (cachedPage(group: group, limit: limit) != null) return;
+    try {
+      await loadPage(group: group, limit: limit, offset: 0);
+    } catch (_) {
+      // 预加载失败不影响当前栏目，用户切过去时会正常展示错误与重试。
+    }
   }
 
   /// 详情在本次进程内只取一次；缓存 key 带版本，数据更新后不会读到旧详情。
@@ -222,5 +327,83 @@ class JwcNoticesRepository extends ChangeNotifier {
       'unread_ids': _unreadIds.toList(growable: false),
     });
     await _preferences.setString(stateKey, payload);
+  }
+
+  void _restoreCache() {
+    final rawSource = _preferences.getString(sourceCacheKey);
+    if (rawSource != null && rawSource.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawSource);
+        if (decoded is Map) {
+          final source = JwcNoticesSource.fromJson(
+            Map<String, dynamic>.from(decoded),
+          );
+          _cachedSource = source;
+          final generatedAt = source.generatedAt.trim();
+          if (generatedAt.isNotEmpty) _version = generatedAt;
+        }
+      } catch (_) {
+        _cachedSource = null;
+      }
+    }
+
+    final groups = <String>{
+      '',
+      for (final group in _cachedSource?.groups ?? const <JwcNoticeGroup>[])
+        group.key,
+      ...jwcNoticeGroupNames.keys,
+    };
+    for (final group in groups) {
+      final key = _groupKey(group);
+      final raw = _preferences.getString('$pageCachePrefix$key');
+      if (raw == null || raw.trim().isEmpty) continue;
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is! Map) continue;
+        final savedVersion = decoded['generated_at']?.toString().trim() ?? '';
+        if (_version.isNotEmpty &&
+            savedVersion.isNotEmpty &&
+            savedVersion != _version) {
+          continue;
+        }
+        final rawPage = decoded['page'];
+        if (rawPage is! Map) continue;
+        _persistedPages[key] = JwcNoticePage.fromJson(
+          Map<String, dynamic>.from(rawPage),
+        );
+      } catch (_) {
+        // 单个栏目的缓存损坏只丢弃该栏目，其余栏目仍可离线展示。
+      }
+    }
+  }
+
+  Future<void> _persistSourceCache(JwcNoticesSource source) async {
+    await _preferences.setString(sourceCacheKey, jsonEncode(source.toJson()));
+  }
+
+  Future<void> _persistPage(
+    String group,
+    JwcNoticePage page,
+    String version,
+  ) async {
+    final payload = jsonEncode({
+      'version': 1,
+      'generated_at': version,
+      'saved_at': DateTime.now().millisecondsSinceEpoch,
+      'page': page.toJson(),
+    });
+    await _preferences.setString(
+      '$pageCachePrefix${_groupKey(group)}',
+      payload,
+    );
+  }
+
+  Future<void> _dropPageCache() async {
+    final persistedKeys = _persistedPages.keys.toList(growable: false);
+    _freshPages.clear();
+    _persistedPages.clear();
+    for (final key in persistedKeys) {
+      await _preferences.remove('$pageCachePrefix$key');
+    }
   }
 }

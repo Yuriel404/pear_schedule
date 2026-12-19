@@ -71,6 +71,42 @@ class EmploymentItem {
   final String? imageUrl;
   final String? link;
 
+  /// 本地缓存序列化；字段名与展示字段一一对应，不持久化派生的展示状态。
+  Map<String, dynamic> toJson() => {
+    'column': column.id,
+    'id': id,
+    'title': title,
+    'subtitle': subtitle,
+    'date_label': dateLabel,
+    'location': location,
+    'image_url': imageUrl,
+    'link': link,
+  };
+
+  static EmploymentItem? fromStoredJson(Map<String, dynamic> json) {
+    final columnId = json['column']?.toString() ?? '';
+    final column = EmploymentColumn.values
+        .where((item) => item.id == columnId)
+        .firstOrNull;
+    final id = json['id']?.toString() ?? '';
+    if (column == null || id.isEmpty) return null;
+    String? optional(String key) {
+      final value = json[key]?.toString() ?? '';
+      return value.isEmpty ? null : value;
+    }
+
+    return EmploymentItem(
+      column: column,
+      id: id,
+      title: json['title']?.toString() ?? '',
+      subtitle: optional('subtitle'),
+      dateLabel: optional('date_label'),
+      location: optional('location'),
+      imageUrl: optional('image_url'),
+      link: optional('link'),
+    );
+  }
+
   static EmploymentItem fromJson(
     EmploymentColumn column,
     Map<String, dynamic> json,
@@ -149,6 +185,43 @@ class EmploymentPage {
   final int total;
 
   bool get hasMore => page < totalPages;
+
+  Map<String, dynamic> toJson() => {
+    'records': [for (final record in records) record.toJson()],
+    'page': page,
+    'total_pages': totalPages,
+    'total': total,
+  };
+
+  static EmploymentPage fromStoredJson(
+    EmploymentColumn expectedColumn,
+    Map<String, dynamic> json,
+  ) {
+    final rawRecords = json['records'];
+    final records = <EmploymentItem>[];
+    if (rawRecords is List) {
+      for (final raw in rawRecords) {
+        if (raw is! Map) continue;
+        final item = EmploymentItem.fromStoredJson(
+          Map<String, dynamic>.from(raw),
+        );
+        if (item != null && item.column == expectedColumn) records.add(item);
+      }
+    }
+    int number(String key, int fallback) {
+      final value = json[key];
+      if (value is int) return value;
+      if (value is num) return value.toInt();
+      return int.tryParse('$value') ?? fallback;
+    }
+
+    return EmploymentPage(
+      records: List<EmploymentItem>.unmodifiable(records),
+      page: number('page', 1),
+      totalPages: number('total_pages', 1),
+      total: number('total', records.length),
+    );
+  }
 }
 
 /// 详情正文的一个段落块。

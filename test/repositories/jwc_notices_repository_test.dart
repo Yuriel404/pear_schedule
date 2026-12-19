@@ -47,6 +47,7 @@ class _FakeService extends JwcNoticesService {
   _FakeService(this.items);
 
   List<JwcNoticeSummary> items;
+  String generatedAt = '2026-12-17T16:54:55+08:00';
   final List<String> queryCalls = [];
 
   @override
@@ -82,7 +83,7 @@ class _FakeService extends JwcNoticesService {
     return JwcNoticesSource(
       id: 'jwc-notices',
       name: '教务通知公告',
-      generatedAt: '2026-12-17T16:54:55+08:00',
+      generatedAt: generatedAt,
       itemCount: items.length,
       groups: const [
         JwcNoticeGroup(key: 'teacher', name: '教师通知', fetched: 2, total: 2),
@@ -199,6 +200,96 @@ void main() {
       expect(decoded['initialized'], isTrue);
       expect(decoded['known_ids'], contains('1'));
       expect(decoded['unread_ids'], isEmpty);
+      repository.dispose();
+    });
+  });
+
+  group('JwcNoticesRepository 本地缓存与预加载', () {
+    test('目录与栏目第一页落盘，冷启动先读缓存，预取相邻栏目', () async {
+      final storage = _MemoryStorage();
+      final service = _FakeService([
+        _notice('1'),
+        _notice('2', categories: const ['student']),
+      ]);
+      final repository = JwcNoticesRepository(
+        preferences: storage,
+        service: service,
+      );
+      final source = await repository.fetchSource();
+      expect(source.groups, isNotEmpty);
+      final page = await repository.loadPage(group: 'teacher');
+      expect(page.items.single.id, '1');
+      expect(
+        storage.values.containsKey(JwcNoticesRepository.sourceCacheKey),
+        isTrue,
+      );
+      expect(
+        storage.values.containsKey(
+          '${JwcNoticesRepository.pageCachePrefix}teacher',
+        ),
+        isTrue,
+      );
+
+      final restored = JwcNoticesRepository(
+        preferences: storage,
+        service: service,
+      );
+      expect(restored.cachedSource?.groups.first.key, 'teacher');
+      expect(restored.version, source.generatedAt);
+      expect(restored.cachedPage(group: 'teacher')?.items.single.id, '1');
+      expect(restored.cachedPage(group: 'teacher', offset: 20), isNull);
+      expect(restored.cachedPage(group: 'teacher', query: '通知'), isNull);
+
+      final callsBefore = service.queryCalls.length;
+      await restored.preloadFirstPage(group: 'student');
+      expect(service.queryCalls.length, callsBefore + 1);
+      expect(service.queryCalls.last, startsWith('student|'));
+      expect(restored.cachedPage(group: 'student')?.items.single.id, '2');
+
+      // 已有缓存时预取不重复请求。
+      await restored.preloadFirstPage(group: 'student');
+      expect(service.queryCalls.length, callsBefore + 1);
+
+      repository.dispose();
+      restored.dispose();
+    });
+
+    test('数据源版本更新后旧版本栏目缓存被丢弃', () async {
+      final storage = _MemoryStorage();
+      final service = _FakeService([_notice('1')]);
+      final repository = JwcNoticesRepository(
+        preferences: storage,
+        service: service,
+      );
+      await repository.fetchSource();
+      await repository.loadPage(group: 'teacher');
+      expect(repository.cachedPage(group: 'teacher'), isNotNull);
+
+      service.generatedAt = '2026-12-18T10:00:00+08:00';
+      await repository.fetchSource();
+      expect(repository.cachedPage(group: 'teacher'), isNull);
+      expect(
+        storage.values.containsKey(
+          '${JwcNoticesRepository.pageCachePrefix}teacher',
+        ),
+        isFalse,
+      );
+      repository.dispose();
+    });
+
+    test('缓存 JSON 损坏时静默忽略并回退到网络', () async {
+      final storage = _MemoryStorage();
+      storage.values[JwcNoticesRepository.sourceCacheKey] = '{broken';
+      storage.values['${JwcNoticesRepository.pageCachePrefix}teacher'] = '[]';
+      final service = _FakeService([_notice('1')]);
+      final repository = JwcNoticesRepository(
+        preferences: storage,
+        service: service,
+      );
+      expect(repository.cachedSource, isNull);
+      expect(repository.cachedPage(group: 'teacher'), isNull);
+      final page = await repository.loadPage(group: 'teacher');
+      expect(page.items.single.id, '1');
       repository.dispose();
     });
   });

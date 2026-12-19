@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -7,6 +8,8 @@ import 'package:njust_schedule/repositories/jwc_notices_repository.dart';
 import 'package:njust_schedule/services/jwc_notices_service.dart';
 import 'package:njust_schedule/services/preferences_service.dart';
 import 'package:njust_schedule/views/jwc_notices_page.dart';
+import 'package:njust_schedule/widgets/app_column_pager.dart';
+import 'package:njust_schedule/widgets/app_content_skeleton.dart';
 
 class _MemoryStorage implements PreferencesService {
   final Map<String, Object?> values = {};
@@ -49,6 +52,7 @@ class _FakeService extends JwcNoticesService {
   _FakeService(this.items);
 
   final List<JwcNoticeSummary> items;
+  final List<String> requestedGroups = [];
 
   @override
   Future<JwcNoticesSource> fetchSource({String? cacheBuster}) async {
@@ -73,6 +77,7 @@ class _FakeService extends JwcNoticesService {
     String sort = 'date_desc',
     String version = '',
   }) async {
+    requestedGroups.add(group);
     return JwcNoticePage(
       source: 'jwc-notices',
       total: items.length,
@@ -119,7 +124,114 @@ JwcNoticeSummary _notice(String id, String title) {
   );
 }
 
+class _PendingListService extends _FakeService {
+  _PendingListService(super.items);
+
+  final Completer<JwcNoticePage> pending = Completer<JwcNoticePage>();
+
+  @override
+  Future<JwcNoticePage> fetchItems({
+    String group = '',
+    String query = '',
+    int limit = 20,
+    int offset = 0,
+    String sort = 'date_desc',
+    String version = '',
+  }) {
+    return pending.future;
+  }
+}
+
+class _PendingDetailService extends _FakeService {
+  _PendingDetailService(super.items);
+
+  final Completer<JwcNoticeDetail> pending = Completer<JwcNoticeDetail>();
+
+  @override
+  Future<JwcNoticeDetail> fetchDetail(String id, {String version = ''}) {
+    return pending.future;
+  }
+}
+
 void main() {
+  testWidgets('通知页左右滑动切换栏目并同步统一栏目标签', (tester) async {
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final storage = _MemoryStorage();
+    final service = _FakeService([
+      _notice('new', '新增通知'),
+      _notice('student-1', '学生通知内容'),
+    ]);
+    final repository = JwcNoticesRepository(
+      preferences: storage,
+      service: service,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(home: JwcNoticesPage(repository: repository)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(AppColumnTabs), findsOneWidget);
+    expect(
+      tester
+          .widget<ChoiceChip>(find.byKey(const ValueKey('column-tab-')))
+          .selected,
+      isTrue,
+    );
+
+    await tester.drag(
+      find.byKey(const ValueKey('app_column_pager')),
+      const Offset(-600, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<ChoiceChip>(find.byKey(const ValueKey('column-tab-teacher')))
+          .selected,
+      isTrue,
+    );
+    expect(service.requestedGroups, contains('teacher'));
+    expect(find.text('新增通知'), findsOneWidget);
+    repository.dispose();
+  });
+
+  testWidgets('通知列表加载使用列表骨架而不是文章骨架', (tester) async {
+    final repository = JwcNoticesRepository(
+      preferences: _MemoryStorage(),
+      service: _PendingListService([_notice('new', '新增通知')]),
+    );
+    await tester.pumpWidget(
+      MaterialApp(home: JwcNoticesPage(repository: repository)),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byType(AppContentListSkeleton), findsOneWidget);
+    expect(find.byType(AppArticleSkeleton), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    repository.dispose();
+  });
+
+  testWidgets('通知详情加载使用文章骨架而不是列表骨架', (tester) async {
+    final repository = JwcNoticesRepository(
+      preferences: _MemoryStorage(),
+      service: _PendingDetailService([_notice('new', '新增通知')]),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: JwcNoticeDetailPage(
+          repository: repository,
+          summary: _notice('new', '新增通知'),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byType(AppArticleSkeleton), findsOneWidget);
+    expect(find.byType(AppContentListSkeleton), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    repository.dispose();
+  });
+
   testWidgets('通知页展示栏目、新通知横幅与标志，清空未读后消失', (tester) async {
     final storage = _MemoryStorage();
     storage.values[JwcNoticesRepository.stateKey] = jsonEncode({
