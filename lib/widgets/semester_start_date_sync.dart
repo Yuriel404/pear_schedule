@@ -166,10 +166,16 @@ Future<void> syncSemesterStartDate(
   }
 
   if (plan == null) {
+    // 自动采用智慧理工日期时 evaluate 不返回计划，但会留下「已将…设为…」
+    // 的结果文案；必须先消费它，否则 manual 分支会误报「一致，无需更新」。
+    final autoMessage = viewModel.message;
+    if (autoMessage != null) {
+      viewModel.clearMessage();
+    }
     if (manual) {
       // 不用打扰的原因有很多种：要说清楚是哪一种，
       // 不能一律说成"没有获取到云端校历"。
-      notify(viewModel.explainQuiet(term));
+      notify(autoMessage ?? viewModel.explainQuiet(term));
     } else {
       // 登录进来的自动补同步走到这里 = 参考数据与本地一致（或已决定过）：
       // 此时明确告诉用户「课表与开学日期已就绪」及来源，不再完全静默。

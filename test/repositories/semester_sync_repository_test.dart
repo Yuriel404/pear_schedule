@@ -554,6 +554,10 @@ void main() {
       expect(plan, isNull);
       expect(fixture.settings.semesterStartDate, DateTime(2026, 8, 24));
       expect(fixture.repository.sourceLabel('2026-2027-1'), '智慧理工同步');
+      // 自动采用也要留下明确结果，供界面回显；否则会退化成 explainQuiet 的
+      // 「本地日期与参考日期一致，无需更新」，看起来像没有同步。
+      expect(viewModel.message, '已将 2026-2027-1 的开学日期设为 2026-08-24');
+      viewModel.clearMessage();
       expect(viewModel.message, isNull);
       viewModel.dispose();
     });

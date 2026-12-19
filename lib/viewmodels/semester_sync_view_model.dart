@@ -49,6 +49,8 @@ class SemesterSyncViewModel extends ViewModel {
     if (term.isEmpty) return null;
     await _sync.restore();
     if (!_sync.enabled) return null;
+    // 新一轮评估开始前清掉上一次操作的结果文案，避免旧消息被当成本次结果。
+    _message = null;
 
     // 每次评估都让 repository 补齐该学期的三个参考来源；它内部按会话做了
     // 缓存（云端整份一次、教务处/智慧理工按学期各一次），不会重复请求。
@@ -64,11 +66,11 @@ class SemesterSyncViewModel extends ViewModel {
     if (plan == null || !plan.willAutoAdopt) return plan;
 
     // 本地未设置，且各来源之间没有冲突：直接采用智慧理工教学周历的值，
-    // 不弹窗询问。采用后回到 plan == null 的常规路径（自动路径显示就绪
-    // 提示，手动路径说明本地日期已一致）。
+    // 不弹窗询问。采用后仍返回 null（不进入询问流程），但保留「已将…设为…」
+    // 的结果文案，界面据此回显，不能再用 explainQuiet 说成「一致无需更新」。
     final date = plan.ehall2Date;
     if (date != null) {
-      await _adopt(plan, date, source: 'ehall2', announce: false);
+      await _adopt(plan, date, source: 'ehall2');
       _diagnostics?.addAction(
         '开学日期同步',
         detail: '${plan.semester} 本地未设置且来源无冲突，自动采用智慧理工教学周历',
