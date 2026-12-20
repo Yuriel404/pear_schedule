@@ -31,6 +31,8 @@ import '../models/course_color_preference.dart';
 import '../models/course_overlap_order.dart';
 import '../models/peer_overlay_course.dart';
 import '../models/schedule_row_height_mode.dart';
+import '../services/course_category_catalog.dart';
+import '../services/pe_course_location.dart';
 import 'agenda_editor_sheet.dart';
 import 'agenda_quick_add_sheet.dart';
 import 'app_confirm_dialog.dart';
@@ -39,6 +41,7 @@ import 'course_detail_side_panel.dart';
 import 'course_text_display.dart';
 import 'detail_row.dart';
 import 'app_color_picker.dart';
+import 'pe_course_location_note.dart';
 import 'schedule_row_height.dart';
 import 'schedule_time_axis.dart';
 import 'schedule_wide_layout.dart';
@@ -209,6 +212,10 @@ class ScheduleGridState extends State<ScheduleGrid> {
   void initState() {
     super.initState();
     _verticalController = ScrollController();
+    // 体育课标记依赖课程类别映射库；首帧可能还没加载完，加载完成后重算一次
+    // 卡片问号与自适应行高。
+    CourseCategoryCatalog.revision.addListener(_onSettingsChanged);
+    unawaited(CourseCategoryCatalog.load());
     // 时间指示线每 30 秒刷新一次位置；开销极低，不做分钟级对齐。
     _nowTicker = Timer.periodic(const Duration(seconds: 30), (_) {
       if (!mounted) return;
@@ -219,6 +226,7 @@ class ScheduleGridState extends State<ScheduleGrid> {
   @override
   void dispose() {
     _settings?.removeListener(_onSettingsChanged);
+    CourseCategoryCatalog.revision.removeListener(_onSettingsChanged);
     _nowTicker?.cancel();
     _verticalController.dispose();
     super.dispose();
@@ -713,7 +721,11 @@ class ScheduleGridState extends State<ScheduleGrid> {
               ),
             if (item.credit.isNotEmpty)
               DetailRow(label: '学分', value: item.credit),
-            DetailRow(label: isExamItem ? '考试地点' : '上课地点', value: locationText),
+            DetailRow(
+              label: isExamItem ? '考试地点' : '上课地点',
+              value: locationText,
+              note: isExamItem ? null : PeCourseLocationNote(course: item),
+            ),
             DetailRow(label: isExamItem ? '安排类型' : '上课老师', value: item.teacher),
             if (item.hasNoteForWeek(widget.currentWeek))
               DetailRow(
@@ -992,16 +1004,41 @@ class ScheduleGridState extends State<ScheduleGrid> {
     required Color color,
     FontWeight fontWeight = FontWeight.w500,
     int maxLines = 1,
+    bool showPeHint = false,
   }) {
-    return Text(
-      text,
-      maxLines: maxLines,
-      overflow: TextOverflow.ellipsis,
-      style: TextStyle(
-        fontSize: fontSize,
-        color: color,
-        fontWeight: fontWeight,
-        height: 1.25,
+    final style = TextStyle(
+      fontSize: fontSize,
+      color: color,
+      fontWeight: fontWeight,
+      height: 1.25,
+    );
+    if (!showPeHint) {
+      return Text(
+        text,
+        maxLines: maxLines,
+        overflow: TextOverflow.ellipsis,
+        style: style,
+      );
+    }
+    // 地点文本不改，只在末尾跟一个加粗问号；长按 / 悬停可看完整说明。
+    // 用行内 TextSpan 而不是单独图标：折行时问号跟着地点最后一行，
+    // 且与行高测量（同样按「地点 ?」量）保持一致。
+    return Tooltip(
+      message: peCourseLocationNotice,
+      triggerMode: TooltipTriggerMode.longPress,
+      child: Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(text: text),
+            TextSpan(
+              text: ' ?',
+              style: const TextStyle(fontWeight: FontWeight.w800),
+            ),
+          ],
+        ),
+        maxLines: maxLines,
+        overflow: TextOverflow.ellipsis,
+        style: style,
       ),
     );
   }
@@ -1233,13 +1270,19 @@ class ScheduleGridState extends State<ScheduleGrid> {
               ),
               halfWidthBrackets: halfWidth,
             ),
-            location: scheduleCardText(
-              _scheduleCardLocation(
-                course.location,
-                hideJiangyin: hideJiangyin,
-              ),
-              halfWidthBrackets: halfWidth,
-            ),
+            location: () {
+              final location = scheduleCardText(
+                _scheduleCardLocation(
+                  course.location,
+                  hideJiangyin: hideJiangyin,
+                ),
+                halfWidthBrackets: halfWidth,
+              );
+              // 卡片上体育课地点末尾会多一个「 ?」，量行数时按实际文本量。
+              return isConfirmedPeCourse(course) && location.isNotEmpty
+                  ? '$location ?'
+                  : location;
+            }(),
             units: _unitsOf(
               sectionUnits,
               course,
@@ -2255,6 +2298,11 @@ class ScheduleGridState extends State<ScheduleGrid> {
                                         ),
                                         halfWidthBrackets: halfWidthBrackets,
                                       );
+                                      // 体育课地点保持原文，只在旁边补问号提示；
+                                      // 类别映射库加载完成后本页会重建再刷一次。
+                                      final showPeHint =
+                                          isConfirmedPeCourse(course) &&
+                                          displayLocation.isNotEmpty;
                                       // 卡片实际底色（配色集 / 单课覆盖 / 深浅色换算之后的
                                       // 那一版）：正文与副行墨色按它的亮度逐卡选取，用户自选
                                       // 任意课程色时也不会出现白字压浅底。
@@ -2299,6 +2347,7 @@ class ScheduleGridState extends State<ScheduleGrid> {
                                           '教师：${course.teacher}',
                                         if (displayLocation.isNotEmpty)
                                           '教室：$displayLocation',
+                                        if (showPeHint) peCourseLocationNotice,
                                         _formatWeeks(course.activeWeeks),
                                       ].join('\n');
                                       return Tooltip(
@@ -2312,7 +2361,8 @@ class ScheduleGridState extends State<ScheduleGrid> {
                                           label:
                                               '${course.title}，星期${course.dayIndex + 1}，'
                                               '第${course.startSection + 1}-${course.endSection}节'
-                                              '${course.location.isEmpty ? '' : '，${course.location}'}',
+                                              '${course.location.isEmpty ? '' : '，${course.location}'}'
+                                              '${showPeHint ? '，$peCourseLocationNotice' : ''}',
                                           child: Hero(
                                             tag: scheduleCourseHeroTag(course),
                                             child: Material(
@@ -2770,6 +2820,8 @@ class ScheduleGridState extends State<ScheduleGrid> {
                                                                                 secondaryTextColor,
                                                                             maxLines:
                                                                                 locationMaxLines,
+                                                                            showPeHint:
+                                                                                showPeHint,
                                                                           ),
                                                                         ],
                                                                         if (showCardSectionRange) ...[

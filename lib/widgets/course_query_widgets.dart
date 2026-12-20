@@ -16,6 +16,7 @@ import 'app_empty_hint.dart';
 import 'app_field.dart';
 import 'course_code_link.dart';
 import 'detail_row.dart';
+import 'pe_course_location_note.dart';
 import 'text_fit.dart';
 
 /// 「别人的课」两类查询（按教师 / 按课程名）共用的展示件。
@@ -1115,7 +1116,11 @@ void showCourseQueryDetails(
                       '${scheduleDays[block.dayIndex]}  '
                       '${sectionRangeLabel(block.startSection, block.sectionCount)}',
                 ),
-                DetailRow(label: '上课地点', value: block.location),
+                DetailRow(
+                  label: '上课地点',
+                  value: block.location,
+                  note: PeCourseLocationNote(course: block),
+                ),
                 DetailRow(label: '授课教师', value: block.teacher),
                 // 蹭课时「这门课是哪个班的」很有用（合班课能看到自己班在不在）。
                 if (block.className.isNotEmpty)

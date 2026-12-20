@@ -8,11 +8,15 @@ class DetailRow extends StatelessWidget {
     required this.label,
     this.value,
     this.valueWidget,
+    this.note,
   }) : assert(value != null || valueWidget != null);
 
   final String label;
   final String? value;
   final Widget? valueWidget;
+
+  /// 值下方的补充说明（如体育课地点提示）；为空时不占位置。
+  final Widget? note;
 
   @override
   Widget build(BuildContext context) {
@@ -36,17 +40,22 @@ class DetailRow extends StatelessWidget {
             ),
           ),
           Expanded(
-            child:
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 valueWidget ??
-                Text(
-                  value!,
-                  style: TextStyle(
-                    color: AppColors.textPrimary(context),
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    height: 1.4,
-                  ),
-                ),
+                    Text(
+                      value!,
+                      style: TextStyle(
+                        color: AppColors.textPrimary(context),
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        height: 1.4,
+                      ),
+                    ),
+                ?note,
+              ],
+            ),
           ),
         ],
       ),

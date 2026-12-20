@@ -16,6 +16,7 @@ import '../../views/exams_page.dart' deferred as exams_page;
 import '../app_field.dart';
 import '../app_toast.dart';
 import '../course_code_link.dart';
+import '../pe_course_location_note.dart';
 
 /// 宽屏课表右侧的上下文面板。
 ///
@@ -271,6 +272,7 @@ class _DesktopScheduleContextPanelState
           icon: Icons.place_outlined,
           label: '教室',
           value: course.location.isEmpty ? '未填写' : course.location,
+          note: PeCourseLocationNote(course: course),
         ),
         _ContextRow(
           icon: Icons.person_outline_rounded,
@@ -610,11 +612,13 @@ class _ContextRow extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.value,
+    this.note,
   });
 
   final IconData icon;
   final String label;
   final String value;
+  final Widget? note;
 
   @override
   Widget build(BuildContext context) {
@@ -638,14 +642,20 @@ class _ContextRow extends StatelessWidget {
             ),
           ),
           Expanded(
-            child: Text(
-              value,
-              style: TextStyle(
-                color: primary,
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                height: 1.45,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  value,
+                  style: TextStyle(
+                    color: primary,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    height: 1.45,
+                  ),
+                ),
+                ?note,
+              ],
             ),
           ),
         ],

@@ -14,6 +14,8 @@ import '../models/agenda_day_data.dart';
 import '../models/agenda_entry.dart';
 import '../models/course_block_data.dart';
 import '../models/section_clock.dart';
+import '../services/course_category_catalog.dart';
+import '../services/pe_course_location.dart';
 
 /// 单日时间轴的纵向比例：每分钟多少逻辑像素。
 ///
@@ -144,6 +146,12 @@ class _DayAgendaViewState extends State<DayAgendaView> {
     super.initState();
     _syncTicker();
     _scheduleAutoScrollIfNeeded();
+    CourseCategoryCatalog.revision.addListener(_onCatalogChanged);
+    unawaited(CourseCategoryCatalog.load());
+  }
+
+  void _onCatalogChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
@@ -349,6 +357,7 @@ class _DayAgendaViewState extends State<DayAgendaView> {
 
   @override
   void dispose() {
+    CourseCategoryCatalog.revision.removeListener(_onCatalogChanged);
     _ticker?.cancel();
     _scrollController.dispose();
     super.dispose();
@@ -380,7 +389,8 @@ class _DayAgendaViewState extends State<DayAgendaView> {
           _AgendaBlock(
             id: 'course-${course.title}-${course.startSection}',
             title: course.title,
-            subtitle: course.location,
+            subtitle: _courseSubtitle(course),
+            showPeHint: _showPeHint(course),
             course: course,
           ),
     ];
@@ -1039,15 +1049,25 @@ class _DayAgendaViewState extends State<DayAgendaView> {
                   ),
                   if (showMeta && block.subtitle.isNotEmpty) ...[
                     const SizedBox(height: 1),
-                    Text(
-                      block.subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        height: 1.2,
-                        color: ink.withValues(alpha: 0.74),
-                      ),
+                    Builder(
+                      builder: (context) {
+                        final subtitle = Text(
+                          block.subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            height: 1.2,
+                            color: ink.withValues(alpha: 0.74),
+                          ),
+                        );
+                        if (!block.showPeHint) return subtitle;
+                        return Tooltip(
+                          message: peCourseLocationNotice,
+                          triggerMode: TooltipTriggerMode.longPress,
+                          child: subtitle,
+                        );
+                      },
                     ),
                   ],
                 ],
@@ -1101,12 +1121,22 @@ class _DayAgendaViewState extends State<DayAgendaView> {
     return _AgendaBlock(
       id: 'course-${course.title}-${course.startSection}-${course.dayIndex}',
       title: course.title,
-      subtitle: course.location,
+      subtitle: _courseSubtitle(course),
+      showPeHint: _showPeHint(course),
       startMinute: span.start,
       endMinute: span.end,
       course: course,
     );
   }
+
+  /// 体育课地点保持原文，旁边补一个问号；其余课程原样返回。
+  String _courseSubtitle(CourseBlockData course) {
+    if (!_showPeHint(course)) return course.location;
+    return '${course.location} ?';
+  }
+
+  bool _showPeHint(CourseBlockData course) =>
+      course.location.isNotEmpty && isConfirmedPeCourse(course);
 
   _AgendaBlock _entryBlock(AgendaEntry entry, {required bool timed}) {
     final parts = <String>[
@@ -1230,6 +1260,7 @@ class _AgendaBlock {
     this.entry,
     this.course,
     this.carriesFromPreviousDay = false,
+    this.showPeHint = false,
   });
 
   final String id;
@@ -1239,6 +1270,9 @@ class _AgendaBlock {
   final int? endMinute;
   final AgendaEntry? entry;
   final CourseBlockData? course;
+
+  /// 副标题是体育课默认场地：地点后已带「?」，点开详情可看完整说明。
+  final bool showPeHint;
 
   /// 这一段是前一天跨零点条目的次日部分。
   final bool carriesFromPreviousDay;

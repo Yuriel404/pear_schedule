@@ -10,6 +10,7 @@ import 'app_dimens.dart';
 import 'app_typography.dart';
 import 'motion_spec.dart';
 import '../services/account_oauth_link_service.dart';
+import '../services/course_category_catalog.dart';
 import '../services/oauth_callback_params.dart';
 import '../services/opened_backup_service.dart';
 import '../views/backup_page.dart';
@@ -147,6 +148,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   }
 
   Future<void> _initializeApp() async {
+    // 课程类别映射库体积很小，首帧后再读；就绪后体育课地点提示会自动刷新。
+    unawaited(CourseCategoryCatalog.load());
     await dependencies.syncBackgroundSchedule();
     await dependencies.todayWidget.sync();
     await dependencies.courseNotification.sync();

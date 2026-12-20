@@ -46,6 +46,16 @@ class CourseCategoryCatalog {
 
   static CourseCategoryCatalog? _cached;
 
+  /// 映射库加载或清空时递增，供界面在异步加载完成后重建。
+  ///
+  /// 课表、单日视图这类页面会在映射库就绪前先画一帧（只按课名兜底判断），
+  /// 加载完成后靠这个通知刷新体育课标记。
+  static final ValueNotifier<int> _revision = ValueNotifier<int>(0);
+  static ValueListenable<int> get revision => _revision;
+
+  /// 已加载的映射库；尚未加载或加载失败（空库）时为 null。
+  static CourseCategoryCatalog? get current => _cached;
+
   /// 类别顺序，下标与 [categoryOf] 返回值对应。
   List<String> get categories => _categories;
 
@@ -84,10 +94,12 @@ class CourseCategoryCatalog {
       final text = await rootBundle.loadString('assets/course_categories.json');
       final catalog = parse(text);
       _cached = catalog;
+      _revision.value++;
       return catalog;
     } catch (error) {
       debugPrint('[course-category] 课程类别映射库加载失败，退回关键词规则：$error');
       _cached = empty;
+      _revision.value++;
       return empty;
     }
   }
@@ -128,5 +140,8 @@ class CourseCategoryCatalog {
 
   /// 测试用：清掉缓存，避免不同用例互相影响。
   @visibleForTesting
-  static void resetCache() => _cached = null;
+  static void resetCache() {
+    _cached = null;
+    _revision.value++;
+  }
 }

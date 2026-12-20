@@ -7,6 +7,8 @@ import '../../app/app_scope.dart';
 import '../../app/window_setup.dart';
 import '../../data/schedule_data.dart';
 import '../../models/course_block_data.dart';
+import '../../services/course_category_catalog.dart';
+import '../../services/pe_course_location.dart';
 import '../../viewmodels/schedule_view_model.dart';
 
 /// 桌面迷你悬浮条：脱离主窗口时只保留「当前 / 下一节课 + 倒计时」。
@@ -232,10 +234,6 @@ class _MiniSlotBody extends StatelessWidget {
     final isNow = !now.isBefore(slot.start) && now.isBefore(slot.end);
     final until = isNow ? slot.end.difference(now) : slot.start.difference(now);
     final clock = _formatCountdown(until);
-    final meta = [
-      if (course.location.isNotEmpty) course.location,
-      if (course.teacher.isNotEmpty) course.teacher,
-    ].join('  ·  ');
     final timeText =
         '${_miniDayLabel(slot.start, now)}  ${_clockText(slot.startMinute)}–${_clockText(slot.endMinute)}';
     final progress = isNow
@@ -295,19 +293,33 @@ class _MiniSlotBody extends StatelessWidget {
                       height: 1.25,
                     ),
                   ),
-                  if (meta.isNotEmpty) ...[
-                    const SizedBox(height: 5),
-                    Text(
-                      meta,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: secondary,
-                        fontSize: 10.5,
-                        height: 1.35,
-                      ),
-                    ),
-                  ],
+                  ValueListenableBuilder<int>(
+                    valueListenable: CourseCategoryCatalog.revision,
+                    builder: (context, _, _) {
+                      final location = course.location.isEmpty
+                          ? ''
+                          : '${course.location}'
+                                '${isConfirmedPeCourse(course) ? ' ?' : ''}';
+                      final meta = [
+                        if (location.isNotEmpty) location,
+                        if (course.teacher.isNotEmpty) course.teacher,
+                      ].join('  ·  ');
+                      if (meta.isEmpty) return const SizedBox.shrink();
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 5),
+                        child: Text(
+                          meta,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: secondary,
+                            fontSize: 10.5,
+                            height: 1.35,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
                 ],
               ),
             ),
