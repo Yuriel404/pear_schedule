@@ -23,6 +23,7 @@ import '../widgets/app_empty_state.dart';
 import '../widgets/app_section_card.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/bottom_safe_area.dart';
+import '../widgets/dorm_energy_notes.dart';
 import '../widgets/dorm_energy_remember_dialog.dart';
 
 /// 江阴校区宿舍电费。
@@ -1061,7 +1062,9 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
           ),
           const SizedBox(height: 16),
           _ActionRow(onPay: _showRecharge, onClear: _confirmClearRoom),
-          const SizedBox(height: 8),
+          const SizedBox(height: 16),
+          const DormEnergyNotes(),
+          const SizedBox(height: 12),
           Text(
             '更新于 ${_formatClock(room.updatedAt)}',
             textAlign: TextAlign.center,

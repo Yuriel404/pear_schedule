@@ -12,6 +12,7 @@ import '../services/ecard_energy_service.dart';
 import '../services/external_link_service.dart';
 import '../widgets/app_empty_state.dart';
 import '../widgets/bottom_safe_area.dart';
+import '../widgets/dorm_energy_notes.dart';
 import '../widgets/dorm_energy_remember_dialog.dart';
 import 'jiangyin_dorm_energy_page.dart';
 
@@ -499,6 +500,8 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
         onUnbind: _unbind,
         onPay: _openPayment,
       ),
+      const SizedBox(height: 16),
+      const DormEnergyNotes(),
     ];
   }
 }
