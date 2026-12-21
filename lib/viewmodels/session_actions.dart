@@ -205,6 +205,51 @@ class SessionActions extends ChangeNotifier {
       username.trim().isEmpty ||
       (password.isEmpty && !continueSingleSession && !allowEmptyPassword);
 
+  /// 冷启动恢复上次登录账号的登录态，不刷新课表。
+  ///
+  /// 课表同步策略选择「已有缓存就不自动更新」时，[resync] 不会执行，登录态
+  /// 也就一直没有恢复，账号页会停在已保存账号列表。这里单独走一次登录
+  /// （优先复用本地会话，失效再用保存的密码），课表与成绩是否刷新仍由原
+  /// 来的同步策略决定。
+  Future<bool> restoreLastLogin() async {
+    if (_account.isLoggedIn) return true;
+    if (_running) return false;
+    final username = _account.resumableUsername;
+    if (!_account.canResumeSession || username == null) return false;
+    _error = null;
+    _setRunning(true);
+    final generation = _generation;
+    try {
+      final ok = await _account.login(
+        username: username,
+        password: _account.savedPassword ?? '',
+        isGraduateAccount:
+            AccountType.fromStudentId(username) == AccountType.graduate,
+        persistCredentials: false,
+      );
+      if (generation != _generation) {
+        if (ok) await _account.logout();
+        return false;
+      }
+      if (!ok) {
+        _error = _account.lastFailureNeedsRelogin
+            ? '登录状态已失效，请重新登录'
+            : _account.lastError;
+        return false;
+      }
+      await _schedule.useAccount(AccountRepository.studentIdOf(username));
+      await _account.rememberAccountName(_schedule.studentName ?? '');
+      return true;
+    } catch (error) {
+      if (generation == _generation) {
+        _error = error.toString().replaceFirst('Exception: ', '');
+      }
+      return false;
+    } finally {
+      if (generation == _generation) _setRunning(false);
+    }
+  }
+
   Future<bool> loginAndSync({
     required String username,
     required String password,

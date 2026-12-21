@@ -120,6 +120,9 @@ class AppViewModel extends ViewModel {
     // 本学期课表就不再自动更新，把更新交给用户的手动刷新或间隔设置。
     if (!_session.shouldAutoSyncSchedule(atStartup: true)) {
       _diagnostics?.add(step: '启动同步已跳过', detail: '本地已有课表缓存，按当前课表同步策略不自动更新');
+      // 课表不自动更新，但上次登录账号的登录态仍要恢复；否则账号页会停在
+      // 已保存账号列表，看起来像默认登录没有执行。
+      await _session.restoreLastLogin();
       // 课表不动，但考试/成绩与课表解耦：它们时效敏感（考试随时公布、成绩陆续
       // 出分），每次启动都静默刷一次，相邻请求间隔 1s。
       unawaited(_session.refreshExamsAndScoresQuietly());
