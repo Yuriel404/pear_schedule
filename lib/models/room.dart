@@ -11,6 +11,7 @@ class RoomSession {
     required this.token,
     required this.nickname,
     required this.expiresAt,
+    this.pin = '',
   });
 
   final String code;
@@ -18,6 +19,9 @@ class RoomSession {
   final String token;
   final String nickname;
   final int expiresAt;
+
+  /// 创建或加入时输入的 4 位访问密码，仅保存在本机以便分享和显示。
+  final String pin;
 
   bool get isExpired =>
       expiresAt > 0 &&
@@ -29,6 +33,7 @@ class RoomSession {
     'token': token,
     'nickname': nickname,
     'expiresAt': expiresAt,
+    'pin': pin,
   };
 
   static RoomSession? fromJson(Object? raw) {
@@ -43,6 +48,7 @@ class RoomSession {
       token: token,
       nickname: raw['nickname']?.toString() ?? '',
       expiresAt: (raw['expiresAt'] as num?)?.toInt() ?? 0,
+      pin: raw['pin']?.toString() ?? '',
     );
   }
 }

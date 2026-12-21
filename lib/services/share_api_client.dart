@@ -41,7 +41,10 @@ class ShareApiClient {
     ).resolve(path.startsWith('/') ? path.substring(1) : path);
   }
 
-  Future<Map<String, dynamic>> get(String path) => _send('GET', path);
+  Future<Map<String, dynamic>> get(
+    String path, {
+    Map<String, String>? headers,
+  }) => _send('GET', path, headers: headers);
 
   Future<Map<String, dynamic>> post(String path, Map<String, dynamic> body) =>
       _send('POST', path, body: body);
@@ -98,14 +101,18 @@ class ShareApiClient {
     String method,
     String path, {
     Map<String, dynamic>? body,
+    Map<String, String>? headers,
   }) async {
     late http.Response response;
     try {
       final request = http.Request(method, _uri(path));
       request.headers['Content-Type'] = 'application/json';
+      if (headers != null) request.headers.addAll(headers);
       // 仅用于限流分摊；服务端缺失或格式不合法时回退到按 IP 限流。
       request.headers['X-Client-Id'] = shareClientId;
-      final tokenProvider = ShareServiceEndpoints.accessTokenProvider;
+      final tokenProvider = ShareServiceEndpoints.authEnabled
+          ? ShareServiceEndpoints.accessTokenProvider
+          : null;
       if (tokenProvider != null) {
         try {
           final token = (await tokenProvider())?.trim() ?? '';

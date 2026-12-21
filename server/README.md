@@ -33,6 +33,7 @@ bcrypt 哈希后写入 SQLite 的 `admin_users` 表，明文不落配置文件�
 | `ADDR` | `:8080` | 监听地址 |
 | `DATA_DIR` | `./data` | 数据目录 |
 | `ADMIN_TOKEN` | 空 | 管理口令引导/重置值（首次启动必填一次）；只用于写入 SQLite 的 bcrypt 哈希，之后可移除 |
+| `USER_CENTER_REQUIRED` | `false` | 是否强制写接口/房间接口校验用户中心令牌；当前版本默认关闭，设为 `true` 恢复 OAuth |
 | `USER_CENTER_ISSUER` | `https://auth2.njust.store` | 梨课程用户中心（Casdoor）Issuer |
 | `USER_CENTER_CLIENT_ID` | `c42fd7e2a1dca9af833a` | 客户端已使用的用户中心应用 Client ID，即验签 audience |
 | `USER_CENTER_JWKS_ADDR` | 空 | 可选，服务器经 CDN 访问 JWKS 超时时直连源站地址（如 `ORIGIN_HOST:443`），仍校验用户中心域名证书；仅部署环境配置，程序不含固定 IP |
@@ -68,7 +69,11 @@ S3 模式下，`POST /api/v1/ics/shares` 会优先直接返回对象存储链接
 
 ## 用户中心登录校验
 
-分享码、房间、日历短链的写接口，以及全部房间接口，要求：
+当前版本默认 `USER_CENTER_REQUIRED=false`，使用原来的匿名分享/房间行为；OAuth
+代码保留，修复后把该环境变量设为 `true` 并重启即可恢复强制登录。客户端同时需要
+用 `--dart-define=SHARE_AUTH_ENABLED=true` 构建，才能携带账号中心 access_token。
+
+开启后，分享码、房间、日历短链的写接口，以及全部房间接口，要求：
 
 ```http
 Authorization: Bearer <梨课程用户中心 access_token>
@@ -80,7 +85,7 @@ Authorization: Bearer <梨课程用户中心 access_token>
 SQLite 的 `owner_user_id`、`owner_student_id`、`room_members.user_id`、
 `room_members.student_id`；客户端可填的 owner/nickname 仍只作展示名。
 
-分享码读取和 `/s/<code>.ics` 保持匿名，方便收件人打开；房间读取也要求登录。
+分享码读取和 `/s/<code>.ics` 保持匿名，方便收件人打开；开启 OAuth 后房间读取也要求登录，当前匿名模式下按旧版公开访问。
 同一已验证用户在同一房间只占一个席位。
 
 ## 分享码与房间直传
@@ -135,22 +140,20 @@ S3 内容存储首次启动的旧数据迁移扫描需要 `ListObjectsV2` 权限
 
 ## 房间（一起找时间）
 
-6 位数字房间号，多人各自上传课表快照，客户端在本地算共同空闲：
+8 位数字房间号（显示时按 4+4 分组）+ 4 位数字访问密码（PIN），多人各自上传课表快照，客户端在本地算共同空闲：
 
 ```
-POST   /api/v1/rooms                              {"nickname":"","snapshot":{...}}
-POST   /api/v1/rooms/{code}/members               {"nickname":"","snapshot":{...}}
-GET    /api/v1/rooms/{code}
+POST   /api/v1/rooms                              {"nickname":"","snapshot":{...},"password":"1234"}
+POST   /api/v1/rooms/{code}/members               {"nickname":"","snapshot":{...},"password":"1234"}
+GET    /api/v1/rooms/{code}                       Header: X-Room-Member-Id, X-Room-Token
 PUT    /api/v1/rooms/{code}/members/{id}          {"token":"","snapshot":{...}}
 DELETE /api/v1/rooms/{code}/members/{id}          {"token":"","actor":""}
 DELETE /api/v1/rooms/{code}                       {"token":"","memberId":""}
 ```
 
-默认 12 小时有效、最多 12 人。房主可移除成员或解散；房主退出时房主身份转给最早加入的成员。
+PIN 使用 bcrypt 哈希保存，旧的无 PIN 房间按原 TTL 自然过期。默认 12 小时有效、最多 12 人。房主可移除成员或解散；房主退出时房主身份转给最早加入的成员。
 
-房间接口要求用户中心登录。限流对已验证请求按用户 ID（JWT `sub`）计数，并叠加 IM
-出口 IP 的 100 倍兜底上限；未登录的公开读取仍按 `X-Client-Id` 分摊（该头仅用于限流
-分摊，不作为身份凭证）。
+当前 `USER_CENTER_REQUIRED=false` 时房间使用 PIN 保护，房间号本身不能直接读取；若开启 OAuth，已验证请求按用户 ID 限流并叠加 IP 兜底。
 
 ## 测试
 

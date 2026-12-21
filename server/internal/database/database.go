@@ -47,7 +47,8 @@ CREATE TABLE IF NOT EXISTS rooms (
 	expires_at INTEGER NOT NULL,
 	owner_id   TEXT NOT NULL,
 	owner_user_id TEXT NOT NULL DEFAULT '',
-	owner_student_id TEXT NOT NULL DEFAULT ''
+	owner_student_id TEXT NOT NULL DEFAULT '',
+	password_hash TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_rooms_expires_at ON rooms(expires_at);
 
@@ -140,6 +141,7 @@ func upgradeColumns(db *sql.DB) error {
 		{"shares", "owner_student_id", "TEXT NOT NULL DEFAULT ''"},
 		{"rooms", "owner_user_id", "TEXT NOT NULL DEFAULT ''"},
 		{"rooms", "owner_student_id", "TEXT NOT NULL DEFAULT ''"},
+		{"rooms", "password_hash", "TEXT NOT NULL DEFAULT ''"},
 		{"room_members", "user_id", "TEXT NOT NULL DEFAULT ''"},
 		{"room_members", "student_id", "TEXT NOT NULL DEFAULT ''"},
 		{"ics_links", "owner_user_id", "TEXT NOT NULL DEFAULT ''"},

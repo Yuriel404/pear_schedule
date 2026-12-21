@@ -16,6 +16,7 @@ type roomSnapshotRequest struct {
 	Nickname         string        `json:"nickname"`
 	Snapshot         room.Snapshot `json:"snapshot"`
 	SnapshotUploadID string        `json:"snapshotUploadId"`
+	Password         string        `json:"password"`
 }
 
 // handleRoomUploadURL 为房间快照签发 S3 PUT 地址。
@@ -95,6 +96,10 @@ func roomError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusForbidden, "room_forbidden", "没有权限执行该操作")
 	case errors.Is(err, room.ErrAlreadyJoined):
 		writeError(w, http.StatusConflict, "already_joined", "你已经在这个房间中")
+	case errors.Is(err, room.ErrInvalidPIN):
+		writeError(w, http.StatusBadRequest, "invalid_pin", "访问密码需为 4 位数字")
+	case errors.Is(err, room.ErrWrongPIN):
+		writeError(w, http.StatusForbidden, "wrong_pin", "房间号或密码不正确")
 	default:
 		writeError(w, http.StatusBadRequest, "room_failed", err.Error())
 	}
@@ -115,14 +120,18 @@ func (a *application) handleRoomCreate(w http.ResponseWriter, r *http.Request) {
 	if err := readJSON(w, r, &request); err != nil {
 		return
 	}
+	if !room.ValidPIN(request.Password) {
+		writeError(w, http.StatusBadRequest, "invalid_pin", "访问密码需为 4 位数字")
+		return
+	}
 	identity := identityOf(r)
 	created, err := func() (*room.Created, error) {
 		if id := strings.TrimSpace(request.SnapshotUploadID); id != "" {
 			return a.rooms.CreateFromUploadAs(r.Context(), request.Nickname, id,
-				identity.Subject, identity.StudentID)
+				identity.Subject, identity.StudentID, request.Password)
 		}
 		return a.rooms.CreateAs(request.Nickname, request.Snapshot,
-			identity.Subject, identity.StudentID)
+			identity.Subject, identity.StudentID, request.Password)
 	}()
 	if err != nil {
 		roomError(w, err)
@@ -146,7 +155,7 @@ func (a *application) handleRoomJoin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	code := r.PathValue("code")
-	if !a.limiter.allow("room-join-code:"+code, 30) {
+	if !a.limiter.allow("room-join-code:"+code, 5) {
 		writeError(w, http.StatusTooManyRequests, "rate_limited", "该房间尝试次数过多")
 		return
 	}
@@ -154,14 +163,18 @@ func (a *application) handleRoomJoin(w http.ResponseWriter, r *http.Request) {
 	if err := readJSON(w, r, &request); err != nil {
 		return
 	}
+	if !room.ValidPIN(request.Password) {
+		writeError(w, http.StatusBadRequest, "invalid_pin", "访问密码需为 4 位数字")
+		return
+	}
 	identity := identityOf(r)
 	created, err := func() (*room.Created, error) {
 		if id := strings.TrimSpace(request.SnapshotUploadID); id != "" {
 			return a.rooms.JoinFromUploadAs(r.Context(), code, request.Nickname, id,
-				identity.Subject, identity.StudentID)
+				identity.Subject, identity.StudentID, request.Password)
 		}
 		return a.rooms.JoinAs(code, request.Nickname, request.Snapshot,
-			identity.Subject, identity.StudentID)
+			identity.Subject, identity.StudentID, request.Password)
 	}()
 	if err != nil {
 		roomError(w, err)
@@ -177,7 +190,8 @@ func (a *application) handleRoomGet(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusTooManyRequests, "rate_limited", "请求过于频繁，请稍后再试")
 		return
 	}
-	view, err := a.rooms.Get(r.PathValue("code"))
+	view, err := a.rooms.GetForMember(r.PathValue("code"),
+		r.Header.Get("X-Room-Member-Id"), r.Header.Get("X-Room-Token"))
 	if err != nil {
 		roomError(w, err)
 		return

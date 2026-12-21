@@ -28,9 +28,9 @@ enum _RoomAction { create, join, refresh, upload, leave, kick }
 
 /// 课表协作：几个人一起找共同空闲。
 ///
-/// 主路径是房间：发起人建一个 6 位房间号，其他人输号加入，各自上传只含
-/// 时间槽的课表快照，任何成员拉到全量后在本地算交集。旧的课表码与蓝牙
-/// 直传收进「其他方式」，没有网络时仍然可用。
+/// 主路径是房间：发起人建一个 8 位数字房间号和 4 位访问密码，其他人输入后
+/// 加入，各自上传只含时间槽的课表快照，任何成员拉到全量后在本地算交集。
+/// 旧的课表码与蓝牙直传收进「其他方式」，没有网络时仍然可用。
 class ScheduleSharePage extends StatefulWidget {
   const ScheduleSharePage({super.key});
 
@@ -228,6 +228,14 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
       _toast('还没有课表，先同步一次');
       return;
     }
+    final pin = await showAppDialogBuilder<String>(
+      context: context,
+      builder: (dialogContext) => _CreateRoomDialog(
+        onCancel: () => Navigator.of(dialogContext).pop(),
+        onCreate: (value) => Navigator.of(dialogContext).pop(value),
+      ),
+    );
+    if (pin == null || !mounted) return;
     setState(() {
       _roomAction = _RoomAction.create;
       _roomMessage = '';
@@ -236,6 +244,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
       final session = await _rooms.create(
         nickname: mine.displayOwner == '同学' ? '我' : mine.displayOwner,
         snapshot: mine,
+        pin: pin,
       );
       await _rooms.saveSession(session);
       if (!mounted) return;
@@ -281,6 +290,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
         code: input.code,
         nickname: input.nickname,
         snapshot: mine,
+        pin: input.pin,
       );
       await _rooms.saveSession(session);
       if (!mounted) return;
@@ -303,7 +313,11 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
     if (session == null) return;
     if (!silent && mounted) setState(() => _roomAction = _RoomAction.refresh);
     try {
-      final room = await _rooms.fetch(session.code);
+      final room = await _rooms.fetch(
+        session.code,
+        memberId: session.memberId,
+        token: session.token,
+      );
       if (!mounted) return;
       setState(() {
         _room = room;
@@ -992,6 +1006,31 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _RoomCodeTiles(code: session.code, enabled: !expired),
+          if (session.pin.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  '访问密码',
+                  style: AppType.caption.copyWith(
+                    color: AppColors.textSecondary(context),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                SelectableText(
+                  session.pin,
+                  style: AppType.number.copyWith(
+                    fontSize: 20,
+                    letterSpacing: 4,
+                    color: expired
+                        ? AppColors.textSecondary(context)
+                        : AppColors.accentDeep(context),
+                  ),
+                ),
+              ],
+            ),
+          ],
           if (room != null) ...[
             const SizedBox(height: AppSpacing.md),
             _roomMeta(context, room: room, expired: expired),
@@ -1708,10 +1747,15 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
 // ---------------------------------------------------------------- 对话框
 
 class _JoinRoomInput {
-  const _JoinRoomInput({required this.code, required this.nickname});
+  const _JoinRoomInput({
+    required this.code,
+    required this.nickname,
+    required this.pin,
+  });
 
   final String code;
   final String nickname;
+  final String pin;
 }
 
 class _JoinRoomDialog extends StatefulWidget {
@@ -1731,7 +1775,9 @@ class _JoinRoomDialog extends StatefulWidget {
 
 class _JoinRoomDialogState extends State<_JoinRoomDialog> {
   final TextEditingController _codeController = TextEditingController();
+  final TextEditingController _pinController = TextEditingController();
   final TextEditingController _nicknameController = TextEditingController();
+  final FocusNode _pinFocus = FocusNode();
   final FocusNode _nicknameFocus = FocusNode();
 
   @override
@@ -1743,21 +1789,27 @@ class _JoinRoomDialogState extends State<_JoinRoomDialog> {
   @override
   void dispose() {
     _codeController.dispose();
+    _pinController.dispose();
     _nicknameController.dispose();
+    _pinFocus.dispose();
     _nicknameFocus.dispose();
     super.dispose();
   }
 
   bool get _codeValid =>
-      RegExp(r'^\d{6}$').hasMatch(_codeController.text.trim());
+      RegExp(r'^\d{8}$').hasMatch(_codeController.text.replaceAll(RegExp(r'[\s-]+'), ''));
+
+  bool get _pinValid =>
+      RegExp(r'^\d{4}$').hasMatch(_pinController.text.trim());
 
   void _submit() {
-    if (!_codeValid) return;
+    if (!_codeValid || !_pinValid) return;
     final nickname = _nicknameController.text.trim();
     widget.onJoin(
       _JoinRoomInput(
-        code: _codeController.text.trim(),
+        code: _codeController.text.replaceAll(RegExp(r'[\s-]+'), ''),
         nickname: nickname.isEmpty ? '我' : nickname,
+        pin: _pinController.text.trim(),
       ),
     );
   }
@@ -1777,16 +1829,35 @@ class _JoinRoomDialogState extends State<_JoinRoomDialog> {
             autofocus: true,
             keyboardType: TextInputType.number,
             textInputAction: TextInputAction.next,
-            maxLength: 6,
+            maxLength: 8,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            onChanged: (_) => setState(() {}),
+            onSubmitted: (_) => _pinFocus.requestFocus(),
+            style: AppType.number.copyWith(fontSize: 20, letterSpacing: 4),
+            decoration: InputDecoration(
+              labelText: '房间号',
+              hintText: '8 位数字',
+              prefixIcon: const Icon(Icons.tag_rounded),
+              counterText: '${_codeController.text.length}/8',
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          TextField(
+            key: const ValueKey('share-join-pin'),
+            controller: _pinController,
+            focusNode: _pinFocus,
+            keyboardType: TextInputType.number,
+            textInputAction: TextInputAction.next,
+            maxLength: 4,
+            obscureText: true,
             inputFormatters: [FilteringTextInputFormatter.digitsOnly],
             onChanged: (_) => setState(() {}),
             onSubmitted: (_) => _nicknameFocus.requestFocus(),
             style: AppType.number.copyWith(fontSize: 20, letterSpacing: 4),
-            decoration: InputDecoration(
-              labelText: '房间号',
-              hintText: '6 位数字',
-              prefixIcon: const Icon(Icons.tag_rounded),
-              counterText: '${_codeController.text.length}/6',
+            decoration: const InputDecoration(
+              labelText: '访问密码',
+              hintText: '4 位数字',
+              prefixIcon: Icon(Icons.lock_outline_rounded),
             ),
           ),
           const SizedBox(height: AppSpacing.md),
@@ -1809,7 +1880,73 @@ class _JoinRoomDialogState extends State<_JoinRoomDialog> {
         AppDialogAction(
           label: '加入',
           variant: AppDialogActionVariant.primary,
-          onPressed: _codeValid ? _submit : null,
+          onPressed: _codeValid && _pinValid ? _submit : null,
+        ),
+      ],
+    );
+  }
+}
+
+class _CreateRoomDialog extends StatefulWidget {
+  const _CreateRoomDialog({
+    required this.onCancel,
+    required this.onCreate,
+  });
+
+  final VoidCallback onCancel;
+  final ValueChanged<String> onCreate;
+
+  @override
+  State<_CreateRoomDialog> createState() => _CreateRoomDialogState();
+}
+
+class _CreateRoomDialogState extends State<_CreateRoomDialog> {
+  final TextEditingController _pinController = TextEditingController();
+
+  @override
+  void dispose() {
+    _pinController.dispose();
+    super.dispose();
+  }
+
+  bool get _pinValid =>
+      RegExp(r'^\d{4}$').hasMatch(_pinController.text.trim());
+
+  void _submit() {
+    if (!_pinValid) return;
+    widget.onCreate(_pinController.text.trim());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AppDialog(
+      title: '创建房间',
+      icon: Icons.lock_outline_rounded,
+      iconColor: AppColors.accentDeep(context),
+      content: TextField(
+        key: const ValueKey('share-create-pin'),
+        controller: _pinController,
+        autofocus: true,
+        keyboardType: TextInputType.number,
+        textInputAction: TextInputAction.done,
+        maxLength: 4,
+        obscureText: true,
+        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+        onChanged: (_) => setState(() {}),
+        onSubmitted: (_) => _submit(),
+        style: AppType.number.copyWith(fontSize: 20, letterSpacing: 4),
+        decoration: const InputDecoration(
+          labelText: '访问密码',
+          hintText: '4 位数字',
+          prefixIcon: Icon(Icons.lock_outline_rounded),
+        ),
+      ),
+      actions: [
+        AppDialogAction(label: '取消', onPressed: widget.onCancel),
+        AppDialogAction(
+          label: '创建',
+          variant: AppDialogActionVariant.primary,
+          onPressed: _pinValid ? _submit : null,
         ),
       ],
     );
@@ -2012,17 +2149,20 @@ class _RoomCodeTiles extends StatelessWidget {
     final accent = AppColors.accentDeep(context);
     final secondary = AppColors.textSecondary(context);
     final soft = AppColors.cardSoft(context);
+    final display = code.length == 8
+        ? '${code.substring(0, 4)} ${code.substring(4)}'
+        : code.split('').join(' ');
     return Semantics(
-      label: '房间号 ${code.split('').join(' ')}',
+      label: '房间号 $display',
       child: Wrap(
         alignment: WrapAlignment.center,
-        spacing: 6,
+        spacing: 4,
         runSpacing: 6,
         children: [
-          for (final digit in code.split(''))
+          for (var index = 0; index < code.length; index++) ...[
             Container(
-              width: 36,
-              height: 48,
+              width: 32,
+              height: 44,
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: enabled ? accent.withValues(alpha: 0.10) : soft,
@@ -2034,14 +2174,16 @@ class _RoomCodeTiles extends StatelessWidget {
                 ),
               ),
               child: Text(
-                digit,
+                code[index],
                 style: AppType.number.copyWith(
-                  fontSize: 24,
+                  fontSize: 22,
                   height: 1,
                   color: enabled ? accent : secondary,
                 ),
               ),
             ),
+            if (index == 3 && code.length == 8) const SizedBox(width: 8),
+          ],
         ],
       ),
     );

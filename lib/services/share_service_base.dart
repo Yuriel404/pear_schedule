@@ -15,6 +15,15 @@ class ShareServiceEndpoints {
     defaultValue: 'https://share.njust.store',
   );
 
+  /// 是否在分享服务 API 请求中携带账号中心 Bearer 令牌。
+  ///
+  /// 当前版本先关闭 OAuth，默认不读取/刷新令牌；服务端修复并开启
+  /// USER_CENTER_REQUIRED 后，用 --dart-define=SHARE_AUTH_ENABLED=true 重新构建。
+  static bool authEnabled = const bool.fromEnvironment(
+    'SHARE_AUTH_ENABLED',
+    defaultValue: false,
+  );
+
   /// 账号中心 access_token 提供者；仅用于分享服务 API，不用于 S3 预签名请求。
   /// 由 AccountCenterController 在应用启动时注册。
   static Future<String?> Function()? accessTokenProvider;

@@ -47,8 +47,8 @@ func TestCreateGeneratesSixDigitCode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("创建失败：%v", err)
 	}
-	if !regexp.MustCompile(`^\d{6}$`).MatchString(created.Code) {
-		t.Fatalf("房间号不是 6 位数字：%s", created.Code)
+	if !regexp.MustCompile(`^\d{8}$`).MatchString(created.Code) {
+		t.Fatalf("房间号不是 8 位数字：%s", created.Code)
 	}
 	if len(created.Token) != 48 {
 		t.Fatalf("令牌长度不正确：%d", len(created.Token))
@@ -58,6 +58,33 @@ func TestCreateGeneratesSixDigitCode(t *testing.T) {
 	}
 	if len(created.Room.Members) != 1 || !created.Room.Members[0].Owner {
 		t.Fatalf("成员列表不正确：%+v", created.Room.Members)
+	}
+}
+
+func TestPasswordProtectedRoom(t *testing.T) {
+	service := newTestService(t, time.Hour)
+	created, err := service.CreateAs("我", sampleSnapshot("电机学"), "", "", "1234")
+	if err != nil {
+		t.Fatalf("创建带密码房间失败：%v", err)
+	}
+	if !created.Room.HasPassword {
+		t.Fatal("房间应标记为有密码")
+	}
+	if _, err := service.JoinAs(created.Code, "同学", sampleSnapshot("课"), "", "", "0000"); err != ErrWrongPIN {
+		t.Fatalf("错误密码未被拒绝：%v", err)
+	}
+	joined, err := service.JoinAs(created.Code, "同学", sampleSnapshot("课"), "", "", "1234")
+	if err != nil {
+		t.Fatalf("正确密码加入失败：%v", err)
+	}
+	if _, err := service.GetForMember(created.Code, created.MemberID, created.Token); err != nil {
+		t.Fatalf("成员令牌读取失败：%v", err)
+	}
+	if _, err := service.GetForMember(created.Code, "", ""); err != ErrForbidden {
+		t.Fatalf("未带成员令牌应被拒绝：%v", err)
+	}
+	if _, err := service.GetForMember(created.Code, joined.MemberID, joined.Token); err != nil {
+		t.Fatalf("新成员令牌读取失败：%v", err)
 	}
 }
 

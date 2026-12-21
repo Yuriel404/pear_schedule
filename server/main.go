@@ -47,22 +47,29 @@ func main() {
 	if err := authStore.Bootstrap(strings.TrimSpace(*adminToken)); err != nil {
 		log.Fatalf("初始化管理口令失败：%v", err)
 	}
-	ucVerifier, err := usercenter.New(usercenter.Config{
-		Issuer:   envOr("USER_CENTER_ISSUER", usercenter.DefaultIssuer),
-		Audience: envOr("USER_CENTER_CLIENT_ID", usercenter.DefaultClientID),
-		JWKSURL:  os.Getenv("USER_CENTER_JWKS_URL"),
-		JWKSAddr: os.Getenv("USER_CENTER_JWKS_ADDR"),
-	})
-	if err != nil {
-		log.Fatalf("初始化用户中心验签失败：%v", err)
-	}
-	warmCtx, cancelWarm := context.WithTimeout(context.Background(), 10*time.Second)
-	if err := ucVerifier.Warm(warmCtx); err != nil {
-		log.Printf("警告：启动时预取用户中心 JWKS 失败：%v", err)
+	authRequired := envBool("USER_CENTER_REQUIRED", false)
+	var ucVerifier userVerifier
+	if authRequired {
+		verifier, err := usercenter.New(usercenter.Config{
+			Issuer:   envOr("USER_CENTER_ISSUER", usercenter.DefaultIssuer),
+			Audience: envOr("USER_CENTER_CLIENT_ID", usercenter.DefaultClientID),
+			JWKSURL:  os.Getenv("USER_CENTER_JWKS_URL"),
+			JWKSAddr: os.Getenv("USER_CENTER_JWKS_ADDR"),
+		})
+		if err != nil {
+			log.Fatalf("初始化用户中心验签失败：%v", err)
+		}
+		warmCtx, cancelWarm := context.WithTimeout(context.Background(), 10*time.Second)
+		if err := verifier.Warm(warmCtx); err != nil {
+			log.Printf("警告：启动时预取用户中心 JWKS 失败：%v", err)
+		} else {
+			log.Printf("用户中心 JWKS 预取成功")
+		}
+		cancelWarm()
+		ucVerifier = verifier
 	} else {
-		log.Printf("用户中心 JWKS 预取成功")
+		log.Printf("用户中心 OAuth 校验未启用（匿名模式）")
 	}
-	cancelWarm()
 	audit, err := share.NewAuditLog(*dataDir)
 	if err != nil {
 		log.Fatalf("打开审计日志失败：%v", err)
@@ -112,21 +119,22 @@ func main() {
 	}
 
 	app := &application{
-		store:      store,
-		settings:   settings,
-		adminAuth:  authStore,
-		userCenter: ucVerifier,
-		audit:      audit,
-		stats:      statsStore,
-		wakeup:     client,
-		ics:        icsService,
-		rooms:      roomsService,
-		storage:    storageConfig,
-		dataDir:    *dataDir,
-		limiter:    newLimiter(),
-		inflight:   newInflightGuard(),
-		sessions:   newSessionStore(12 * time.Hour),
-		started:    time.Now(),
+		store:        store,
+		settings:     settings,
+		adminAuth:    authStore,
+		authRequired: authRequired,
+		userCenter:   ucVerifier,
+		audit:        audit,
+		stats:        statsStore,
+		wakeup:       client,
+		ics:          icsService,
+		rooms:        roomsService,
+		storage:      storageConfig,
+		dataDir:      *dataDir,
+		limiter:      newLimiter(),
+		inflight:     newInflightGuard(),
+		sessions:     newSessionStore(12 * time.Hour),
+		started:      time.Now(),
 	}
 
 	go func() {
@@ -184,21 +192,22 @@ func main() {
 }
 
 type application struct {
-	store      *share.Store
-	settings   *share.SettingsStore
-	adminAuth  *adminauth.Store
-	userCenter userVerifier
-	audit      *share.AuditLog
-	stats      *stats.Store
-	wakeup     *wakeup.Client
-	ics        *ics.Service
-	rooms      *room.Service
-	storage    *ics.StorageStore
-	dataDir    string
-	limiter    *limiter
-	inflight   *inflightGuard
-	sessions   *sessionStore
-	started    time.Time
+	store        *share.Store
+	settings     *share.SettingsStore
+	adminAuth    *adminauth.Store
+	authRequired bool
+	userCenter   userVerifier
+	audit        *share.AuditLog
+	stats        *stats.Store
+	wakeup       *wakeup.Client
+	ics          *ics.Service
+	rooms        *room.Service
+	storage      *ics.StorageStore
+	dataDir      string
+	limiter      *limiter
+	inflight     *inflightGuard
+	sessions     *sessionStore
+	started      time.Time
 }
 
 func (a *application) routes() http.Handler {
@@ -253,7 +262,7 @@ func (a *application) withCORS(next http.Handler) http.Handler {
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			w.Header().Set("Access-Control-Allow-Origin", "*")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Client-Id, Authorization")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Client-Id, Authorization, X-Room-Member-Id, X-Room-Token")
 			w.Header().Set("Access-Control-Max-Age", "86400")
 			if r.Method == http.MethodOptions {
 				w.WriteHeader(http.StatusNoContent)
@@ -269,6 +278,22 @@ func envOr(key, fallback string) string {
 		return value
 	}
 	return fallback
+}
+
+// envBool 读取布尔环境变量；未设置时返回 fallback。
+func envBool(key string, fallback bool) bool {
+	value, ok := os.LookupEnv(key)
+	if !ok {
+		return fallback
+	}
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "1", "true", "yes", "on":
+		return true
+	case "0", "false", "no", "off":
+		return false
+	default:
+		return fallback
+	}
 }
 
 func mustAbs(path string) string {

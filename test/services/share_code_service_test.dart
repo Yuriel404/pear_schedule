@@ -13,8 +13,12 @@ void main() {
       ShareCodeService(client: client, baseUrl: baseUrl);
 
   test('分享服务 API 请求自动携带账号中心 Bearer 令牌', () async {
+    ShareServiceEndpoints.authEnabled = true;
     ShareServiceEndpoints.accessTokenProvider = () async => 'test-access-token';
-    addTearDown(() => ShareServiceEndpoints.accessTokenProvider = null);
+    addTearDown(() {
+      ShareServiceEndpoints.accessTokenProvider = null;
+      ShareServiceEndpoints.authEnabled = false;
+    });
     String? authorization;
     final service = build(
       MockClient((request) async {

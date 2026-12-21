@@ -27,7 +27,7 @@ ScheduleSnapshot snapshotOf(String title) => ScheduleSnapshot(
 );
 
 Map<String, Object?> roomJson({
-  String code = '123456',
+  String code = '12345678',
   List<Map<String, Object?>>? members,
 }) {
   return {
@@ -76,7 +76,7 @@ void main() {
         body = jsonDecode(request.body) as Map<String, dynamic>;
         return http.Response(
           jsonEncode({
-            'code': '123456',
+            'code': '12345678',
             'memberId': 'me',
             'token': 'tok',
             'expiresAt': 1795760200,
@@ -91,12 +91,15 @@ void main() {
     final session = await service.create(
       nickname: '我',
       snapshot: snapshotOf('电机学'),
+      pin: '1234',
     );
 
-    expect(session.code, '123456');
+    expect(session.code, '12345678');
     expect(session.token, 'tok');
     expect(session.memberId, 'me');
+    expect(session.pin, '1234');
     expect(body['nickname'], '我');
+    expect(body['password'], '1234');
     final snapshot = body['snapshot'] as Map<String, dynamic>;
     expect(snapshot['c'], isA<List>());
   });
@@ -114,8 +117,8 @@ void main() {
       }),
     );
 
-    await service.fetch('123456');
-    await service.fetch('123456');
+    await service.fetch('12345678');
+    await service.fetch('12345678');
 
     expect(ids, hasLength(2));
     expect(ids.first, matches(RegExp(r'^[0-9a-f]{32}$')));
@@ -153,7 +156,7 @@ void main() {
         body = jsonDecode(request.body) as Map<String, dynamic>;
         return http.Response(
           jsonEncode({
-            'code': '123456',
+            'code': '12345678',
             'memberId': 'me',
             'token': 'tok',
             'expiresAt': 1795760200,
@@ -168,8 +171,9 @@ void main() {
     final session = await service.create(
       nickname: '我',
       snapshot: snapshotOf('电机学'),
+      pin: '1234',
     );
-    expect(session.code, '123456');
+    expect(session.code, '12345678');
     expect(body['snapshotUploadId'], 'f' * 32);
     expect(body.containsKey('snapshot'), isFalse);
     expect(uploadedBody, contains('"t":"电机学"'));
@@ -178,10 +182,10 @@ void main() {
   test('读取房间时从 snapshotUrl 直下成员快照', () async {
     final service = build(
       MockClient((request) async {
-        if (request.url.path == '/api/v1/rooms/123456') {
+        if (request.url.path == '/api/v1/rooms/12345678') {
           return http.Response(
             jsonEncode({
-              'code': '123456',
+              'code': '12345678',
               'createdAt': 1795717000,
               'expiresAt': 1795760200,
               'ownerId': 'me',
@@ -207,23 +211,32 @@ void main() {
       }),
     );
 
-    final room = await service.fetch('123456');
+    final room = await service.fetch(
+      '12345678',
+      memberId: 'me',
+      token: 'tok',
+    );
     expect(room.members.single.snapshot.courses.single.title, '离散数学');
   });
 
-  test('房间号必须是 6 位数字才能加入', () async {
+  test('房间号必须是 8 位数字才能加入', () async {
     final service = build(
       MockClient((request) async {
         fail('非法房间号不应该发出请求');
       }),
     );
     await expectLater(
-      service.join(code: '123', nickname: '我', snapshot: snapshotOf('电机学')),
+      service.join(
+        code: '123',
+        nickname: '我',
+        snapshot: snapshotOf('电机学'),
+        pin: '1234',
+      ),
       throwsA(
         isA<ShareCodeException>().having(
           (error) => error.message,
           'message',
-          contains('6 位数字'),
+          contains('8 位数字'),
         ),
       ),
     );
@@ -235,10 +248,10 @@ void main() {
         if (request.url.path == '/api/v1/rooms/upload-url') {
           return directUnavailable();
         }
-        expect(request.url.path, '/api/v1/rooms/123456/members');
+        expect(request.url.path, '/api/v1/rooms/12345678/members');
         return http.Response(
           jsonEncode({
-            'code': '123456',
+            'code': '12345678',
             'memberId': 'b',
             'token': 'tok2',
             'expiresAt': 1795760200,
@@ -266,11 +279,13 @@ void main() {
     );
 
     final session = await service.join(
-      code: '123456',
+      code: '12345678',
       nickname: '同学',
       snapshot: snapshotOf('人工智能基础'),
+      pin: '1234',
     );
     expect(session.memberId, 'b');
+    expect(session.pin, '1234');
   });
 
   test('刷新房间失败时抛出服务端消息与错误码', () async {
@@ -287,7 +302,7 @@ void main() {
     );
 
     await expectLater(
-      service.fetch('123456'),
+      service.fetch('12345678'),
       throwsA(
         isA<ShareCodeException>()
             .having((error) => error.code, 'code', 'room_not_found')
@@ -301,7 +316,7 @@ void main() {
     final service = build(
       MockClient((request) async {
         expect(request.method, 'DELETE');
-        expect(request.url.path, '/api/v1/rooms/123456/members/me');
+        expect(request.url.path, '/api/v1/rooms/12345678/members/me');
         body = jsonDecode(request.body) as Map<String, dynamic>;
         return http.Response(
           jsonEncode({'ok': true}),
@@ -313,7 +328,7 @@ void main() {
 
     await service.leave(
       const RoomSession(
-        code: '123456',
+        code: '12345678',
         memberId: 'me',
         token: 'tok',
         nickname: '我',
@@ -329,20 +344,22 @@ void main() {
       MockClient((request) async => http.Response('{}', 500)),
     );
     const session = RoomSession(
-      code: '123456',
+      code: '12345678',
       memberId: 'me',
       token: 'tok',
       nickname: '我',
       expiresAt: 1795760200,
+      pin: '7315',
     );
     await service.saveSession(session);
     final restored = await service.loadSession();
     expect(restored?.token, 'tok');
+    expect(restored?.pin, '7315');
 
     final room = RoomInfo.fromJson(roomJson());
     await service.saveCachedRoom(room);
     final cached = await service.loadCachedRoom();
-    expect(cached?.code, '123456');
+    expect(cached?.code, '12345678');
     expect(cached?.members.single.snapshot.courses.single.title, '电机学');
   });
 }

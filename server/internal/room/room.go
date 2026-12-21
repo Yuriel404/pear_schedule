@@ -1,5 +1,5 @@
-// Package room 实现「一起找时间」的房间：多人用 6 位数字加入，各自上传课表快照，
-// 任一成员拉取全量后在本地计算共同空闲。
+// Package room 实现「一起找时间」的房间：多人用 8 位数字房间号和 4 位 PIN 加入，
+// 各自上传课表快照，任一成员拉取全量后在本地计算共同空闲。
 //
 // 房间与成员元数据保存在 SQLite；课表快照仍是对象存储中的 JSON，通过 snapshot_key 关联。
 package room
@@ -20,6 +20,8 @@ import (
 
 	"njshare/internal/contentstore"
 	"njshare/internal/database"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 // 房间容量与有效期上限。
@@ -41,6 +43,10 @@ var (
 	ErrForbidden = errors.New("room: 没有权限执行该操作")
 	// ErrAlreadyJoined 表示同一已验证账号已经占用了一个成员席位。
 	ErrAlreadyJoined = errors.New("room: 你已经在这个房间中")
+	// ErrInvalidPIN 表示房间访问密码不是 4 位数字。
+	ErrInvalidPIN = errors.New("room: 访问密码需为 4 位数字")
+	// ErrWrongPIN 表示房间访问密码错误。
+	ErrWrongPIN = errors.New("room: 房间号或密码不正确")
 )
 
 // Snapshot 是成员上传的课表快照，结构由客户端定义，服务端只做浅校验。
@@ -74,11 +80,12 @@ type Member struct {
 
 // Room 是一个房间。
 type Room struct {
-	Code      string   `json:"code"`
-	CreatedAt int64    `json:"createdAt"`
-	ExpiresAt int64    `json:"expiresAt"`
-	OwnerID   string   `json:"ownerId"`
-	Members   []Member `json:"members"`
+	Code         string   `json:"code"`
+	CreatedAt    int64    `json:"createdAt"`
+	ExpiresAt    int64    `json:"expiresAt"`
+	OwnerID      string   `json:"ownerId"`
+	PasswordHash string   `json:"-"`
+	Members      []Member `json:"members"`
 }
 
 // PublicMember 是下发给客户端的成员视图，不含令牌。
@@ -95,18 +102,20 @@ type PublicMember struct {
 
 // PublicRoom 是下发给客户端的房间视图。
 type PublicRoom struct {
-	Code      string         `json:"code"`
-	CreatedAt int64          `json:"createdAt"`
-	ExpiresAt int64          `json:"expiresAt"`
-	OwnerID   string         `json:"ownerId"`
-	Members   []PublicMember `json:"members"`
+	Code        string         `json:"code"`
+	CreatedAt   int64          `json:"createdAt"`
+	ExpiresAt   int64          `json:"expiresAt"`
+	OwnerID     string         `json:"ownerId"`
+	HasPassword bool           `json:"hasPassword"`
+	Members     []PublicMember `json:"members"`
 }
 
 // View 返回脱敏后的房间。
 func (r *Room) View() PublicRoom {
 	view := PublicRoom{
 		Code: r.Code, CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt, OwnerID: r.OwnerID,
-		Members: make([]PublicMember, 0, len(r.Members)),
+		HasPassword: r.PasswordHash != "",
+		Members:     make([]PublicMember, 0, len(r.Members)),
 	}
 	for _, member := range r.Members {
 		view.Members = append(view.Members, PublicMember{
@@ -454,16 +463,37 @@ func randomRoomCode() (string, error) {
 		return "", err
 	}
 	number := (uint32(buffer[0])<<24 | uint32(buffer[1])<<16 |
-		uint32(buffer[2])<<8 | uint32(buffer[3])) % 1000000
-	return fmt.Sprintf("%06d", number), nil
+		uint32(buffer[2])<<8 | uint32(buffer[3])) % 100000000
+	return fmt.Sprintf("%08d", number), nil
+}
+
+// ValidPIN 判断访问密码是否为 4 位数字。
+func ValidPIN(pin string) bool {
+	if len(pin) != 4 {
+		return false
+	}
+	for index := 0; index < len(pin); index++ {
+		if pin[index] < '0' || pin[index] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func hashPIN(pin string) (string, error) {
+	hashed, err := bcrypt.GenerateFromPassword([]byte(pin), bcrypt.DefaultCost)
+	if err != nil {
+		return "", err
+	}
+	return string(hashed), nil
 }
 
 func (s *Service) loadPublicRoom(ctx context.Context, code string) (*PublicRoom, error) {
 	var createdAt, expiresAt int64
-	var ownerID string
+	var ownerID, passwordHash string
 	err := s.store.db.QueryRowContext(ctx,
-		`SELECT created_at, expires_at, owner_id FROM rooms WHERE code = ?`, code).
-		Scan(&createdAt, &expiresAt, &ownerID)
+		`SELECT created_at, expires_at, owner_id, password_hash FROM rooms WHERE code = ?`, code).
+		Scan(&createdAt, &expiresAt, &ownerID, &passwordHash)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -477,7 +507,7 @@ func (s *Service) loadPublicRoom(ctx context.Context, code string) (*PublicRoom,
 		return nil, err
 	}
 	defer rows.Close()
-	value := &Room{Code: code, CreatedAt: createdAt, ExpiresAt: expiresAt, OwnerID: ownerID}
+	value := &Room{Code: code, CreatedAt: createdAt, ExpiresAt: expiresAt, OwnerID: ownerID, PasswordHash: passwordHash}
 	for rows.Next() {
 		var member Member
 		if err := rows.Scan(&member.ID, &member.Nickname, &member.JoinedAt,
@@ -494,13 +524,8 @@ func (s *Service) loadPublicRoom(ctx context.Context, code string) (*PublicRoom,
 	return &view, nil
 }
 
-// Create 新建房间，创建者自动成为第一位成员。
+// Create 新建不设 PIN 的房间，保留给内部测试与旧调用。
 func (s *Service) Create(nickname string, snapshot Snapshot) (*Created, error) {
-	return s.CreateAs(nickname, snapshot, "", "")
-}
-
-// CreateAs 新建房间并记录已验证的创建者身份。
-func (s *Service) CreateAs(nickname string, snapshot Snapshot, userID, studentID string) (*Created, error) {
 	nickname, err := normalizeNickname(nickname)
 	if err != nil {
 		return nil, err
@@ -512,7 +537,7 @@ func (s *Service) CreateAs(nickname string, snapshot Snapshot, userID, studentID
 	if err != nil {
 		return nil, err
 	}
-	created, err := s.create(context.Background(), nickname, snapshotKey, userID, studentID)
+	created, err := s.create(context.Background(), nickname, snapshotKey, "", "", "")
 	if err != nil {
 		s.store.deleteSnapshot(context.Background(), snapshotKey)
 		return nil, err
@@ -520,18 +545,41 @@ func (s *Service) CreateAs(nickname string, snapshot Snapshot, userID, studentID
 	return created, nil
 }
 
-// CreateFromUpload 使用客户端直接上传到对象存储的快照创建房间。
-func (s *Service) CreateFromUpload(ctx context.Context, nickname, uploadID string) (*Created, error) {
-	return s.CreateFromUploadAs(ctx, nickname, uploadID, "", "")
+// CreateAs 新建带 4 位访问密码的房间，并记录已验证的创建者身份。
+func (s *Service) CreateAs(nickname string, snapshot Snapshot, userID, studentID, pin string) (*Created, error) {
+	if !ValidPIN(pin) {
+		return nil, ErrInvalidPIN
+	}
+	passwordHash, err := hashPIN(pin)
+	if err != nil {
+		return nil, err
+	}
+	nickname, err = normalizeNickname(nickname)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateSnapshot(snapshot); err != nil {
+		return nil, err
+	}
+	snapshotKey, err := s.saveInlineSnapshot(snapshot)
+	if err != nil {
+		return nil, err
+	}
+	created, err := s.create(context.Background(), nickname, snapshotKey, userID, studentID, passwordHash)
+	if err != nil {
+		s.store.deleteSnapshot(context.Background(), snapshotKey)
+		return nil, err
+	}
+	return created, nil
 }
 
-// CreateFromUploadAs 与 CreateFromUpload 相同，同时记录已验证的创建者身份。
-func (s *Service) CreateFromUploadAs(ctx context.Context, nickname, uploadID, userID, studentID string) (*Created, error) {
+// CreateFromUpload 使用客户端直接上传到对象存储的快照创建不设 PIN 的房间。
+func (s *Service) CreateFromUpload(ctx context.Context, nickname, uploadID string) (*Created, error) {
 	_, key, err := s.loadUploadedSnapshot(ctx, uploadID)
 	if err != nil {
 		return nil, err
 	}
-	created, err := s.create(ctx, nickname, key, userID, studentID)
+	created, err := s.create(ctx, nickname, key, "", "", "")
 	if err != nil {
 		s.store.deleteSnapshot(ctx, key)
 		return nil, err
@@ -539,7 +587,28 @@ func (s *Service) CreateFromUploadAs(ctx context.Context, nickname, uploadID, us
 	return created, nil
 }
 
-func (s *Service) create(ctx context.Context, nickname, snapshotKey, userID, studentID string) (*Created, error) {
+// CreateFromUploadAs 与 CreateFromUpload 相同，同时保存 PIN 哈希和已验证的创建者身份。
+func (s *Service) CreateFromUploadAs(ctx context.Context, nickname, uploadID, userID, studentID, pin string) (*Created, error) {
+	if !ValidPIN(pin) {
+		return nil, ErrInvalidPIN
+	}
+	passwordHash, err := hashPIN(pin)
+	if err != nil {
+		return nil, err
+	}
+	_, key, err := s.loadUploadedSnapshot(ctx, uploadID)
+	if err != nil {
+		return nil, err
+	}
+	created, err := s.create(ctx, nickname, key, userID, studentID, passwordHash)
+	if err != nil {
+		s.store.deleteSnapshot(ctx, key)
+		return nil, err
+	}
+	return created, nil
+}
+
+func (s *Service) create(ctx context.Context, nickname, snapshotKey, userID, studentID, passwordHash string) (*Created, error) {
 	nickname, err := normalizeNickname(nickname)
 	if err != nil {
 		return nil, err
@@ -564,9 +633,9 @@ func (s *Service) create(ctx context.Context, nickname, snapshotKey, userID, stu
 			return nil, err
 		}
 		_, err = tx.ExecContext(ctx,
-			`INSERT INTO rooms (code, created_at, expires_at, owner_id, owner_user_id, owner_student_id)
-			VALUES (?, ?, ?, ?, ?, ?)`,
-			code, now.Unix(), expiresAt, memberID, userID, studentID)
+			`INSERT INTO rooms (code, created_at, expires_at, owner_id, owner_user_id, owner_student_id, password_hash)
+			VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			code, now.Unix(), expiresAt, memberID, userID, studentID, passwordHash)
 		if isUniqueViolation(err) {
 			_ = tx.Rollback()
 			continue
@@ -595,13 +664,8 @@ func (s *Service) create(ctx context.Context, nickname, snapshotKey, userID, stu
 	return nil, errors.New("room: 房间号生成失败，请稍后重试")
 }
 
-// Join 加入房间。
+// Join 加入不设 PIN 的旧房间，保留给内部测试与兼容调用。
 func (s *Service) Join(code, nickname string, snapshot Snapshot) (*Created, error) {
-	return s.JoinAs(code, nickname, snapshot, "", "")
-}
-
-// JoinAs 加入房间并记录已验证的成员身份。
-func (s *Service) JoinAs(code, nickname string, snapshot Snapshot, userID, studentID string) (*Created, error) {
 	code = strings.TrimSpace(code)
 	if !isRoomCode(code) {
 		return nil, ErrNotFound
@@ -617,7 +681,7 @@ func (s *Service) JoinAs(code, nickname string, snapshot Snapshot, userID, stude
 	if err != nil {
 		return nil, err
 	}
-	created, err := s.join(context.Background(), code, nickname, snapshotKey, userID, studentID)
+	created, err := s.join(context.Background(), code, nickname, snapshotKey, "", "", "")
 	if err != nil {
 		s.store.deleteSnapshot(context.Background(), snapshotKey)
 		return nil, err
@@ -625,18 +689,41 @@ func (s *Service) JoinAs(code, nickname string, snapshot Snapshot, userID, stude
 	return created, nil
 }
 
-// JoinFromUpload 使用客户端直接上传到对象存储的快照加入房间。
-func (s *Service) JoinFromUpload(ctx context.Context, code, nickname, uploadID string) (*Created, error) {
-	return s.JoinFromUploadAs(ctx, code, nickname, uploadID, "", "")
+// JoinAs 加入带 4 位访问密码的房间，并记录已验证的成员身份。
+func (s *Service) JoinAs(code, nickname string, snapshot Snapshot, userID, studentID, pin string) (*Created, error) {
+	if !ValidPIN(pin) {
+		return nil, ErrInvalidPIN
+	}
+	code = strings.TrimSpace(code)
+	if !isRoomCode(code) {
+		return nil, ErrNotFound
+	}
+	nickname, err := normalizeNickname(nickname)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateSnapshot(snapshot); err != nil {
+		return nil, err
+	}
+	snapshotKey, err := s.saveInlineSnapshot(snapshot)
+	if err != nil {
+		return nil, err
+	}
+	created, err := s.join(context.Background(), code, nickname, snapshotKey, userID, studentID, pin)
+	if err != nil {
+		s.store.deleteSnapshot(context.Background(), snapshotKey)
+		return nil, err
+	}
+	return created, nil
 }
 
-// JoinFromUploadAs 与 JoinFromUpload 相同，同时记录已验证的成员身份。
-func (s *Service) JoinFromUploadAs(ctx context.Context, code, nickname, uploadID, userID, studentID string) (*Created, error) {
+// JoinFromUpload 使用客户端直接上传到对象存储的快照加入不设 PIN 的旧房间。
+func (s *Service) JoinFromUpload(ctx context.Context, code, nickname, uploadID string) (*Created, error) {
 	_, key, err := s.loadUploadedSnapshot(ctx, uploadID)
 	if err != nil {
 		return nil, err
 	}
-	created, err := s.join(ctx, code, nickname, key, userID, studentID)
+	created, err := s.join(ctx, code, nickname, key, "", "", "")
 	if err != nil {
 		s.store.deleteSnapshot(ctx, key)
 		return nil, err
@@ -644,7 +731,24 @@ func (s *Service) JoinFromUploadAs(ctx context.Context, code, nickname, uploadID
 	return created, nil
 }
 
-func (s *Service) join(ctx context.Context, code, nickname, snapshotKey, userID, studentID string) (*Created, error) {
+// JoinFromUploadAs 与 JoinFromUpload 相同，同时校验 PIN 并记录已验证的成员身份。
+func (s *Service) JoinFromUploadAs(ctx context.Context, code, nickname, uploadID, userID, studentID, pin string) (*Created, error) {
+	if !ValidPIN(pin) {
+		return nil, ErrInvalidPIN
+	}
+	_, key, err := s.loadUploadedSnapshot(ctx, uploadID)
+	if err != nil {
+		return nil, err
+	}
+	created, err := s.join(ctx, code, nickname, key, userID, studentID, pin)
+	if err != nil {
+		s.store.deleteSnapshot(ctx, key)
+		return nil, err
+	}
+	return created, nil
+}
+
+func (s *Service) join(ctx context.Context, code, nickname, snapshotKey, userID, studentID, pin string) (*Created, error) {
 	code = strings.TrimSpace(code)
 	if !isRoomCode(code) {
 		return nil, ErrNotFound
@@ -667,7 +771,10 @@ func (s *Service) join(ctx context.Context, code, nickname, snapshotKey, userID,
 		return nil, err
 	}
 	var expiresAt int64
-	err = tx.QueryRowContext(ctx, `SELECT expires_at FROM rooms WHERE code = ?`, code).Scan(&expiresAt)
+	var passwordHash string
+	err = tx.QueryRowContext(ctx,
+		`SELECT expires_at, password_hash FROM rooms WHERE code = ?`, code).
+		Scan(&expiresAt, &passwordHash)
 	if errors.Is(err, sql.ErrNoRows) {
 		_ = tx.Rollback()
 		return nil, ErrNotFound
@@ -680,6 +787,10 @@ func (s *Service) join(ctx context.Context, code, nickname, snapshotKey, userID,
 		_ = tx.Rollback()
 		_ = s.removeRoom(ctx, code)
 		return nil, ErrNotFound
+	}
+	if passwordHash != "" && bcrypt.CompareHashAndPassword([]byte(passwordHash), []byte(pin)) != nil {
+		_ = tx.Rollback()
+		return nil, ErrWrongPIN
 	}
 	var count int
 	if err := tx.QueryRowContext(ctx,
@@ -757,6 +868,45 @@ func (s *Service) Get(code string) (*PublicRoom, error) {
 	if expiresAt <= time.Now().Unix() {
 		_ = s.removeRoom(context.Background(), code)
 		return nil, ErrNotFound
+	}
+	return s.loadPublicRoom(context.Background(), code)
+}
+
+// GetForMember 读取房间并要求成员令牌；用于房间 API，防止只凭房间号枚举。
+func (s *Service) GetForMember(code, memberID, token string) (*PublicRoom, error) {
+	code = strings.TrimSpace(code)
+	if !isRoomCode(code) {
+		return nil, ErrNotFound
+	}
+	var expiresAt int64
+	err := s.store.db.QueryRow(`SELECT expires_at FROM rooms WHERE code = ?`, code).Scan(&expiresAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if expiresAt <= time.Now().Unix() {
+		_ = s.removeRoom(context.Background(), code)
+		return nil, ErrNotFound
+	}
+	memberID = strings.TrimSpace(memberID)
+	token = strings.TrimSpace(token)
+	if memberID == "" || token == "" {
+		return nil, ErrForbidden
+	}
+	var tokenHash string
+	err = s.store.db.QueryRow(`
+		SELECT token_hash FROM room_members WHERE room_code = ? AND id = ?`,
+		code, memberID).Scan(&tokenHash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrForbidden
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !tokenMatches(tokenHash, token) {
+		return nil, ErrForbidden
 	}
 	return s.loadPublicRoom(context.Background(), code)
 }
@@ -1304,9 +1454,9 @@ func (s *Service) Stats() Stats {
 	return out
 }
 
-// isRoomCode 判断是否为 6 位数字房间号。
+// isRoomCode 判断是否为 8 位数字房间号。
 func isRoomCode(code string) bool {
-	if len(code) != 6 {
+	if len(code) != 8 {
 		return false
 	}
 	for index := 0; index < len(code); index++ {

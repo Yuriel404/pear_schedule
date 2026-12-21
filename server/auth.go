@@ -24,6 +24,10 @@ func bearerToken(r *http.Request) string {
 // requireUser 要求请求携带用户中心签发的 access_token，并把可信身份写入上下文。
 func (a *application) requireUser(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if !a.authRequired {
+			next(w, r)
+			return
+		}
 		if a.userCenter == nil {
 			writeError(w, http.StatusServiceUnavailable, "auth_unavailable", "用户中心验签尚未配置")
 			return

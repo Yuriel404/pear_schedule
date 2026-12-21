@@ -9,8 +9,9 @@ import 'share_service_base.dart';
 
 /// 房间（一起找时间）的客户端。
 ///
-/// 房间把「怎么把课表传给别人」从扫码、复制、蓝牙简化成 6 位数字：
-/// 发起人建房，其他人输号加入，各自的课表快照在服务端存活到房间过期。
+/// 房间把「怎么把课表传给别人」从扫码、复制、蓝牙简化成 8 位数字：
+/// 发起人建房，其他人输入房间号和 4 位访问密码加入，各自的课表快照在服务端
+/// 存活到房间过期。
 /// 共同空闲仍然在本地计算，服务端不下发任何「谁有空」的结论。
 class RoomService {
   RoomService({ShareApiClient? api}) : _api = api ?? ShareApiClient();
@@ -30,15 +31,18 @@ class RoomService {
   Future<RoomSession> create({
     required String nickname,
     required ScheduleSnapshot snapshot,
+    required String pin,
   }) async {
+    _validatePin(pin);
     final uploadId = await _tryUploadSnapshot(snapshot);
     if (uploadId != null) {
       try {
         final body = await _api.post('/api/v1/rooms', {
           'nickname': nickname,
           'snapshotUploadId': uploadId,
+          'password': pin,
         });
-        return _sessionFrom(body, nickname);
+        return _sessionFrom(body, nickname, pin);
       } on ShareCodeException {
         // 走下面的内联上传，由服务端给出最终结果或错误。
       }
@@ -46,19 +50,22 @@ class RoomService {
     final body = await _api.post('/api/v1/rooms', {
       'nickname': nickname,
       'snapshot': snapshot.toJson(),
+      'password': pin,
     });
-    return _sessionFrom(body, nickname);
+    return _sessionFrom(body, nickname, pin);
   }
 
-  /// 用 6 位房间号加入。
+  /// 用 8 位房间号和 4 位 PIN 加入。
   Future<RoomSession> join({
     required String code,
     required String nickname,
     required ScheduleSnapshot snapshot,
+    required String pin,
   }) async {
-    final normalized = code.trim();
-    if (!RegExp(r'^\d{6}$').hasMatch(normalized)) {
-      throw const ShareCodeException('房间号是 6 位数字');
+    _validatePin(pin);
+    final normalized = _normalizeCode(code);
+    if (!RegExp(r'^\d{8}$').hasMatch(normalized)) {
+      throw const ShareCodeException('房间号是 8 位数字');
     }
     final uploadId = await _tryUploadSnapshot(snapshot);
     if (uploadId != null) {
@@ -66,8 +73,9 @@ class RoomService {
         final body = await _api.post('/api/v1/rooms/$normalized/members', {
           'nickname': nickname,
           'snapshotUploadId': uploadId,
+          'password': pin,
         });
-        return _sessionFrom(body, nickname);
+        return _sessionFrom(body, nickname, pin);
       } on ShareCodeException {
         // 走下面的内联上传。
       }
@@ -75,13 +83,30 @@ class RoomService {
     final body = await _api.post('/api/v1/rooms/$normalized/members', {
       'nickname': nickname,
       'snapshot': snapshot.toJson(),
+      'password': pin,
     });
-    return _sessionFrom(body, nickname);
+    return _sessionFrom(body, nickname, pin);
   }
 
   /// 读取房间全部成员与课表。
-  Future<RoomInfo> fetch(String code) async {
-    final body = await _api.get('/api/v1/rooms/${code.trim()}');
+  ///
+  /// 服务端要求成员 ID 与成员令牌，防止只凭房间号读取房间。
+  Future<RoomInfo> fetch(
+    String code, {
+    String? memberId,
+    String? token,
+  }) async {
+    final headers = <String, String>{};
+    if (memberId != null && memberId.isNotEmpty) {
+      headers['X-Room-Member-Id'] = memberId;
+    }
+    if (token != null && token.isNotEmpty) {
+      headers['X-Room-Token'] = token;
+    }
+    final body = await _api.get(
+      '/api/v1/rooms/${_normalizeCode(code)}',
+      headers: headers.isEmpty ? null : headers,
+    );
     await _hydrateRoom(body);
     final room = RoomInfo.fromJson(body);
     if (room == null) {
@@ -183,7 +208,21 @@ class RoomService {
     });
   }
 
-  RoomSession _sessionFrom(Map<String, dynamic> body, String nickname) {
+  String _normalizeCode(String code) {
+    return code.trim().replaceAll(RegExp(r'[\s-]+'), '');
+  }
+
+  void _validatePin(String pin) {
+    if (!RegExp(r'^\d{4}$').hasMatch(pin)) {
+      throw const ShareCodeException('访问密码是 4 位数字');
+    }
+  }
+
+  RoomSession _sessionFrom(
+    Map<String, dynamic> body,
+    String nickname,
+    String pin,
+  ) {
     final code = body['code']?.toString() ?? '';
     final memberId = body['memberId']?.toString() ?? '';
     final token = body['token']?.toString() ?? '';
@@ -196,6 +235,7 @@ class RoomService {
       token: token,
       nickname: nickname,
       expiresAt: (body['expiresAt'] as num?)?.toInt() ?? 0,
+      pin: pin,
     );
   }
 

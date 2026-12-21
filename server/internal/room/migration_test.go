@@ -19,7 +19,7 @@ func TestLegacyRoomJSONMigratesToSQLite(t *testing.T) {
 		t.Fatalf("创建后端失败：%v", err)
 	}
 	legacy := Room{
-		Code: "123456", CreatedAt: time.Now().Unix(), ExpiresAt: time.Now().Add(time.Hour).Unix(),
+		Code: "12345678", CreatedAt: time.Now().Unix(), ExpiresAt: time.Now().Add(time.Hour).Unix(),
 		OwnerID: "owner1",
 		Members: []Member{{
 			ID: "owner1", Nickname: "我", JoinedAt: time.Now().Unix(), UpdatedAt: time.Now().Unix(),
@@ -27,7 +27,7 @@ func TestLegacyRoomJSONMigratesToSQLite(t *testing.T) {
 		}},
 	}
 	body, _ := json.Marshal(legacy)
-	if err := backend.Put(context.Background(), "123456.json", body, "application/json; charset=utf-8"); err != nil {
+	if err := backend.Put(context.Background(), "12345678.json", body, "application/json; charset=utf-8"); err != nil {
 		t.Fatalf("写入旧房间失败：%v", err)
 	}
 	db, err := database.Open(filepath.Join(dir, "njshare.db"))

@@ -211,7 +211,7 @@ Future<void> _pumpPage(
 }
 
 void main() {
-  testWidgets('未加入房间时先显示创建与加入入口，房间号不足 6 位时不可提交', (tester) async {
+  testWidgets('未加入房间时先显示创建与加入入口，房间号不足 8 位或密码不足 4 位时不可提交', (tester) async {
     await _pumpPage(tester);
 
     expect(find.text('一起找时间'), findsOneWidget);
@@ -225,7 +225,7 @@ void main() {
 
     await tester.enterText(
       find.byKey(const ValueKey('share-join-code')),
-      '12345',
+      '1234567',
     );
     await tester.pump();
     expect(
@@ -237,7 +237,23 @@ void main() {
 
     await tester.enterText(
       find.byKey(const ValueKey('share-join-code')),
-      '123456',
+      '12345678',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('share-join-pin')),
+      '123',
+    );
+    await tester.pump();
+    expect(
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, '加入'))
+          .onPressed,
+      isNull,
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey('share-join-pin')),
+      '1234',
     );
     await tester.pump();
     expect(

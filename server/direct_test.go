@@ -163,13 +163,14 @@ func TestDirectShareAndRoomHTTPFlow(t *testing.T) {
 		t.Fatalf("创建日历服务失败：%v", err)
 	}
 	app := &application{
-		store:      shareStore,
-		settings:   settings,
-		audit:      audit,
-		rooms:      roomService,
-		ics:        icsService,
-		userCenter: directTestVerifier{},
-		limiter:    newLimiter(),
+		store:        shareStore,
+		settings:     settings,
+		audit:        audit,
+		rooms:        roomService,
+		ics:          icsService,
+		authRequired: true,
+		userCenter:   directTestVerifier{},
+		limiter:      newLimiter(),
 	}
 	httpServer := httptest.NewServer(app.routes())
 	defer httpServer.Close()
@@ -218,11 +219,16 @@ func TestDirectShareAndRoomHTTPFlow(t *testing.T) {
 			t.Fatalf("预签名上传返回 %d", response.StatusCode)
 		}
 	}
-	getJSON := func(url string) map[string]any {
+	getJSON := func(url string, extraHeaders ...map[string]string) map[string]any {
 		t.Helper()
 		request, _ := http.NewRequest(http.MethodGet, url, nil)
 		if strings.HasPrefix(url, httpServer.URL) {
 			request.Header.Set("Authorization", "Bearer test-token")
+		}
+		for _, headers := range extraHeaders {
+			for key, value := range headers {
+				request.Header.Set(key, value)
+			}
 		}
 		response, err := client.Do(request)
 		if err != nil {
@@ -269,12 +275,15 @@ func TestDirectShareAndRoomHTTPFlow(t *testing.T) {
 	upload(roomTicket, []byte(`{"n":"我","a":1795717000,"c":[{"t":"直传快照","d":0,"s":0,"c":2,"w":[1]}]}`))
 	var roomCreated map[string]any
 	if status := postJSON(httpServer.URL+"/api/v1/rooms", map[string]any{
-		"nickname": "我", "snapshotUploadId": uploadID,
+		"nickname": "我", "snapshotUploadId": uploadID, "password": "1234",
 	}, &roomCreated); status != 200 {
 		t.Fatalf("直传快照创建房间失败：%d %+v", status, roomCreated)
 	}
 	roomCode := roomCreated["code"].(string)
-	roomView := getJSON(httpServer.URL + "/api/v1/rooms/" + roomCode)
+	roomView := getJSON(httpServer.URL+"/api/v1/rooms/"+roomCode, map[string]string{
+		"X-Room-Member-Id": roomCreated["memberId"].(string),
+		"X-Room-Token":     roomCreated["token"].(string),
+	})
 	members := roomView["members"].([]any)
 	member := members[0].(map[string]any)
 	snapshotURL, _ := member["snapshotUrl"].(string)
