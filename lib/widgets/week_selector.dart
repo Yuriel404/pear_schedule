@@ -2,7 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 
-class WeekSelector extends StatelessWidget {
+/// 横向周次选择条。
+///
+/// 不再使用下拉菜单：一次只露出选中周附近的几个周次，左右滑动浏览，
+/// 点某一周切换。选中项自动滚到中间；当前周显示「本周」，选中的非本周
+/// 显示「非本周」。紧凑抬头与宽屏工具条共用，尺寸由 [compact] 决定。
+class WeekSelector extends StatefulWidget {
   const WeekSelector({
     super.key,
     required this.compact,
@@ -20,123 +25,202 @@ class WeekSelector extends StatelessWidget {
   final int maxWeek;
   final ValueChanged<int>? onChanged;
 
-  /// 触发器上的前景色。为空时跟随 Hero 底色（白字 / 深字）；放在普通浅色
-  /// 表面（例如桌面端顶部工具条）时由调用方传入正文色，否则白字会消失在
-  /// 浅底上。
+  /// 选择条的前景色。为空时跟随 Hero 底色（白字 / 深字）；放在普通浅色
+  /// 表面（例如桌面端顶部工具条）时由调用方传入正文色。
   final Color? foreground;
 
-  /// 今天所在周。传入后，翻到别的周时触发器第二行标「非本周」，下拉列表里
-  /// 那一周也带「本周」标记——状态说清楚，跳回去的动作另有按钮。
+  /// 今天所在周。传入后，当前周显示「本周」徽标，非本周的选中项显示「非本周」。
   final int? currentWeek;
 
   @override
-  Widget build(BuildContext context) {
-    // 触发器在 Hero 上：文字与箭头按 Hero 底色亮度自动选白/深；桌面工具条等
-    // 普通浅色表面由调用方给 foreground，避免继续用 Hero 的前景色。
-    final onTrigger = foreground ?? AppColors.heroOnSurface(context);
-    // 展开的面板统一走应用内的菜单口径（与「更多」以及成绩、课表查询的
-    // 菜单同底色/同文字色），不再沿用 Hero 的紫底白字——那是唯一一处紫色
-    // 菜单，且自定义主题色时前景色会跟着翻转，和别的菜单越看越不像一家。
-    final panelColor = AppColors.card(context);
-    final panelText = AppColors.textPrimary(context);
-    final itemFontSize = compact ? 13.0 : 14.0;
+  State<WeekSelector> createState() => _WeekSelectorState();
+}
 
-    return Container(
-      // 与右侧「更多」按钮同一套尺码：行高 32、图标 18/20，两者并排时
-      // 视觉重量一致，也不会因为一方是 48 的方形点击区而显得离得很远。
-      padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 8, vertical: 8),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(compact ? 14 : 18),
+class _WeekSelectorState extends State<WeekSelector> {
+  late final ScrollController _controller;
+
+  double get _itemExtent => widget.compact ? 52 : 58;
+
+  /// 紧凑模式露出 2.5 个周次，宽屏完整露出 3 个。
+  double get _viewportWidth =>
+      widget.compact ? _itemExtent * 2.5 : _itemExtent * 3;
+
+  double get _height => widget.compact ? 36 : 40;
+
+  int get _count => widget.maxWeek - widget.minWeek + 1;
+
+  double _maxScrollOffset() {
+    final content = _count * _itemExtent;
+    return (content - _viewportWidth).clamp(0.0, double.infinity);
+  }
+
+  /// 让选中的周次落在视口中间；首尾两端由滚动边界自然对齐。
+  double _centeredOffset(int week) {
+    final clamped = week.clamp(widget.minWeek, widget.maxWeek);
+    final index = clamped - widget.minWeek;
+    final raw = (index + 0.5) * _itemExtent - _viewportWidth / 2;
+    return raw.clamp(0.0, _maxScrollOffset());
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = ScrollController(
+      initialScrollOffset: _centeredOffset(widget.value),
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant WeekSelector oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.value == widget.value &&
+        oldWidget.minWeek == widget.minWeek &&
+        oldWidget.maxWeek == widget.maxWeek &&
+        oldWidget.compact == widget.compact) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_controller.hasClients) return;
+      final target = _centeredOffset(widget.value);
+      if ((_controller.offset - target).abs() < 0.5) return;
+      _controller.animateTo(
+        target,
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final onTrigger = widget.foreground ?? AppColors.heroOnSurface(context);
+    return SizedBox(
+      key: const ValueKey('week-strip'),
+      width: _viewportWidth,
+      height: _height,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: ListView.builder(
+          controller: _controller,
+          scrollDirection: Axis.horizontal,
+          itemExtent: _itemExtent,
+          itemCount: _count,
+          padding: EdgeInsets.zero,
+          physics: widget.onChanged == null
+              ? const NeverScrollableScrollPhysics()
+              : const ClampingScrollPhysics(),
+          itemBuilder: (context, index) {
+            final week = widget.minWeek + index;
+            return _WeekPill(
+              key: ValueKey('week-option-$week'),
+              week: week,
+              selected: week == widget.value,
+              currentWeek: widget.currentWeek,
+              enabled: widget.onChanged != null,
+              foreground: onTrigger,
+              fontSize: widget.compact ? 11.5 : 12.5,
+              badgeSize: widget.compact ? 8.5 : 9.5,
+              onTap: widget.onChanged == null
+                  ? null
+                  : () => widget.onChanged!(week),
+            );
+          },
+        ),
       ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<int>(
-          value: value,
-          isDense: true,
-          iconSize: compact ? 18 : 20,
-          dropdownColor: panelColor,
-          iconEnabledColor: onTrigger,
-          // 与 PopupMenu 的圆角对齐（主题默认只有 4，圆得和卡片不是一个语言）。
-          borderRadius: BorderRadius.circular(16),
-          // 面板里的文字：跟随全局菜单（深色正文、常规字重）。
-          style: TextStyle(
-            color: panelText,
-            fontSize: itemFontSize,
-            fontWeight: FontWeight.w500,
+    );
+  }
+}
+
+class _WeekPill extends StatelessWidget {
+  const _WeekPill({
+    super.key,
+    required this.week,
+    required this.selected,
+    required this.currentWeek,
+    required this.enabled,
+    required this.foreground,
+    required this.fontSize,
+    required this.badgeSize,
+    required this.onTap,
+  });
+
+  final int week;
+  final bool selected;
+  final int? currentWeek;
+  final bool enabled;
+  final Color foreground;
+  final double fontSize;
+  final double badgeSize;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final badge = week == currentWeek
+        ? '本周'
+        : (selected && currentWeek != null ? '非本周' : null);
+    final label = badge == null ? '第 $week 周' : '第 $week 周，$badge';
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
+      child: Semantics(
+        button: true,
+        selected: selected,
+        label: label,
+        child: Material(
+          color: selected
+              ? foreground.withValues(alpha: 0.16)
+              : Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(
+              color: selected
+                  ? foreground.withValues(alpha: 0.48)
+                  : Colors.transparent,
+            ),
           ),
-          // 收起时显示的是触发器，不是菜单项：单独给 Hero 前景色 + 粗体，
-          // 否则上面的 style 会把「第 X 周」也染成正文色，在紫底上看不清。
-          selectedItemBuilder: (context) => [
-            for (var week = minWeek; week <= maxWeek; week++)
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '\u7b2c $week \u5468',
-                    style: TextStyle(
-                      color: onTrigger,
-                      fontSize: compact ? 13 : 15,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  if (currentWeek != null && week != currentWeek)
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: enabled ? onTap : null,
+            child: Center(
+              // 大字号下整体等比缩小，周次条高度不随系统字号撑破抬头。
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
                     Text(
-                      '非本周',
+                      '第 $week 周',
                       maxLines: 1,
                       style: TextStyle(
-                        color: onTrigger.withValues(alpha: 0.72),
-                        fontSize: compact ? 9 : 10,
-                        fontWeight: FontWeight.w500,
+                        color: foreground.withValues(
+                          alpha: selected ? 1 : 0.72,
+                        ),
+                        fontSize: fontSize,
+                        fontWeight: FontWeight.w700,
                         height: 1.1,
                       ),
                     ),
-                ],
-              ),
-          ],
-          onChanged: onChanged == null
-              ? null
-              : (week) {
-                  if (week != null) {
-                    onChanged!(week);
-                  }
-                },
-          items: [
-            for (var week = minWeek; week <= maxWeek; week++)
-              DropdownMenuItem<int>(
-                value: week,
-                // 与「更多」菜单同构：行首留一个 18px 图标位。当前周打勾，
-                // 其余留空，标签因此左对齐，扫视时不会跳来跳去。
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SizedBox(
-                      width: 18,
-                      child: week == value
-                          ? Icon(
-                              Icons.check_rounded,
-                              size: 16,
-                              color: AppColors.accentDeep(context),
-                            )
-                          : null,
-                    ),
-                    const SizedBox(width: 8),
-                    Text('\u7b2c $week \u5468'),
-                    if (week == currentWeek) ...[
-                      const SizedBox(width: 6),
+                    if (badge != null)
                       Text(
-                        '本周',
+                        badge,
+                        maxLines: 1,
                         style: TextStyle(
-                          fontSize: 10.5,
+                          color: foreground.withValues(alpha: 0.8),
+                          fontSize: badgeSize,
                           fontWeight: FontWeight.w600,
-                          color: AppColors.accentDeep(context),
+                          height: 1.15,
                         ),
                       ),
-                    ],
                   ],
                 ),
               ),
-          ],
+            ),
+          ),
         ),
       ),
     );
