@@ -402,8 +402,9 @@ class AgendaEntry {
   /// 后者不能当成空数据直接丢弃。
   static AgendaDecodeReport decodeWithReport(String? raw) {
     final text = raw?.trim() ?? '';
-    if (text.isEmpty)
+    if (text.isEmpty) {
       return const AgendaDecodeReport(entries: [], corrupt: false);
+    }
     try {
       final payload = jsonDecode(text);
       if (payload is! List) {

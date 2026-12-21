@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'app_field.dart';
 import 'app_sheet.dart';
 import 'agenda_editor_sheet.dart';
 
@@ -209,7 +210,6 @@ class _AgendaQuickAddSheetState extends State<_AgendaQuickAddSheet> {
   Widget build(BuildContext context) {
     final maxHeight = MediaQuery.sizeOf(context).height * 0.9;
     final secondary = AppColors.textSecondary(context);
-    final accent = AppColors.navSelected(context);
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: ConstrainedBox(
@@ -276,37 +276,16 @@ class _AgendaQuickAddSheetState extends State<_AgendaQuickAddSheet> {
                     textInputAction: TextInputAction.done,
                     onChanged: _update,
                     onSubmitted: (_) => _submit(),
-                    style: TextStyle(
-                      fontSize: 15,
-                      height: 1.4,
-                      color: AppColors.textPrimary(context),
-                    ),
-                    decoration: InputDecoration(
+                    style: AppFieldMetrics.textStyle(
+                      context,
+                    ).copyWith(height: 1.4),
+                    decoration: appFieldDecoration(
+                      context,
                       hintText: '明天下午3点 开会 @图书馆302',
-                      hintStyle: TextStyle(
-                        color: secondary.withValues(alpha: 0.65),
-                      ),
-                      prefixIcon: Icon(
-                        Icons.auto_awesome_outlined,
-                        size: 20,
-                        color: accent,
-                      ),
-                      filled: true,
-                      fillColor: AppColors.cardSoft(context),
+                      prefixIcon: Icons.auto_awesome_outlined,
                       contentPadding: const EdgeInsets.symmetric(
                         horizontal: 14,
                         vertical: 14,
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(16),
-                        borderSide: BorderSide.none,
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(16),
-                        borderSide: BorderSide(
-                          color: accent.withValues(alpha: 0.65),
-                          width: 1.4,
-                        ),
                       ),
                     ),
                   ),
