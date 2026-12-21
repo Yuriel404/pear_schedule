@@ -9,6 +9,7 @@ import 'app_colors.dart';
 import 'app_dimens.dart';
 import 'app_typography.dart';
 import 'motion_spec.dart';
+import '../services/account_center_feature.dart';
 import '../services/account_oauth_link_service.dart';
 import '../services/course_category_catalog.dart';
 import '../services/oauth_callback_params.dart';
@@ -63,17 +64,19 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     unawaited(_listenForOpenedBackups());
     unawaited(_initializeApp());
-    // 授权回调可能在界面起来之前就完成（Web 端是整页重载），所以先补一次检查，
-    // 之后靠监听接住其余情况。
-    dependencies.accountCenter.addListener(_onAccountCenterChanged);
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => _onAccountCenterChanged(),
-    );
-    if (!kIsWeb) {
-      _accountOAuthSubscription = _accountOAuth.links.listen(
-        _completeNativeAccountOAuth,
+    if (kAccountCenterEnabled) {
+      // 授权回调可能在界面起来之前就完成（Web 端是整页重载），所以先补一次检查，
+      // 之后靠监听接住其余情况。
+      dependencies.accountCenter.addListener(_onAccountCenterChanged);
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _onAccountCenterChanged(),
       );
-      unawaited(_listenForAccountOAuth());
+      if (!kIsWeb) {
+        _accountOAuthSubscription = _accountOAuth.links.listen(
+          _completeNativeAccountOAuth,
+        );
+        unawaited(_listenForAccountOAuth());
+      }
     }
   }
 
@@ -107,6 +110,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   /// 标记由控制器一次性发出，取走即清，因此这里只可能弹一次，不会在每次
   /// 通知时重复打断用户。
   void _onAccountCenterChanged() {
+    if (!kAccountCenterEnabled) return;
     if (_verificationGuideShowing || !mounted) return;
     if (!dependencies.accountCenter.takeStudentVerificationGuide()) return;
     _verificationGuideShowing = true;
@@ -183,7 +187,11 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       unawaited(dependencies.notices.refreshAvailableUpdate());
       // 补认证在外部页面完成，回到应用时刷新一次用户中心声明；已绑定账号
       // 不会因为旧令牌仍是未核验状态而一直停留在引导弹窗。
-      unawaited(dependencies.accountCenter.refreshPendingStudentVerification());
+      if (kAccountCenterEnabled) {
+        unawaited(
+          dependencies.accountCenter.refreshPendingStudentVerification(),
+        );
+      }
     }
     unawaited(dependencies.courseNotification.sync());
     // 跨过零点后「下一周」会变，回前台必须重算一次。

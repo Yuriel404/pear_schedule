@@ -19,6 +19,7 @@ import '../app/window_size.dart';
 import '../models/ehall2_personal_data.dart';
 import '../models/ecard_card_balance.dart';
 import '../models/remote_notice.dart';
+import '../services/account_center_feature.dart';
 import '../services/device_model_service.dart';
 import '../services/ids_login_failure_hint.dart';
 import '../services/image_save_service.dart';
@@ -961,7 +962,7 @@ class _LoginCardState extends State<LoginCard> {
               ],
               // 账号中心登录：不输统一身份认证密码，用微信 / QQ 或站内独立密码
               // 进。新设备与公用电脑上更省事，因此作为次要入口常驻底部。
-              if (!viewModel.isLoggedIn)
+              if (kAccountCenterEnabled && !viewModel.isLoggedIn)
                 Center(
                   child: TextButton(
                     onPressed: viewModel.isLoading

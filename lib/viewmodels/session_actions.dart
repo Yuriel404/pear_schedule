@@ -15,6 +15,7 @@ import '../services/diagnostic_log.dart';
 import '../services/exam_score_alerts.dart';
 import '../services/network_request_manager.dart';
 import '../services/account_center_controller.dart';
+import '../services/account_center_feature.dart';
 
 class SessionActions extends ChangeNotifier {
   SessionActions(
@@ -313,6 +314,7 @@ class SessionActions extends ChangeNotifier {
   /// 本机现有 CAS 会话现场换出，只交给 `verify.njust.store`；会话 Cookie
   /// （`CASTGC`）不出本机，也不交给任何下游系统。
   void _syncAccountCenterAfterLogin() {
+    if (!kAccountCenterEnabled) return;
     final accountCenter = _accountCenter;
     if (accountCenter == null) return;
     if (_account.isDemoSession) return;

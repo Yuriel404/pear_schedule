@@ -3,6 +3,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../app/app_colors.dart';
 import '../services/account_center_controller.dart';
+import '../services/account_center_endpoints.dart';
 import '../services/verify_account_service.dart';
 import 'set_password_dialog.dart';
 
@@ -14,7 +15,7 @@ class AccountCenterCard extends StatelessWidget {
   const AccountCenterCard({
     super.key,
     required this.controller,
-    this.centerUrl = 'https://auth2.njust.store/account',
+    this.centerUrl = AccountCenterEndpoints.accountPage,
   });
 
   final AccountCenterController controller;

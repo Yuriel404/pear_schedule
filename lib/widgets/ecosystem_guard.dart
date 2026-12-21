@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../services/account_center_controller.dart';
+import '../services/account_center_feature.dart';
 import '../services/oauth_navigation.dart';
 import 'set_password_dialog.dart';
 
@@ -14,6 +15,7 @@ extension EcosystemGuard on AccountCenterController {
   ///
   /// 返回 false 只表示用户中途放弃或授权页打不开，调用方不要再往下走。
   Future<bool> ensureEcosystemReady(BuildContext context) async {
+    if (!kAccountCenterEnabled) return true;
     switch (ecosystemReadiness) {
       case EcosystemReadiness.ready:
       case EcosystemReadiness.unknown:

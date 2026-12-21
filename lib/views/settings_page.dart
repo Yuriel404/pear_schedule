@@ -26,6 +26,7 @@ import 'storage_cleanup_page.dart';
 import 'widget_settings_page.dart';
 import 'week_change_settings_page.dart';
 import '../repositories/settings_repository.dart';
+import '../services/account_center_feature.dart';
 import '../widgets/clock_skew_notice.dart';
 import '../widgets/app_confirm_dialog.dart';
 import '../widgets/data_collection_consent.dart';
@@ -143,6 +144,9 @@ const List<_SettingsDestination> _settingsDestinations = [
   _SettingsDestination('隐私', Icons.privacy_tip_outlined),
 ];
 
+/// 云端账号分组在 [_settingsDestinations] 中的下标；关闭时整个分组连同目录项隐藏。
+const int _accountSectionIndex = 1;
+
 class _SettingsPageState extends State<SettingsPage> {
   /// 桌面双栏：右侧正文自己滚动，左侧目录固定在页面里。
   final ScrollController _scrollController = ScrollController();
@@ -225,6 +229,12 @@ class _SettingsPageState extends State<SettingsPage> {
         // 未登录时没有学期名，云端同步自然也就无从查起。
         final semester = AppScope.of(context).schedule.semesterName ?? '';
         final cloudSyncEnabled = AppScope.of(context).semesterSync.enabled;
+        // 目录只展示可用分组，但 _sectionKeys 仍按完整列表取下标：关闭云端账号
+        // 时只是跳过「账号」，后续分组的固定锚点不变。
+        final visibleSections = <int>[
+          for (var i = 0; i < _settingsDestinations.length; i++)
+            if (kAccountCenterEnabled || i != _accountSectionIndex) i,
+        ];
         return CallbackShortcuts(
           bindings: {
             const SingleActivator(LogicalKeyboardKey.keyF, control: true): () =>
@@ -528,40 +538,44 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                         ),
                         const SizedBox(height: 16),
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(18),
-                          decoration: BoxDecoration(
-                            color: AppColors.card(context),
-                            borderRadius: BorderRadius.circular(16),
-                            boxShadow: [
-                              BoxShadow(
-                                color: AppColors.shadow(context),
-                                blurRadius: 18,
-                                offset: const Offset(0, 10),
-                              ),
-                            ],
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '账号',
-                                key: _sectionKeys[1],
-                                style: TextStyle(
-                                  color: AppColors.textPrimary(context),
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w700,
+                        if (kAccountCenterEnabled) ...[
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(18),
+                            decoration: BoxDecoration(
+                              color: AppColors.card(context),
+                              borderRadius: BorderRadius.circular(16),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: AppColors.shadow(context),
+                                  blurRadius: 18,
+                                  offset: const Offset(0, 10),
                                 ),
-                              ),
-                              const SizedBox(height: 20),
-                              AccountCenterCard(
-                                controller: AppScope.of(context).accountCenter,
-                              ),
-                            ],
+                              ],
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '账号',
+                                  key: _sectionKeys[_accountSectionIndex],
+                                  style: TextStyle(
+                                    color: AppColors.textPrimary(context),
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(height: 20),
+                                AccountCenterCard(
+                                  controller: AppScope.of(
+                                    context,
+                                  ).accountCenter,
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 16),
+                          const SizedBox(height: 16),
+                        ],
                         Container(
                           width: double.infinity,
                           padding: const EdgeInsets.all(18),
@@ -956,10 +970,16 @@ class _SettingsPageState extends State<SettingsPage> {
                               child: SizedBox(
                                 width: 208,
                                 child: _SettingsDirectory(
-                                  destinations: _settingsDestinations,
-                                  activeIndex: _activeSection,
-                                  onSelected: (index) =>
-                                      unawaited(_jumpToSection(index)),
+                                  destinations: [
+                                    for (final i in visibleSections)
+                                      _settingsDestinations[i],
+                                  ],
+                                  activeIndex: visibleSections.indexOf(
+                                    _activeSection,
+                                  ),
+                                  onSelected: (index) => unawaited(
+                                    _jumpToSection(visibleSections[index]),
+                                  ),
                                 ),
                               ),
                             ),

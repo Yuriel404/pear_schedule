@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/app/app_scope.dart';
 import 'package:njust_schedule/data/agenda_database.dart';
+import 'package:njust_schedule/services/account_center_feature.dart';
 import 'package:njust_schedule/services/preferences_service.dart';
 import 'package:njust_schedule/views/settings_page.dart';
 import 'package:njust_schedule/widgets/desktop/desktop_panel.dart';
@@ -75,12 +76,20 @@ void main() {
     return dependencies;
   }
 
-  testWidgets('1200 以上显示固定设置目录，七组都在', (tester) async {
+  testWidgets('1200 以上显示固定设置目录，可用分组都在', (tester) async {
     await pumpSettings(tester, size: const Size(1280, 900));
 
     expect(find.text('设置目录'), findsOneWidget);
     expect(find.text('Ctrl+F 搜索设置'), findsOneWidget);
-    for (final label in ['通用', '账号', '网络', '课表显示', '外观与存储', '提醒', '隐私']) {
+    for (final label in [
+      '通用',
+      if (kAccountCenterEnabled) '账号',
+      '网络',
+      '课表显示',
+      '外观与存储',
+      '提醒',
+      '隐私',
+    ]) {
       expect(
         find.descendant(
           of: find.byType(DesktopPanel),
@@ -88,6 +97,15 @@ void main() {
         ),
         findsOneWidget,
         reason: label,
+      );
+    }
+    if (!kAccountCenterEnabled) {
+      expect(
+        find.descendant(
+          of: find.byType(DesktopPanel),
+          matching: find.text('账号'),
+        ),
+        findsNothing,
       );
     }
     expect(tester.takeException(), isNull);

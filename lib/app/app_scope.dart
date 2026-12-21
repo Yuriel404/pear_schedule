@@ -50,6 +50,7 @@ import '../services/ecard_energy_service.dart';
 import '../services/njust_jwc_service.dart';
 import '../services/preferences_service.dart';
 import '../services/account_center_controller.dart';
+import '../services/account_center_feature.dart';
 import '../services/oauth_callback_capture.dart';
 import '../services/image_picker_service.dart';
 import '../repositories/account_repository.dart';
@@ -172,14 +173,16 @@ class AppDependencies {
       preferences: preferences,
       issueServiceTicket: account.issueServiceTicket,
     );
-    // 启动即恢复本地账号中心状态：已设过独立密码或已绑定微信 / QQ 的用户，
-    // 不必再走一次破冰；不等待，读不到就等价于首次使用。
-    unawaited(accountCenter.restore());
-    // 授权回调：整页跳转回来时地址栏上带着 code 与 state。取走参数时已经把
-    // 它们从地址栏抹掉，这里只负责换票；失败记错误，不打断启动。
-    final oauthCallback = takeOAuthCallbackParams();
-    if (oauthCallback != null) {
-      unawaited(_completeOAuthCallback(accountCenter, oauthCallback));
+    if (kAccountCenterEnabled) {
+      // 启动即恢复本地账号中心状态：已设过独立密码或已绑定微信 / QQ 的用户，
+      // 不必再走一次破冰；不等待，读不到就等价于首次使用。
+      unawaited(accountCenter.restore());
+      // 授权回调：整页跳转回来时地址栏上带着 code 与 state。取走参数时已经把
+      // 它们从地址栏抹掉，这里只负责换票；失败记错误，不打断启动。
+      final oauthCallback = takeOAuthCallbackParams();
+      if (oauthCallback != null) {
+        unawaited(_completeOAuthCallback(accountCenter, oauthCallback));
+      }
     }
     // 会话中途失效时，只要用户没有手动退出（本地仍保存着账号密码），就由服务层
     // 用这份凭据静默重登并重放请求，避免打扰用户；退出登录后凭据被清除，

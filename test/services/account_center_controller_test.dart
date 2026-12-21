@@ -194,6 +194,111 @@ void main() {
       expect(recorder.calls, <String>['/api/user/profile']);
     });
 
+    test('本地 verify 会话已过期时用学校票据重新换票', () async {
+      final preferences = _FakePreferences();
+      preferences.values[AccountCenterController.verifyTokenKey] =
+          obfuscateCredential('expired-token');
+      preferences.values[AccountCenterController.verifyExpiresAtKey] =
+          DateTime.now()
+              .toUtc()
+              .subtract(const Duration(minutes: 5))
+              .toIso8601String();
+      preferences.values[AccountCenterController.profileCacheKey] = jsonEncode(
+        <String, dynamic>{
+          'pending': false,
+          'student': <String, dynamic>{'studentId': '2024001'},
+          'account': <String, dynamic>{'hasCustomPassword': false},
+          'bindings': <String, dynamic>{'schoolBound': true},
+        },
+      );
+      final calls = <String>[];
+      final client = MockClient((request) async {
+        calls.add(request.url.path);
+        if (request.url.path == '/api/auth/campus-login') {
+          return _json(<String, dynamic>{
+            'ok': true,
+            'data': <String, dynamic>{
+              'token': 'fresh-token',
+              'expiresAt': DateTime.now()
+                  .toUtc()
+                  .add(const Duration(days: 7))
+                  .toIso8601String(),
+            },
+          });
+        }
+        return _json(_profileData());
+      });
+      var ticketCalls = 0;
+      final controller = AccountCenterController(
+        preferences: preferences,
+        verify: VerifyAccountService(client: client),
+      );
+
+      final ok = await controller.signInWithCampusSession(
+        issueTicket: (service) async {
+          ticketCalls++;
+          return 'ST-new';
+        },
+      );
+
+      expect(ok, isTrue);
+      expect(ticketCalls, 1);
+      expect(calls, <String>['/api/auth/campus-login', '/api/user/profile']);
+      expect(
+        preferences.values[AccountCenterController.verifyTokenKey],
+        isNot('fresh-token'),
+      );
+      expect(
+        preferences.values[AccountCenterController.verifyExpiresAtKey],
+        isNotEmpty,
+      );
+    });
+
+    test('旧会话刷新档案遇 401 时继续用票据重新换票', () async {
+      var campusLoginCalls = 0;
+      var rejectOldToken = false;
+      final client = MockClient((request) async {
+        if (request.url.path == '/api/auth/campus-login') {
+          campusLoginCalls++;
+          return _json(<String, dynamic>{
+            'ok': true,
+            'data': <String, dynamic>{
+              'token': campusLoginCalls == 1 ? 'old-token' : 'fresh-token',
+            },
+          });
+        }
+        if (rejectOldToken &&
+            request.headers['authorization'] == 'Bearer old-token') {
+          return _json(<String, dynamic>{
+            'ok': false,
+            'error': <String, dynamic>{
+              'code': 'unauthorized',
+              'message': '登录状态已失效，请重新登录',
+            },
+          }, status: 401);
+        }
+        return _json(_profileData());
+      });
+      final controller = AccountCenterController(
+        preferences: _FakePreferences(),
+        verify: VerifyAccountService(client: client),
+      );
+      await controller.signInWithCampusSession(
+        issueTicket: (service) async => 'ST-1',
+      );
+      expect(campusLoginCalls, 1);
+
+      rejectOldToken = true;
+      final ok = await controller.signInWithCampusSession(
+        issueTicket: (service) async => 'ST-2',
+      );
+
+      expect(ok, isTrue);
+      expect(campusLoginCalls, 2);
+      expect(controller.hasVerifySession, isTrue);
+      expect(controller.lastError, isNull);
+    });
+
     test('学校静默换票会清掉此前未绑定的用户中心令牌', () async {
       String jwt(Map<String, dynamic> payload) {
         final header = base64Url.encode(utf8.encode('{"alg":"RS256"}'));
@@ -462,6 +567,59 @@ void main() {
       expect(ok, isTrue);
       expect(controller.profile!.hasCustomPassword, isTrue);
       expect(controller.needsIceBreaking, isFalse);
+      expect(controller.lastError, isNull);
+    });
+
+    test('verify 会话被服务端判失效时用学校票据重换并重试一次', () async {
+      var campusLoginCalls = 0;
+      var setPasswordCalls = 0;
+      final client = MockClient((request) async {
+        if (request.url.path == '/api/auth/campus-login') {
+          campusLoginCalls++;
+          return _json(<String, dynamic>{
+            'ok': true,
+            'data': <String, dynamic>{
+              'token': 'verify-token-$campusLoginCalls',
+            },
+          });
+        }
+        if (request.url.path == '/api/user/set-password') {
+          setPasswordCalls++;
+          if (request.headers['authorization'] != 'Bearer verify-token-2') {
+            return _json(<String, dynamic>{
+              'ok': false,
+              'error': <String, dynamic>{
+                'code': 'unauthorized',
+                'message': '登录状态已失效，请重新登录',
+              },
+            }, status: 401);
+          }
+          return _json(<String, dynamic>{
+            'ok': true,
+            'data': <String, dynamic>{},
+          });
+        }
+        return _json(_profileData());
+      });
+      final controller = AccountCenterController(
+        preferences: _FakePreferences(),
+        verify: VerifyAccountService(client: client),
+        issueServiceTicket: (service) async => 'ST-2',
+      );
+      await controller.signInWithCampusSession(
+        issueTicket: (service) async => 'ST-1',
+      );
+      expect(campusLoginCalls, 1);
+
+      final ok = await controller.setPassword(
+        password: 'abcd1234',
+        confirmPassword: 'abcd1234',
+      );
+
+      expect(ok, isTrue);
+      expect(campusLoginCalls, 2);
+      expect(setPasswordCalls, 2);
+      expect(controller.hasVerifySession, isTrue);
       expect(controller.lastError, isNull);
     });
   });

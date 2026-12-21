@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../models/user_center_claims.dart';
 import 'account_center_endpoints.dart';
+import 'account_center_feature.dart';
 import 'credential_obfuscation.dart';
 import 'pkce_state_storage.dart';
 import 'preferences_service.dart';
@@ -54,10 +55,13 @@ class AccountCenterController extends ChangeNotifier {
        _verify = verify ?? VerifyAccountService(),
        _oauth = oauth,
        _issueServiceTicket = issueServiceTicket {
-    ShareServiceEndpoints.accessTokenProvider = _shareAccessToken;
+    ShareServiceEndpoints.accessTokenProvider = kAccountCenterEnabled
+        ? _shareAccessToken
+        : null;
   }
 
   static const String verifyTokenKey = 'account_center.verify_token';
+  static const String verifyExpiresAtKey = 'account_center.verify_expires_at';
   static const String accessTokenKey = 'account_center.access_token';
   static const String refreshTokenKey = 'account_center.refresh_token';
   static const String profileCacheKey = 'account_center.profile_cache';
@@ -90,6 +94,7 @@ class AccountCenterController extends ChangeNotifier {
   VerifyProfile? _profile;
   UserCenterClaims? _claims;
   String? _verifyToken;
+  DateTime? _verifyExpiresAt;
   String? _accessToken;
   String? _refreshToken;
   String? _lastError;
@@ -108,6 +113,33 @@ class AccountCenterController extends ChangeNotifier {
   /// 是否已持有学籍认证服务会话。
   bool get hasVerifySession => (_verifyToken ?? '').isNotEmpty;
 
+  /// verify 会话是否已过期或即将过期（提前 30 秒视为过期）。
+  ///
+  /// 服务端没返回可解析的 `expiresAt` 时按「未知」处理，继续依赖 401 兜底续期。
+  bool get _verifySessionExpiring {
+    final expiresAt = _verifyExpiresAt;
+    if (expiresAt == null) return false;
+    return !expiresAt.isAfter(
+      DateTime.now().toUtc().add(const Duration(seconds: 30)),
+    );
+  }
+
+  /// 解析 `campus-login` 返回的 `expiresAt`：兼容 ISO 8601 与秒/毫秒时间戳。
+  static DateTime? _parseVerifyExpiresAt(String? raw) {
+    final text = (raw ?? '').trim();
+    if (text.isEmpty) return null;
+    final epoch = int.tryParse(text);
+    if (epoch != null) {
+      // 明显小于秒级时间戳（如相对秒数），按未知格式处理。
+      if (epoch < 1000000000) return null;
+      return DateTime.fromMillisecondsSinceEpoch(
+        epoch < 100000000000 ? epoch * 1000 : epoch,
+        isUtc: true,
+      );
+    }
+    return DateTime.tryParse(text)?.toUtc();
+  }
+
   /// 是否已持有用户中心官方令牌。
   bool get hasUserCenterToken => (_accessToken ?? '').isNotEmpty;
 
@@ -116,6 +148,7 @@ class AccountCenterController extends ChangeNotifier {
 
   /// 给分享服务提供 access_token；令牌接近过期或缺失时尝试静默刷新。
   Future<String?> _shareAccessToken() async {
+    if (!kAccountCenterEnabled) return null;
     await restore();
     var token = _accessToken ?? '';
     final expiresAt = _claims?.expiresAt;
@@ -194,6 +227,9 @@ class AccountCenterController extends ChangeNotifier {
     _restored = true;
     final prefs = await _preferences.open();
     _verifyToken = deobfuscateCredential(prefs.getString(verifyTokenKey));
+    _verifyExpiresAt = _parseVerifyExpiresAt(
+      prefs.getString(verifyExpiresAtKey),
+    );
     _accessToken = deobfuscateCredential(prefs.getString(accessTokenKey));
     _refreshToken = deobfuscateCredential(prefs.getString(refreshTokenKey));
 
@@ -232,6 +268,38 @@ class AccountCenterController extends ChangeNotifier {
     return signInWithCampusSession(issueTicket: issueTicket);
   }
 
+  /// 清掉本地 verify 会话令牌与过期时间（不动档案缓存）。
+  Future<void> _clearVerifySession() async {
+    _verifyToken = null;
+    _verifyExpiresAt = null;
+    final prefs = await _preferences.open();
+    await prefs.remove(verifyTokenKey);
+    await prefs.remove(verifyExpiresAtKey);
+  }
+
+  /// verify 会话过期或被服务端判失效时，用学校会话重新换票并重建 verify 会话。
+  ///
+  /// 没有学校换票能力、或票据换不出来时，保留原有提示让用户走正常登录。
+  Future<bool> _renewVerifySession() async {
+    final issueTicket = _issueServiceTicket;
+    if (issueTicket == null) {
+      _setError('请先完成校园身份登录');
+      return false;
+    }
+    await _clearVerifySession();
+    String? ticket;
+    try {
+      ticket = await issueTicket(campusService);
+    } catch (_) {
+      ticket = null;
+    }
+    if (ticket == null || ticket.isEmpty) {
+      _setError('暂时无法建立账号中心档案');
+      return false;
+    }
+    return signInWithTicket(ticket: ticket, service: campusService);
+  }
+
   /// 用当前 CAS 会话为学籍认证服务单独签一张票据，然后建号。
   ///
   /// [issueTicket] 由调用方注入：它接收 `service`，返回该 service 专用的
@@ -247,12 +315,16 @@ class AccountCenterController extends ChangeNotifier {
     final current = _profile;
     final alreadyBound =
         hasVerifySession &&
+        !_verifySessionExpiring &&
         current != null &&
         !current.pending &&
         current.studentId.isNotEmpty &&
         current.schoolBound;
     if (alreadyBound) {
-      return await refreshProfile() != null;
+      await refreshProfile();
+      // 服务端判定旧会话失效时 refreshProfile 会清掉本地令牌；此时继续用本次
+      // 学校票据重新换一张，不能因为缓存档案还在就当作刷新成功。
+      if (hasVerifySession && !_verifySessionExpiring) return true;
     }
 
     _setBusy(true);
@@ -300,8 +372,14 @@ class AccountCenterController extends ChangeNotifier {
         userCenterToken: userCenterToken,
       );
       _verifyToken = result.token;
+      _verifyExpiresAt = _parseVerifyExpiresAt(result.expiresAt);
       final prefs = await _preferences.open();
       await prefs.setString(verifyTokenKey, obfuscateCredential(result.token));
+      if (result.expiresAt.trim().isEmpty) {
+        await prefs.remove(verifyExpiresAtKey);
+      } else {
+        await prefs.setString(verifyExpiresAtKey, result.expiresAt.trim());
+      }
       // 学校登录前可能先用用户中心账号走过一次 OAuth。如果那个账号还没绑定
       // 学籍，它和本次票据建出的账号不是同一个；继续保留旧令牌会让界面一直
       // 停留在“待补认证”，甚至把旧账号身份带进生态应用。同一学号且已核验的
@@ -348,10 +426,8 @@ class AccountCenterController extends ChangeNotifier {
       return profile;
     } on VerifyApiException catch (error) {
       if (error.isUnauthenticated) {
-        // 会话失效：清掉本地令牌，等下一次登录重新换取。
-        _verifyToken = null;
-        final prefs = await _preferences.open();
-        await prefs.remove(verifyTokenKey);
+        // 会话失效：清掉本地令牌与过期时间，等下一次登录或调用方重新换票。
+        await _clearVerifySession();
       }
       _setError(error.message);
       return _profile;
@@ -525,11 +601,6 @@ class AccountCenterController extends ChangeNotifier {
     required String password,
     required String confirmPassword,
   }) async {
-    final token = _verifyToken;
-    if (token == null || token.isEmpty) {
-      _setError('请先完成校园身份登录');
-      return false;
-    }
     final validation = validatePasswordInput(
       password: password,
       confirmPassword: confirmPassword,
@@ -542,11 +613,28 @@ class AccountCenterController extends ChangeNotifier {
 
     _setBusy(true);
     try {
-      await _verify.setPassword(
-        token: token,
-        password: password,
-        confirmPassword: confirmPassword,
-      );
+      if (!hasVerifySession || _verifySessionExpiring) {
+        final renewed = await _renewVerifySession();
+        if (!renewed) return false;
+      }
+      try {
+        await _verify.setPassword(
+          token: _verifyToken!,
+          password: password,
+          confirmPassword: confirmPassword,
+        );
+      } on VerifyApiException catch (error) {
+        if (!error.isUnauthenticated) rethrow;
+        // verify 会话可能在服务端已失效（过期或被清理），用学校票据重换一张
+        // 后重试一次；仍失败则按普通错误展示。
+        final renewed = await _renewVerifySession();
+        if (!renewed) return false;
+        await _verify.setPassword(
+          token: _verifyToken!,
+          password: password,
+          confirmPassword: confirmPassword,
+        );
+      }
       final current = _profile;
       if (current != null) {
         _profile = VerifyProfile(
@@ -584,6 +672,7 @@ class AccountCenterController extends ChangeNotifier {
   /// 退出时清空本地令牌与档案缓存。
   Future<void> clear() async {
     _verifyToken = null;
+    _verifyExpiresAt = null;
     _accessToken = null;
     _refreshToken = null;
     _profile = null;
@@ -592,6 +681,7 @@ class AccountCenterController extends ChangeNotifier {
     _pendingStudentVerification = false;
     final prefs = await _preferences.open();
     await prefs.remove(verifyTokenKey);
+    await prefs.remove(verifyExpiresAtKey);
     await prefs.remove(accessTokenKey);
     await prefs.remove(refreshTokenKey);
     await prefs.remove(profileCacheKey);

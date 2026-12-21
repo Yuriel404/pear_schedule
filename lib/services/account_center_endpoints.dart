@@ -10,8 +10,14 @@ class AccountCenterEndpoints {
   /// 用户中心（Casdoor 实例）。
   static const String issuer = 'https://auth2.njust.store';
 
-  /// 用户中心账号页，供「前往账号中心」外链使用。
-  static const String accountPage = 'https://auth2.njust.store/account';
+  /// 用户中心账号页入口，供「前往账号中心」外链使用。
+  ///
+  /// Casdoor 未登录访问 `/account` 会固定跳到 `/login`（built-in 组织的登录页），
+  /// 而学号账号都在 `njust-group`，直接打开会落到错误组织。改走组织登录页
+  /// `/login/njust-group`，并用 `from=/account` 让 Casdoor 登录成功后跳回账号页；
+  /// 已有 Casdoor 会话时也会经同一入口直接落到 `/account`。
+  static const String accountPage =
+      'https://auth2.njust.store/login/njust-group?from=%2Faccount';
 
   /// 学籍认证服务。
   static const String verifyBaseUrl = 'https://verify.njust.store';

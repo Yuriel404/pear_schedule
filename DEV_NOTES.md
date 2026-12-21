@@ -18,6 +18,22 @@
 
 # v1.2.2（开发中）
 
+## 云端账号（账号中心）暂时停用
+
+- 本版本用 `lib/services/account_center_feature.dart` 的 `kAccountCenterEnabled` 开关关闭
+  auth2 / verify 云端账号：默认 `false`，可用 `--dart-define=ENABLE_ACCOUNT_CENTER=true` 临时打开。
+  门控范围：登录页账号中心入口、设置页「账号」分组与目录项、登录后自动建号、启动恢复与
+  Web 回调处理、原生 OAuth 通道监听、回前台刷新用户中心声明、分享服务令牌提供者、
+  生态应用守卫。控制器、OAuth、设密、学籍引导等实现代码全部保留，后续恢复只动开关。
+- 停用期间分享写入（分享码 / 房间）拿不到用户中心令牌，服务端会返回登录提示；匿名读取不受影响。
+- verify 会话：持久化 `campus-login` 返回的 `expiresAt`，过期或服务端 401 时用学校票据重新
+  `campus-login`；`setPassword` 遇 401 续期后重试一次，不再需要退出重登。
+- 账号中心入口改为 `https://auth2.njust.store/login/njust-group?from=%2Faccount`：
+  Casdoor 的 `/login` 固定是 built-in 组织，`/account` 未登录会被带过去；组织登录页加 `from`
+  可在登录后跳回 `/account`，无需改服务端或反代。
+- Windows 桌面端原生回调通道与线上 Web 旧包两处缺口未处理，恢复云端账号前补齐。
+- 详见 `docs/云端账号停用与登录态续期.md`。
+
 ## 日程与待办
 
 - 模型只有一个 `AgendaEntry`，用 `kind` 区分日程与待办，不拆两个类：两类条目
