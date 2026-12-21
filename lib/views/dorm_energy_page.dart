@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../widgets/app_toast.dart';
@@ -40,9 +39,8 @@ class DormEnergyPage extends StatelessWidget {
       listenable: settings,
       builder: (context, _) {
         final memo = settings.dormEnergyMemo;
-        String subtitleFor(DormEnergyCampus campus) {
-          if (memo?.campus == campus) return memo!.summary;
-          return '查询和充值宿舍电费';
+        String? subtitleFor(DormEnergyCampus campus) {
+          return memo?.campus == campus ? memo!.summary : null;
         }
 
         return Scaffold(
@@ -97,7 +95,7 @@ class _CampusCard extends StatelessWidget {
 
   final IconData icon;
   final String title;
-  final String subtitle;
+  final String? subtitle;
   final VoidCallback onTap;
 
   @override
@@ -135,15 +133,17 @@ class _CampusCard extends StatelessWidget {
                         color: AppColors.textPrimary(context),
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      subtitle,
-                      style: TextStyle(
-                        fontSize: 12,
-                        height: 1.45,
-                        color: AppColors.textSecondary(context),
+                    if (subtitle != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        subtitle!,
+                        style: TextStyle(
+                          fontSize: 12,
+                          height: 1.45,
+                          color: AppColors.textSecondary(context),
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),
@@ -224,6 +224,9 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
         _remembered = boundRoom != null;
         _loading = false;
       });
+      // 南京房间绑在一卡通服务端，本机只记「成功查到过」：下次点击
+      // 「宿舍电费」时就能按这个标记直接进入南京页。
+      unawaited(_rememberNanjingQuery());
       // 已经记住的宿舍：这次读取到的新余额顺手写回卡片摘要。没有定时
       // 轮询，用户下次进页面/下拉刷新时看到的才是最新值。
       if (boundRoom != null) {
@@ -286,6 +289,7 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
         _loading = false;
         _busy = false;
       });
+      unawaited(_rememberNanjingQuery());
       setState(() => _pendingRemember = memo);
       // 是否记住留到离开页面时再问，避免刚看到余额就被弹窗打断。
     } on DormEnergyException catch (error) {
@@ -293,6 +297,15 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
       _toast(error.message);
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _rememberNanjingQuery() async {
+    if (!mounted) return;
+    try {
+      await AppScope.of(context).settingsRepository.setNanjingDormKnown(true);
+    } catch (_) {
+      // 默认校区只是便利项，写档失败不影响本次查询结果。
     }
   }
 
@@ -362,7 +375,6 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('解除绑定'),
-        content: const Text('解除后不会再显示这个宿舍的电量，重新绑定需要再选一次房间。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
@@ -379,6 +391,7 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
     setState(() => _busy = true);
     try {
       await service.unbindRoom();
+      await settings.setNanjingDormKnown(false);
       if (settings.dormEnergyMemo?.campus == DormEnergyCampus.nanjing) {
         await settings.setDormEnergyMemo(null);
         if (mounted) unawaited(AppScope.of(context).syncBackgroundSchedule());
@@ -458,14 +471,6 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
               16 + bottomSafePadding(context),
             ),
             children: [
-              if (kIsWeb) ...[
-                const _NoticeCard(
-                  icon: Icons.public_off_rounded,
-                  title: '网页版不支持查询',
-                  message: '一卡通接口不允许跨站请求，请在应用内查看，或到浏览器打开学校缴费页。',
-                ),
-                const SizedBox(height: 14),
-              ],
               if (_loading)
                 const _LoadingBlock()
               else if (_error != null)
@@ -493,18 +498,6 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
         onChangeRoom: _pickRoom,
         onUnbind: _unbind,
         onPay: _openPayment,
-      ),
-      const SizedBox(height: 18),
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        child: Text(
-          '数据来自一卡通平台的抄表记录，仅供参考。充值请到一卡通平台完成，本页不代收款项。',
-          style: TextStyle(
-            fontSize: 11.5,
-            height: 1.6,
-            color: AppColors.textSecondary(context),
-          ),
-        ),
       ),
     ];
   }
@@ -762,7 +755,6 @@ class _EmptyBlock extends StatelessWidget {
     return AppEmptyState(
       icon: Icons.bolt_rounded,
       title: '还没有绑定宿舍',
-      message: '选择一次宿舍并绑定，之后进来就能直接看到剩余电量。',
       // 本页的余额卡、提示条都没有阴影，空态跟着走平面。
       elevated: false,
       actions: <Widget>[
@@ -771,61 +763,6 @@ class _EmptyBlock extends StatelessWidget {
           child: FilledButton(onPressed: onPick, child: const Text('选择宿舍')),
         ),
       ],
-    );
-  }
-}
-
-class _NoticeCard extends StatelessWidget {
-  const _NoticeCard({
-    required this.icon,
-    required this.title,
-    required this.message,
-  });
-
-  final IconData icon;
-  final String title;
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    final accent = AppColors.accentDeep(context);
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.cardSoft(context),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 20, color: accent),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary(context),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  message,
-                  style: TextStyle(
-                    fontSize: 12,
-                    height: 1.55,
-                    color: AppColors.textSecondary(context),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

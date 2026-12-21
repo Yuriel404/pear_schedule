@@ -86,6 +86,12 @@ abstract class SettingsRepository extends Repository {
   /// 江阴宿舍号的存储键；同上。
   static const String jiangyinDormRoomStorageKey = 'jiangyin_dorm_room';
 
+  /// 南京校区是否成功查询过至少一次宿舍电费（含已绑定）。
+  ///
+  /// 南京的房间绑在一卡通服务端，本地没有房间号；成功查询一次后记下这个键，
+  /// 下次点击「宿舍电费」就能直达南京页。解绑时清除。
+  static const String nanjingDormKnownStorageKey = 'nanjing_dorm_known';
+
   /// 当前《使用协议与隐私政策》版本。
   ///
   /// 政策有**实质**变化时把这个数字 +1：所有用户（包括已同意旧版的老用户）
@@ -585,6 +591,10 @@ abstract class SettingsRepository extends Repository {
   DormEnergyMemo? get dormEnergyMemo;
   Future<void> setDormEnergyMemo(DormEnergyMemo? value);
 
+  /// 南京校区是否成功查询过至少一次宿舍电费。
+  bool get nanjingDormKnown;
+  Future<void> setNanjingDormKnown(bool value);
+
   /// 后台 isolate 可能改写了电费摘要；前台回到前台时读回内存。
   Future<void> reloadDormEnergyMemo();
 }
@@ -942,6 +952,9 @@ class LocalSettingsRepository extends SettingsRepository {
 
   /// 宿舍电费「记住该宿舍」的摘要；同时决定应用中心是否直接进校区页。
   DormEnergyMemo? _dormEnergyMemo;
+
+  /// 南京校区是否成功查询过至少一次宿舍电费。
+  bool _nanjingDormKnown = false;
   @override
   bool get hasScheduleBackground =>
       _scheduleBackgroundBytes != null || _scheduleBackgroundVideoPath != null;
@@ -969,6 +982,7 @@ class LocalSettingsRepository extends SettingsRepository {
     _dormEnergyMemo = DormEnergyMemo.fromJsonString(
       prefs.getString(_dormEnergyMemoKey),
     );
+    _nanjingDormKnown = prefs.getBool(_nanjingDormKnownKey) ?? false;
     _showSyncReadyNotice = prefs.getBool(_showSyncReadyNoticeKey) ?? true;
     _showSemesterDateMissingNotice =
         prefs.getBool(_showSemesterDateMissingNoticeKey) ?? true;
@@ -2648,6 +2662,8 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _jiangyinDormRoomKey =
       SettingsRepository.jiangyinDormRoomStorageKey;
   static const _dormEnergyMemoKey = SettingsRepository.dormEnergyMemoStorageKey;
+  static const _nanjingDormKnownKey =
+      SettingsRepository.nanjingDormKnownStorageKey;
 
   @override
   String? get jiangyinDormRoom => _jiangyinDormRoom;
@@ -2662,6 +2678,21 @@ class LocalSettingsRepository extends SettingsRepository {
         : await prefs.setString(_jiangyinDormRoomKey, normalized);
     if (!saved) throw StateError('宿舍号保存失败');
     _jiangyinDormRoom = normalized.isEmpty ? null : normalized;
+    notifyListeners();
+  }
+
+  @override
+  bool get nanjingDormKnown => _nanjingDormKnown;
+
+  @override
+  Future<void> setNanjingDormKnown(bool value) async {
+    if (_nanjingDormKnown == value) return;
+    final prefs = await _storage.open();
+    final saved = value
+        ? await prefs.setBool(_nanjingDormKnownKey, true)
+        : await prefs.remove(_nanjingDormKnownKey);
+    if (!saved) throw StateError('南京宿舍电费状态保存失败');
+    _nanjingDormKnown = value;
     notifyListeners();
   }
 

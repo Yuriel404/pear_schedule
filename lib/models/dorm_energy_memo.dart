@@ -96,3 +96,15 @@ enum DormEnergyCampus {
     return '${match.group(1)}舍${match.group(2)}';
   }
 }
+
+/// 点击「宿舍电费」时默认打开的校区。
+///
+/// 只绑定一个校区时直接进入该校区；两个都绑定或都没绑定返回 null，
+/// 交给校区选择页让用户自己选，不做额外判断或提示。
+DormEnergyCampus? resolveDefaultDormEnergyCampus({
+  required bool nanjingKnown,
+  required bool jiangyinBound,
+}) {
+  if (nanjingKnown == jiangyinBound) return null;
+  return nanjingKnown ? DormEnergyCampus.nanjing : DormEnergyCampus.jiangyin;
+}

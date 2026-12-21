@@ -476,7 +476,6 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('清除宿舍'),
-        content: const Text('清除后不再显示这间宿舍的电费，下次查询需要重新输入宿舍号。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -604,21 +603,9 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
   // ---------------------------------------------------------------------------
 
   Widget _buildBind(BuildContext context) {
-    final accent = AppColors.accentDeep(context);
     return ListView(
       padding: EdgeInsets.fromLTRB(16, 8, 16, 16 + bottomSafePadding(context)),
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(4, 4, 4, 14),
-          child: Text(
-            '输入楼栋号和宿舍号查询电费',
-            style: TextStyle(
-              fontSize: 12.5,
-              height: 1.6,
-              color: AppColors.textSecondary(context),
-            ),
-          ),
-        ),
         Container(
           padding: const EdgeInsets.fromLTRB(16, 18, 16, 18),
           decoration: BoxDecoration(
@@ -656,8 +643,6 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
               else
                 _buildKindInput(context),
               const SizedBox(height: 14),
-              _buildPreview(context, accent),
-              const SizedBox(height: 6),
               Row(
                 children: [
                   Expanded(
@@ -904,31 +889,6 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
     );
   }
 
-  Widget _buildPreview(BuildContext context, Color accent) {
-    final roomNo = _composeRoomNo();
-    final text = roomNo == null
-        ? (_manualMode ? '输入完整宿舍号后即可查询' : '填完整后即可查询')
-        : !_manualMode && _kind == JiangyinRoomKind.student
-        ? '将查询 ${_building.text.trim()} 栋 ${_dorm.text.trim()} 室（宿舍号 $roomNo）'
-        : '将查询 $roomNo';
-    return Row(
-      children: [
-        Icon(Icons.info_outline_rounded, size: 16, color: accent),
-        const SizedBox(width: 6),
-        Expanded(
-          child: Text(
-            text,
-            style: TextStyle(
-              fontSize: 12.5,
-              height: 1.5,
-              color: AppColors.textSecondary(context),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
   bool _canSubmit() => _composeRoomNo() != null;
 
   // ---------------------------------------------------------------------------
@@ -964,7 +924,7 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
             _InlineNotice(message: _error!),
             const SizedBox(height: 12),
           ],
-          _BalanceCard(room: room, onMeterTap: () => _toast('来自原网站数据')),
+          _BalanceCard(room: room),
           const SizedBox(height: 12),
           _SectionCard(
             title: '用能',
@@ -1101,17 +1061,7 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
           ),
           const SizedBox(height: 16),
           _ActionRow(onPay: _showRecharge, onClear: _confirmClearRoom),
-          const SizedBox(height: 12),
-          Text(
-            '数据来自原网站，仅供参考。充值请在支付宝或微信内完成，本页不代收款项。',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 11,
-              height: 1.6,
-              color: AppColors.textSecondary(context),
-            ),
-          ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 8),
           Text(
             '更新于 ${_formatClock(room.updatedAt)}',
             textAlign: TextAlign.center,
@@ -1138,12 +1088,9 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
 // -----------------------------------------------------------------------------
 
 class _BalanceCard extends StatelessWidget {
-  const _BalanceCard({required this.room, required this.onMeterTap});
+  const _BalanceCard({required this.room});
 
   final JiangyinRoom room;
-
-  /// 点击电表状态时的提示：这些文案由原站给出，不是本应用的判断。
-  final VoidCallback onMeterTap;
 
   @override
   Widget build(BuildContext context) {
@@ -1211,7 +1158,6 @@ class _BalanceCard extends StatelessWidget {
                 statusName: room.statusName,
                 switchState: room.switchState,
                 warning: warning,
-                onTap: onMeterTap,
               ),
             ],
           ),
@@ -1224,71 +1170,50 @@ class _BalanceCard extends StatelessWidget {
 /// 电表状态与闸位。
 ///
 /// 两个文案都由原站返回，原站会按它自己的口径给出「余额不足」（实测 80.91 元
-/// 的房间就是余额不足），所以这里不重算，只给一个点击提示说明来源。
+/// 的房间就是余额不足），所以这里不重算。
 class _MeterMetric extends StatelessWidget {
   const _MeterMetric({
     required this.statusName,
     required this.switchState,
     required this.warning,
-    required this.onTap,
   });
 
   final String statusName;
   final String switchState;
   final bool warning;
-  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return Expanded(
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
-        child: Padding(
-          padding: const EdgeInsets.only(bottom: 2),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Text(
-                    '电表状态',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      color: AppColors.textSecondary(context),
-                    ),
-                  ),
-                  const SizedBox(width: 2),
-                  Icon(
-                    Icons.info_outline_rounded,
-                    size: 12,
-                    color: AppColors.textSecondary(context),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 3),
-              Text(
-                statusName.isEmpty ? '—' : statusName,
-                style: TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w600,
-                  color: warning
-                      ? colors.error
-                      : AppColors.textPrimary(context),
-                ),
-              ),
-              if (switchState.isNotEmpty)
-                Text(
-                  switchState,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: AppColors.textSecondary(context),
-                  ),
-                ),
-            ],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '电表状态',
+            style: TextStyle(
+              fontSize: 11.5,
+              color: AppColors.textSecondary(context),
+            ),
           ),
-        ),
+          const SizedBox(height: 3),
+          Text(
+            statusName.isEmpty ? '—' : statusName,
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w600,
+              color: warning ? colors.error : AppColors.textPrimary(context),
+            ),
+          ),
+          if (switchState.isNotEmpty)
+            Text(
+              switchState,
+              style: TextStyle(
+                fontSize: 11.5,
+                color: AppColors.textSecondary(context),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -1676,7 +1601,6 @@ class _RechargeSheetState extends State<_RechargeSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final accent = AppColors.accentDeep(context);
     final colors = Theme.of(context).colorScheme;
     return SafeArea(
       child: SingleChildScrollView(
@@ -1814,15 +1738,6 @@ class _RechargeSheetState extends State<_RechargeSheet> {
                     label: const Text('保存二维码到相册'),
                   ),
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  '保存后打开微信「扫一扫」，从相册选择这张二维码。',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    height: 1.6,
-                    color: AppColors.textSecondary(context),
-                  ),
-                ),
               ],
               const SizedBox(height: 8),
               SizedBox(
@@ -1841,24 +1756,6 @@ class _RechargeSheetState extends State<_RechargeSheet> {
                 style: TextStyle(fontSize: 12, color: colors.error),
               ),
             ],
-            const SizedBox(height: 14),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(Icons.info_outline_rounded, size: 14, color: accent),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    '付款页由学校电费系统生成。支付宝可直接唤起，微信需扫码打开。',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      height: 1.6,
-                      color: AppColors.textSecondary(context),
-                    ),
-                  ),
-                ),
-              ],
-            ),
           ],
         ),
       ),

@@ -117,7 +117,7 @@ void openFeatureEntry(BuildContext context, FeatureEntry entry) {
     }
     // 首次进入先展示授权与免责声明：该功能会使用统一身份认证凭据访问一卡通，
     // 并把充值导向外部收款页面。不同意就不进入，其余功能不受影响。
-    final rememberedCampus = viewModel.dormEnergyMemo?.campus;
+    final rememberedCampus = viewModel.defaultDormEnergyCampus;
     unawaited(() async {
       final accepted = await ensureDormEnergyDisclaimer(context);
       if (!accepted || !context.mounted) return;

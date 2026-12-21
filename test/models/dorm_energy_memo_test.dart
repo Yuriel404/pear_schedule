@@ -56,4 +56,23 @@ void main() {
     expect(DormEnergyCampus.jiangyinRoomLabel('10-103'), '10舍103');
     expect(DormEnergyCampus.jiangyinRoomLabel('教师公寓01103'), '教师公寓01103');
   });
+
+  test('默认校区：只绑定一个校区时直达，两边都有或都没有时交给选择页', () {
+    expect(
+      resolveDefaultDormEnergyCampus(nanjingKnown: true, jiangyinBound: false),
+      DormEnergyCampus.nanjing,
+    );
+    expect(
+      resolveDefaultDormEnergyCampus(nanjingKnown: false, jiangyinBound: true),
+      DormEnergyCampus.jiangyin,
+    );
+    expect(
+      resolveDefaultDormEnergyCampus(nanjingKnown: true, jiangyinBound: true),
+      isNull,
+    );
+    expect(
+      resolveDefaultDormEnergyCampus(nanjingKnown: false, jiangyinBound: false),
+      isNull,
+    );
+  });
 }

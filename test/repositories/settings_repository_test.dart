@@ -868,4 +868,21 @@ void main() {
     await settings.reloadDormEnergyMemo();
     expect(settings.dormEnergyMemo?.balance, 500);
   });
+
+  test('南京宿舍成功查询标记可持久化与清除', () async {
+    final storage = _MemoryStorage();
+    final first = LocalSettingsRepository(storage, ImagePickerService());
+    await first.restore();
+    expect(first.nanjingDormKnown, isFalse);
+
+    await first.setNanjingDormKnown(true);
+    final restored = LocalSettingsRepository(storage, ImagePickerService());
+    await restored.restore();
+    expect(restored.nanjingDormKnown, isTrue);
+
+    await restored.setNanjingDormKnown(false);
+    final cleared = LocalSettingsRepository(storage, ImagePickerService());
+    await cleared.restore();
+    expect(cleared.nanjingDormKnown, isFalse);
+  });
 }

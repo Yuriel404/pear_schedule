@@ -37,6 +37,18 @@ class AppsViewModel extends ViewModel {
   /// 记住的宿舍电费摘要；null 表示未记住，应用中心显示通用描述。
   DormEnergyMemo? get dormEnergyMemo => _settings.dormEnergyMemo;
 
+  /// 南京校区是否有可直达的宿舍：记过成功查询，或旧版留下的南京摘要。
+  bool get hasNanjingDormEnergy =>
+      _settings.nanjingDormKnown ||
+      _settings.dormEnergyMemo?.campus == DormEnergyCampus.nanjing;
+
+  /// 点击「宿舍电费」默认打开的校区；两个都绑定或都没绑定为 null。
+  DormEnergyCampus? get defaultDormEnergyCampus =>
+      resolveDefaultDormEnergyCampus(
+        nanjingKnown: hasNanjingDormEnergy,
+        jiangyinBound: _settings.jiangyinDormRoom != null,
+      );
+
   String get dormEnergyCardDescription =>
       _settings.dormEnergyMemo?.summary ?? '查询和充值宿舍电费';
 
