@@ -35,7 +35,10 @@ import '../widgets/dorm_energy_remember_dialog.dart';
 /// 登录只要宿舍号，进入页面时静默重登（见 `docs/宿舍电费yff接口探测.md`）；
 /// 令牌不落盘，存档里只有宿舍号。
 class JiangyinDormEnergyPage extends StatefulWidget {
-  const JiangyinDormEnergyPage({super.key});
+  const JiangyinDormEnergyPage({super.key, this.onSwitchCampus});
+
+  /// 直接进入本页时回到校区选择页的入口；为 null 时说明上一页就是校区选择页。
+  final VoidCallback? onSwitchCampus;
 
   @override
   State<JiangyinDormEnergyPage> createState() => _JiangyinDormEnergyPageState();
@@ -512,12 +515,12 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
   }
 
   /// 离开页面时询问是否记住；选「记住」才落盘宿舍号与摘要。
-  Future<void> _handleLeave() async {
+  Future<void> _handleLeave({bool switchCampus = false}) async {
     if (_handlingLeave) return;
     final memo = _pendingRemember;
     final roomNo = _roomNo;
     if (memo == null || roomNo == null) {
-      _popAfterLeave();
+      _popAfterLeave(switchCampus: switchCampus);
       return;
     }
     _handlingLeave = true;
@@ -539,17 +542,39 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
       }
       if (!mounted) return;
       setState(() => _pendingRemember = null);
-      _popAfterLeave();
+      _popAfterLeave(switchCampus: switchCampus);
     } finally {
       _handlingLeave = false;
     }
   }
 
-  void _popAfterLeave() {
+  void _popAfterLeave({bool switchCampus = false}) {
     if (!mounted) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) Navigator.of(context).pop();
+      if (!mounted) return;
+      if (switchCampus) {
+        _switchCampusNow();
+      } else {
+        Navigator.of(context).pop();
+      }
     });
+  }
+
+  void _handleSwitchCampus() {
+    if (_pendingRemember == null) {
+      _switchCampusNow();
+      return;
+    }
+    _handleLeave(switchCampus: true);
+  }
+
+  void _switchCampusNow() {
+    final onSwitch = widget.onSwitchCampus;
+    if (onSwitch != null) {
+      onSwitch();
+      return;
+    }
+    Navigator.of(context).pop();
   }
 
   // ---------------------------------------------------------------------------
@@ -575,24 +600,26 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
         title: Text(bound ? '宿舍电费' : '江阴校区电费'),
         backgroundColor: Colors.transparent,
         actions: [
-          if (bound)
-            PopupMenuButton<String>(
-              onSelected: (value) {
-                switch (value) {
-                  case 'refresh':
-                    _loadAll();
-                  case 'switch':
-                    Navigator.of(context).pop();
-                  case 'clear':
-                    _confirmClearRoom();
-                }
-              },
-              itemBuilder: (context) => const [
-                PopupMenuItem(value: 'refresh', child: Text('刷新')),
-                PopupMenuItem(value: 'switch', child: Text('切换校区')),
-                PopupMenuItem(value: 'clear', child: Text('清除宿舍')),
-              ],
-            ),
+          PopupMenuButton<String>(
+            onSelected: (value) {
+              switch (value) {
+                case 'refresh':
+                  _loadAll();
+                case 'switch':
+                  _handleSwitchCampus();
+                case 'clear':
+                  _confirmClearRoom();
+              }
+            },
+            itemBuilder: (context) => [
+              if (bound) ...[
+                const PopupMenuItem(value: 'refresh', child: Text('刷新')),
+                const PopupMenuItem(value: 'switch', child: Text('切换校区')),
+                const PopupMenuItem(value: 'clear', child: Text('清除宿舍')),
+              ] else
+                const PopupMenuItem(value: 'switch', child: Text('切换校区')),
+            ],
+          ),
         ],
       ),
       body: bound ? _buildDetail(context) : _buildBind(context),

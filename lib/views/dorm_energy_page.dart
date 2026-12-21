@@ -26,14 +26,26 @@ class DormEnergyPage extends StatelessWidget {
   /// 已记住宿舍时由应用中心直接传进来，跳过校区选择。
   final DormEnergyCampus? initialCampus;
 
+  /// 已记住宿舍时直接进入对应校区页，此时用校区选择页替换当前页面，
+  /// 让用户仍能切换到另一校区。
+  void _openCampusPicker(BuildContext context) {
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute<void>(builder: (_) => const DormEnergyPage()),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     AppScope.maybeOf(context)?.diagnostics.addAction('打开 宿舍电费');
     if (initialCampus == DormEnergyCampus.nanjing) {
-      return const NanjingDormEnergyPage();
+      return NanjingDormEnergyPage(
+        onSwitchCampus: () => _openCampusPicker(context),
+      );
     }
     if (initialCampus == DormEnergyCampus.jiangyin) {
-      return const JiangyinDormEnergyPage();
+      return JiangyinDormEnergyPage(
+        onSwitchCampus: () => _openCampusPicker(context),
+      );
     }
     final settings = AppScope.of(context).settingsRepository;
     return ListenableBuilder(
@@ -162,7 +174,10 @@ class _CampusCard extends StatelessWidget {
 
 /// 南京校区：读「我的房间」的剩余电量。
 class NanjingDormEnergyPage extends StatefulWidget {
-  const NanjingDormEnergyPage({super.key});
+  const NanjingDormEnergyPage({super.key, this.onSwitchCampus});
+
+  /// 直接进入本页时回到校区选择页的入口；为 null 时说明上一页就是校区选择页。
+  final VoidCallback? onSwitchCampus;
 
   @override
   State<NanjingDormEnergyPage> createState() => _NanjingDormEnergyPageState();
@@ -317,12 +332,12 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
   }
 
   /// 离开页面时询问是否记住；选「记住」才在一卡通平台绑定。
-  Future<void> _handleLeave() async {
+  Future<void> _handleLeave({bool switchCampus = false}) async {
     if (_handlingLeave) return;
     final memo = _pendingRemember;
     final room = _room;
     if (memo == null || room == null) {
-      _popAfterLeave();
+      _popAfterLeave(switchCampus: switchCampus);
       return;
     }
     _handlingLeave = true;
@@ -355,17 +370,39 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
       }
       if (!mounted) return;
       setState(() => _pendingRemember = null);
-      _popAfterLeave();
+      _popAfterLeave(switchCampus: switchCampus);
     } finally {
       _handlingLeave = false;
     }
   }
 
-  void _popAfterLeave() {
+  void _popAfterLeave({bool switchCampus = false}) {
     if (!mounted) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) Navigator.of(context).pop();
+      if (!mounted) return;
+      if (switchCampus) {
+        _switchCampusNow();
+      } else {
+        Navigator.of(context).pop();
+      }
     });
+  }
+
+  void _handleSwitchCampus() {
+    if (_pendingRemember == null) {
+      _switchCampusNow();
+      return;
+    }
+    _handleLeave(switchCampus: true);
+  }
+
+  void _switchCampusNow() {
+    final onSwitch = widget.onSwitchCampus;
+    if (onSwitch != null) {
+      onSwitch();
+      return;
+    }
+    Navigator.of(context).pop();
   }
 
   Future<void> _unbind() async {
@@ -459,6 +496,23 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
                 onPressed: _busy ? null : _load,
                 icon: const Icon(Icons.refresh_rounded),
               ),
+            PopupMenuButton<String>(
+              tooltip: '更多',
+              onSelected: (value) {
+                switch (value) {
+                  case 'refresh':
+                    if (!_busy) _load();
+                  case 'switch':
+                    _handleSwitchCampus();
+                }
+              },
+              itemBuilder: (context) => [
+                if (_room == null ||
+                    !AppRefreshView.showExplicitRefreshAction)
+                  const PopupMenuItem(value: 'refresh', child: Text('刷新')),
+                const PopupMenuItem(value: 'switch', child: Text('切换校区')),
+              ],
+            ),
           ],
         ),
         body: AppRefreshView(
