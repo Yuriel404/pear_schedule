@@ -22,8 +22,29 @@ class RoomService {
   final ShareApiClient _api;
   final String? Function()? _accountKeyProvider;
 
+  static const String collectionStorageKey = 'share_room_collection';
+
+  /// 旧版单房间存档键，仅用于首次加载时迁移。
   static const String sessionStorageKey = 'share_room_session';
   static const String cacheStorageKey = 'share_room_cache';
+
+  /// 服务端已给出正式业务结果的错误码；这些错误换内联上传也会得到同样结果。
+  static const Set<String> _finalRoomErrorCodes = {
+    'invalid_pin',
+    'wrong_pin',
+    'invalid_ttl',
+    'permanent_limit',
+    'rooms_disabled',
+    'rate_limited',
+    'room_not_found',
+    'room_forbidden',
+    'nickname_taken',
+    'already_joined',
+    'room_full',
+  };
+
+  bool _canFallbackAfterDirect(ShareCodeException error) =>
+      !_finalRoomErrorCodes.contains(error.code);
 
   /// 会话与缓存都按学号分区：换号后不能沿用上一个账号的房间身份，
   /// 否则新账号会以旧账号的成员身份读取房间，甚至把新课表传到旧房间。
@@ -39,11 +60,13 @@ class RoomService {
 
   /// 创建房间，创建者自动成为房主与第一位成员。
   ///
+  /// [ttlMinutes] 为空时由服务端使用默认有效期，0 表示永久有效。
   /// 快照优先直传到 S3，服务端未启用直传时退回内联 JSON 上传。
   Future<RoomSession> create({
     required String nickname,
     required ScheduleSnapshot snapshot,
     required String pin,
+    int? ttlMinutes,
   }) async {
     _validatePin(pin);
     final uploadId = await _tryUploadSnapshot(snapshot);
@@ -53,16 +76,19 @@ class RoomService {
           'nickname': nickname,
           'snapshotUploadId': uploadId,
           'password': pin,
+          'ttlMinutes': ?ttlMinutes,
         });
         return _sessionFrom(body, nickname, pin);
-      } on ShareCodeException {
-        // 走下面的内联上传，由服务端给出最终结果或错误。
+      } on ShareCodeException catch (error) {
+        // 直传路径的存储侧失败才退回内联上传；业务拒绝原样抛给调用方。
+        if (!_canFallbackAfterDirect(error)) rethrow;
       }
     }
     final body = await _api.post('/api/v1/rooms', {
       'nickname': nickname,
       'snapshot': snapshot.toJson(),
       'password': pin,
+      'ttlMinutes': ?ttlMinutes,
     });
     return _sessionFrom(body, nickname, pin);
   }
@@ -88,8 +114,9 @@ class RoomService {
           'password': pin,
         });
         return _sessionFrom(body, nickname, pin);
-      } on ShareCodeException {
-        // 走下面的内联上传。
+      } on ShareCodeException catch (error) {
+        // 直传路径的存储侧失败才退回内联上传；业务拒绝原样抛给调用方。
+        if (!_canFallbackAfterDirect(error)) rethrow;
       }
     }
     final body = await _api.post('/api/v1/rooms/$normalized/members', {
@@ -138,8 +165,9 @@ class RoomService {
         await _hydrateRoom(body);
         final room = RoomInfo.fromJson(body);
         if (room != null) return room;
-      } on ShareCodeException {
+      } on ShareCodeException catch (error) {
         // 走下面的内联上传。
+        if (!_canFallbackAfterDirect(error)) rethrow;
       }
     }
     final body = await _api.put(
@@ -250,69 +278,63 @@ class RoomService {
     );
   }
 
-  /// 读取本机保存的房间身份。
-  Future<RoomSession?> loadSession() async {
+  /// 读取本机保存的全部房间；旧版单房间存档会自动转换成一个房间。
+  Future<RoomCollection> loadRooms() async {
     final prefs = await _prefs;
-    final key = _keyFor(sessionStorageKey);
-    final raw = prefs.getString(key);
-    if (raw == null || raw.isEmpty) return null;
-    try {
-      return RoomSession.fromJson(jsonDecode(raw));
-    } catch (_) {
-      return null;
+    final raw = prefs.getString(_keyFor(collectionStorageKey));
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final parsed = RoomCollection.fromJson(jsonDecode(raw));
+        if (parsed != null) return parsed;
+      } catch (_) {
+        // 新格式损坏时继续尝试旧版存档。
+      }
     }
+    return _loadLegacyRooms(prefs);
   }
 
-  Future<void> saveSession(RoomSession? session) async {
+  RoomCollection _loadLegacyRooms(SharedPreferences prefs) {
+    RoomSession? session;
+    final sessionRaw = prefs.getString(_keyFor(sessionStorageKey));
+    if (sessionRaw != null && sessionRaw.isNotEmpty) {
+      try {
+        session = RoomSession.fromJson(jsonDecode(sessionRaw));
+      } catch (_) {
+        session = null;
+      }
+    }
+    if (session == null) return const RoomCollection();
+    final rooms = <String, RoomInfo>{};
+    final cacheRaw = prefs.getString(_keyFor(cacheStorageKey));
+    if (cacheRaw != null && cacheRaw.isNotEmpty) {
+      try {
+        final cached = RoomInfo.fromJson(jsonDecode(cacheRaw));
+        if (cached != null && cached.code == session.code) {
+          rooms[session.code] = cached;
+        }
+      } catch (_) {
+        // 忽略损坏的旧缓存，会话身份仍保留。
+      }
+    }
+    return RoomCollection(
+      sessions: [session],
+      rooms: rooms,
+      activeCode: session.code,
+    );
+  }
+
+  /// 原子写回全部房间；空集合会清掉新键与旧版单房间键。
+  Future<void> saveRooms(RoomCollection collection) async {
     final prefs = await _prefs;
-    final key = _keyFor(sessionStorageKey);
-    if (session == null) {
+    final key = _keyFor(collectionStorageKey);
+    if (collection.sessions.isEmpty) {
       await prefs.remove(key);
-      return;
+    } else {
+      await prefs.setString(key, jsonEncode(collection.toJson()));
     }
-    await prefs.setString(key, jsonEncode(session.toJson()));
+    await prefs.remove(_keyFor(sessionStorageKey));
+    await prefs.remove(_keyFor(cacheStorageKey));
   }
-
-  /// 读取最后一次成功同步的房间内容。
-  ///
-  /// 房间过期后服务端已经没有数据，但成员刚才看到的内容不该立刻消失，
-  /// 所以本地留一份缓存，界面据此标注「已过期，显示的是某时的数据」。
-  Future<RoomInfo?> loadCachedRoom() async {
-    final prefs = await _prefs;
-    final key = _keyFor(cacheStorageKey);
-    final raw = prefs.getString(key);
-    if (raw == null || raw.isEmpty) return null;
-    try {
-      return RoomInfo.fromJson(jsonDecode(raw));
-    } catch (_) {
-      return null;
-    }
-  }
-
-  Future<void> saveCachedRoom(RoomInfo? room) async {
-    final prefs = await _prefs;
-    final key = _keyFor(cacheStorageKey);
-    if (room == null) {
-      await prefs.remove(key);
-      return;
-    }
-    await prefs.setString(key, jsonEncode(_roomToJson(room)));
-  }
-
-  Map<String, Object?> _roomToJson(RoomInfo room) => {
-    'code': room.code,
-    'expiresAt': room.expiresAt,
-    'ownerId': room.ownerId,
-    'members': [
-      for (final member in room.members)
-        {
-          'id': member.id,
-          'nickname': member.nickname,
-          'owner': member.isOwner,
-          'snapshot': member.snapshot.toJson(),
-        },
-    ],
-  };
 
   void dispose() => _api.dispose();
 }

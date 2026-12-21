@@ -118,6 +118,62 @@ Map<String, Object?> _expiredRoomCache({String code = '123456'}) {
   };
 }
 
+Map<String, Object?> _roomSessionJson({
+  required String code,
+  required String memberId,
+  required int expiresAt,
+  String pin = '1234',
+}) {
+  return {
+    'code': code,
+    'memberId': memberId,
+    'token': 'token-$memberId',
+    'nickname': '我',
+    'expiresAt': expiresAt,
+    'pin': pin,
+  };
+}
+
+Map<String, Object?> _roomInfoJson({
+  required String code,
+  required String ownerId,
+  required String ownerName,
+  required String friendId,
+  required String friendName,
+  required int expiresAt,
+}) {
+  return {
+    'code': code,
+    'expiresAt': expiresAt,
+    'ownerId': ownerId,
+    'members': [
+      {
+        'id': ownerId,
+        'nickname': ownerName,
+        'owner': true,
+        'snapshot': _snapshot(ownerName).toJson(),
+      },
+      {
+        'id': friendId,
+        'nickname': friendName,
+        'owner': false,
+        'snapshot': _snapshot(
+          friendName,
+          courses: const [
+            SnapshotCourse(
+              title: '线性代数',
+              dayIndex: 1,
+              startSection: 2,
+              sectionCount: 2,
+              weeks: [1, 2],
+            ),
+          ],
+        ).toJson(),
+      },
+    ],
+  };
+}
+
 ThemeData _theme(Brightness brightness) {
   final scheme = ColorScheme.fromSeed(
     seedColor: AppColors.primary,
@@ -157,6 +213,7 @@ Future<void> _pumpPage(
   List<SnapshotCourse>? peerCourses,
   bool expiredRoom = false,
   String expiredCode = '123456',
+  Map<String, Object?>? roomCollection,
 }) async {
   tester.view.physicalSize = size * 3;
   tester.view.devicePixelRatio = 3;
@@ -175,6 +232,8 @@ Future<void> _pumpPage(
       'share_room_cache::guest': jsonEncode(
         _expiredRoomCache(code: expiredCode),
       ),
+    if (roomCollection != null)
+      'share_room_collection::guest': jsonEncode(roomCollection),
   });
 
   final storage = _MemoryStorage()
@@ -311,6 +370,106 @@ void main() {
     );
     expect(codeRect.height, lessThan(50));
     expect(codeRect.width, lessThanOrEqualTo(360 - 32 - 36));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('已有房间时仍可新建和加入，并能切换本机保存的多个房间', (tester) async {
+    final futureAt =
+        DateTime.now().add(const Duration(hours: 2)).millisecondsSinceEpoch ~/
+        1000;
+    const firstCode = '11112222';
+    const secondCode = '33334444';
+    await _pumpPage(
+      tester,
+      roomCollection: {
+        'activeCode': firstCode,
+        'sessions': [
+          _roomSessionJson(
+            code: firstCode,
+            memberId: 'me-a',
+            expiresAt: futureAt,
+            pin: '1234',
+          ),
+          _roomSessionJson(
+            code: secondCode,
+            memberId: 'me-b',
+            expiresAt: 0,
+            pin: '5678',
+          ),
+        ],
+        'rooms': {
+          firstCode: _roomInfoJson(
+            code: firstCode,
+            ownerId: 'me-a',
+            ownerName: '我',
+            friendId: 'friend-a',
+            friendName: '小明',
+            expiresAt: futureAt,
+          ),
+          secondCode: _roomInfoJson(
+            code: secondCode,
+            ownerId: 'me-b',
+            ownerName: '我',
+            friendId: 'friend-b',
+            friendName: '小红',
+            expiresAt: 0,
+          ),
+        },
+      },
+    );
+
+    expect(find.byKey(const ValueKey('share-room-create')), findsOneWidget);
+    expect(find.byKey(const ValueKey('share-room-join')), findsOneWidget);
+    expect(
+      tester
+          .widget<ChoiceChip>(
+            find.byKey(const ValueKey('share-room-switch-$firstCode')),
+          )
+          .selected,
+      isTrue,
+    );
+    expect(find.text('小明'), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const ValueKey('share-room-switch-$secondCode')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      tester
+          .widget<ChoiceChip>(
+            find.byKey(const ValueKey('share-room-switch-$secondCode')),
+          )
+          .selected,
+      isTrue,
+    );
+    expect(find.text('小红'), findsOneWidget);
+    expect(find.text('永久有效'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    final prefs = await SharedPreferences.getInstance();
+    final stored =
+        jsonDecode(prefs.getString('share_room_collection::guest')!)
+            as Map<String, dynamic>;
+    expect(stored['activeCode'], secondCode);
+    expect((stored['sessions'] as List).length, 2);
+  });
+
+  testWidgets('创建房间弹窗可以选择永久有效', (tester) async {
+    await _pumpPage(tester);
+
+    await tester.tap(find.byKey(const ValueKey('share-room-create')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('share-create-pin')), findsOneWidget);
+    expect(find.byKey(const ValueKey('share-create-ttl')), findsOneWidget);
+    expect(find.text('12 小时'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('share-create-ttl')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('永久有效').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('永久有效'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

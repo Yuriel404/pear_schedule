@@ -55,13 +55,43 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
   final Set<String> _includedPeerIds = {};
   final Set<String> _includedRoomMemberIds = {};
 
-  RoomSession? _session;
-  RoomInfo? _room;
+  List<RoomSession> _sessions = const [];
+  Map<String, RoomInfo> _roomCaches = const {};
+  String? _activeCode;
+  final Set<String> _expiredRoomCodes = {};
   _RoomAction? _roomAction;
-  bool _roomExpired = false;
   String _roomMessage = '';
   DateTime? _lastSyncAt;
   Timer? _expiryTimer;
+
+  /// 本机最多保留的房间数；超出时优先丢弃最久未使用的房间。
+  static const int _maxSavedRooms = 8;
+
+  RoomSession? get _session {
+    final code = _activeCode;
+    if (code == null) return null;
+    for (final session in _sessions) {
+      if (session.code == code) return session;
+    }
+    return null;
+  }
+
+  RoomInfo? get _room => _activeCode == null ? null : _roomCaches[_activeCode];
+
+  RoomSession? _sessionByCode(String code) {
+    for (final session in _sessions) {
+      if (session.code == code) return session;
+    }
+    return null;
+  }
+
+  bool _isRoomExpired(RoomSession session, RoomInfo? room) =>
+      session.isExpired ||
+      (room?.isExpired ?? false) ||
+      _expiredRoomCodes.contains(session.code);
+
+  bool _isSessionExpired(RoomSession session) =>
+      _isRoomExpired(session, _roomCaches[session.code]);
 
   int _week = 1;
   int _initialWeek = 1;
@@ -97,7 +127,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
       unawaited(_handleReceived(code));
     });
     unawaited(_loadPeers());
-    unawaited(_restoreRoom());
+    unawaited(_restoreRooms());
     if (!AppScope.of(context).settings.collaborationNoticeDismissed) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -120,7 +150,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '房间快照暂存服务器，房间到期后自动删除。共同空闲在本机计算，'
+              '房间快照存于服务器，到期或解散后自动删除。共同空闲在本机计算，'
               '功能仍在早期，结果可能不准确。',
               style: TextStyle(
                 fontSize: 13.5,
@@ -186,9 +216,10 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
     _expiryTimer = null;
     setState(() {
       _peers = const [];
-      _session = null;
-      _room = null;
-      _roomExpired = false;
+      _sessions = const [];
+      _roomCaches = const {};
+      _activeCode = null;
+      _expiredRoomCodes.clear();
       _roomMessage = '';
       _roomAction = null;
       _busy = false;
@@ -198,7 +229,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
       _includedRoomMemberIds.clear();
     });
     unawaited(_loadPeers());
-    unawaited(_restoreRoom());
+    unawaited(_restoreRooms());
   }
 
   Future<void> _loadPeers() async {
@@ -221,36 +252,107 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
 
   void _syncExpiryTimer(RoomInfo? room) {
     _expiryTimer?.cancel();
-    if (room == null || room.expiresAt <= 0) return;
+    final code = _activeCode;
+    if (room == null || room.expiresAt <= 0 || code == null) return;
     final remaining = room.expiresAtTime!.difference(DateTime.now());
     if (remaining <= Duration.zero) return;
     _expiryTimer = Timer(remaining + const Duration(seconds: 1), () {
       if (!mounted) return;
-      setState(() => _roomExpired = true);
+      setState(() => _expiredRoomCodes.add(code));
     });
   }
 
   // ---------------------------------------------------------------- 房间
 
-  Future<void> _restoreRoom() async {
+  Iterable<String> _roomMemberIdsFor(
+    RoomSession? session,
+    RoomInfo? room,
+  ) sync* {
+    if (session == null || room == null) return;
+    for (final member in room.members) {
+      if (member.id != session.memberId) yield member.id;
+    }
+  }
+
+  List<RoomSession> _withSessionFirst(RoomSession session) {
+    return <RoomSession>[
+      session,
+      for (final item in _sessions)
+        if (item.code != session.code) item,
+    ].take(_maxSavedRooms).toList(growable: false);
+  }
+
+  Map<String, RoomInfo> _cachesForSessions(
+    List<RoomSession> sessions, {
+    String? dropCode,
+  }) {
+    final codes = {for (final session in sessions) session.code};
+    return {
+      for (final entry in _roomCaches.entries)
+        if (entry.key != dropCode && codes.contains(entry.key))
+          entry.key: entry.value,
+    };
+  }
+
+  Future<void> _persistRooms() {
+    return _rooms.saveRooms(
+      RoomCollection(
+        sessions: List.unmodifiable(_sessions),
+        rooms: Map.unmodifiable(_roomCaches),
+        activeCode: _activeCode,
+      ),
+    );
+  }
+
+  Future<void> _restoreRooms() async {
     final scope = _accountScope;
-    final session = await _rooms.loadSession();
-    final cached = await _rooms.loadCachedRoom();
+    final collection = await _rooms.loadRooms();
     if (!mounted || scope != _accountScope) return;
-    setState(() {
-      _session = session;
-      if (cached != null) {
-        _room = cached;
-        _includedRoomMemberIds.addAll(cached.members.map((m) => m.id));
+    final sessions = List<RoomSession>.of(collection.sessions);
+    final activeCode = collection.activeCode;
+    RoomSession? active;
+    for (final session in sessions) {
+      if (session.code == activeCode) {
+        active = session;
+        break;
       }
-      _roomExpired = cached?.isExpired ?? false;
+    }
+    final cached = activeCode == null ? null : collection.rooms[activeCode];
+    setState(() {
+      _sessions = sessions;
+      _roomCaches = Map<String, RoomInfo>.of(collection.rooms);
+      _activeCode = activeCode;
+      _expiredRoomCodes.clear();
+      _roomMessage = '';
+      _lastSyncAt = null;
+      _includedRoomMemberIds
+        ..clear()
+        ..addAll(_roomMemberIdsFor(active, cached));
     });
     _syncExpiryTimer(cached);
-    final expired =
-        _roomExpired ||
-        (cached?.isExpired ?? false) ||
-        (session?.isExpired ?? false);
-    if (session != null && !expired) {
+    if (active != null && !_isRoomExpired(active, cached)) {
+      await _refreshRoom(silent: true);
+    }
+  }
+
+  Future<void> _switchRoom(String code) async {
+    if (_roomAction != null || _activeCode == code) return;
+    final session = _sessionByCode(code);
+    if (session == null) return;
+    final cached = _roomCaches[code];
+    _expiryTimer?.cancel();
+    _expiryTimer = null;
+    setState(() {
+      _activeCode = code;
+      _roomMessage = '';
+      _lastSyncAt = null;
+      _includedRoomMemberIds
+        ..clear()
+        ..addAll(_roomMemberIdsFor(session, cached));
+    });
+    _syncExpiryTimer(cached);
+    await _persistRooms();
+    if (!_isRoomExpired(session, cached)) {
       await _refreshRoom(silent: true);
     }
   }
@@ -272,14 +374,14 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
       _toast('还没有课表，先同步一次');
       return;
     }
-    final pin = await showAppDialogBuilder<String>(
+    final input = await showAppDialogBuilder<_CreateRoomInput>(
       context: context,
       builder: (dialogContext) => _CreateRoomDialog(
         onCancel: () => Navigator.of(dialogContext).pop(),
         onCreate: (value) => Navigator.of(dialogContext).pop(value),
       ),
     );
-    if (pin == null || !mounted) return;
+    if (input == null || !mounted) return;
     setState(() {
       _roomAction = _RoomAction.create;
       _roomMessage = '';
@@ -288,16 +390,25 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
       final session = await _rooms.create(
         nickname: mine.displayOwner == '同学' ? '我' : mine.displayOwner,
         snapshot: mine,
-        pin: pin,
+        pin: input.pin,
+        ttlMinutes: input.ttlMinutes,
       );
-      await _rooms.saveSession(session);
       if (!mounted) return;
+      final nextSessions = _withSessionFirst(session);
+      final nextCaches = _cachesForSessions(
+        nextSessions,
+        dropCode: session.code,
+      );
       setState(() {
-        _session = session;
-        _roomExpired = false;
-        _room = null;
+        _sessions = nextSessions;
+        _roomCaches = nextCaches;
+        _activeCode = session.code;
+        _expiredRoomCodes.remove(session.code);
+        _roomMessage = '';
+        _lastSyncAt = null;
         _includedRoomMemberIds.clear();
       });
+      await _persistRooms();
       await _refreshRoom();
     } on ShareCodeException catch (error) {
       if (mounted) setState(() => _roomMessage = error.message);
@@ -325,6 +436,15 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
       ),
     );
     if (input == null || !mounted) return;
+    // 已经保存在本机的房间直接切换过去，不再重复加入占用第二个成员席位。
+    if (_sessionByCode(input.code) != null) {
+      final alreadyActive = _activeCode == input.code;
+      await _switchRoom(input.code);
+      if (mounted) {
+        _toast(alreadyActive ? '已经在该房间中' : '已切换到该房间');
+      }
+      return;
+    }
     setState(() {
       _roomAction = _RoomAction.join;
       _roomMessage = '';
@@ -336,14 +456,22 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
         snapshot: mine,
         pin: input.pin,
       );
-      await _rooms.saveSession(session);
       if (!mounted) return;
+      final nextSessions = _withSessionFirst(session);
+      final nextCaches = _cachesForSessions(
+        nextSessions,
+        dropCode: session.code,
+      );
       setState(() {
-        _session = session;
-        _roomExpired = false;
-        _room = null;
+        _sessions = nextSessions;
+        _roomCaches = nextCaches;
+        _activeCode = session.code;
+        _expiredRoomCodes.remove(session.code);
+        _roomMessage = '';
+        _lastSyncAt = null;
         _includedRoomMemberIds.clear();
       });
+      await _persistRooms();
       await _refreshRoom();
     } on ShareCodeException catch (error) {
       if (mounted) setState(() => _roomMessage = error.message);
@@ -355,6 +483,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
   Future<void> _refreshRoom({bool silent = false}) async {
     final session = _session;
     if (session == null) return;
+    final code = session.code;
     if (!silent && mounted) setState(() => _roomAction = _RoomAction.refresh);
     try {
       final room = await _rooms.fetch(
@@ -363,26 +492,30 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
         token: session.token,
       );
       if (!mounted) return;
+      if (_sessionByCode(code) == null) return;
+      final nextCaches = Map<String, RoomInfo>.of(_roomCaches)..[code] = room;
       setState(() {
-        _room = room;
-        _roomExpired = false;
-        _roomMessage = '';
-        _lastSyncAt = DateTime.now();
-        _includedRoomMemberIds.addAll(
-          room.members
-              .where((member) => member.id != session.memberId)
-              .map((member) => member.id),
-        );
+        _roomCaches = nextCaches;
+        _expiredRoomCodes.remove(code);
+        if (_activeCode == code) {
+          _roomMessage = '';
+          _lastSyncAt = DateTime.now();
+          _includedRoomMemberIds.addAll(
+            room.members
+                .where((member) => member.id != session.memberId)
+                .map((member) => member.id),
+          );
+        }
       });
-      _syncExpiryTimer(room);
-      await _rooms.saveCachedRoom(room);
+      if (_activeCode == code) _syncExpiryTimer(room);
+      await _persistRooms();
     } on ShareCodeException catch (error) {
       if (!mounted) return;
       setState(() {
         if (error.code == 'room_not_found') {
-          _roomExpired = true;
-          _roomMessage = '';
-        } else {
+          _expiredRoomCodes.add(code);
+          if (_activeCode == code) _roomMessage = '';
+        } else if (_activeCode == code) {
           _roomMessage = error.message;
         }
       });
@@ -396,6 +529,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
     final session = _session;
     final mine = _buildMine();
     if (session == null || mine == null) return;
+    final code = session.code;
     setState(() {
       _roomAction = _RoomAction.upload;
       _roomMessage = '';
@@ -405,17 +539,19 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
         session: session,
         snapshot: mine,
       );
-      if (!mounted) return;
+      if (!mounted || _sessionByCode(code) == null) return;
       setState(() {
-        _room = room;
-        _roomExpired = false;
-        _lastSyncAt = DateTime.now();
+        _roomCaches = {..._roomCaches, code: room};
+        _expiredRoomCodes.remove(code);
+        if (_activeCode == code) _lastSyncAt = DateTime.now();
       });
-      _syncExpiryTimer(room);
-      await _rooms.saveCachedRoom(room);
-      _toast('已更新我的课表');
+      if (_activeCode == code) _syncExpiryTimer(room);
+      await _persistRooms();
+      if (mounted && _activeCode == code) _toast('已更新我的课表');
     } on ShareCodeException catch (error) {
-      if (mounted) setState(() => _roomMessage = error.message);
+      if (mounted && _activeCode == code) {
+        setState(() => _roomMessage = error.message);
+      }
     } finally {
       if (mounted) setState(() => _roomAction = null);
     }
@@ -424,9 +560,9 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
   Future<void> _leaveRoom() async {
     final session = _session;
     if (session == null) return;
+    final code = session.code;
     final room = _room;
-    final expired =
-        _roomExpired || (room?.isExpired ?? false) || session.isExpired;
+    final expired = _isRoomExpired(session, room);
     final isOwner = room?.ownerId == session.memberId;
     final confirmed = await showAppDialog<bool>(
       context: context,
@@ -465,39 +601,72 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
       }
     } on ShareCodeException catch (error) {
       failure = error.message;
-    } finally {
-      await _rooms.saveSession(null);
-      await _rooms.saveCachedRoom(null);
     }
     if (!mounted) return;
+    final remaining = [
+      for (final item in _sessions)
+        if (item.code != code) item,
+    ];
+    final nextSession = remaining.isEmpty ? null : remaining.first;
+    final nextCaches = Map<String, RoomInfo>.of(_roomCaches)..remove(code);
+    final nextCached = nextSession == null
+        ? null
+        : nextCaches[nextSession.code];
     _expiryTimer?.cancel();
+    _expiryTimer = null;
     setState(() {
-      _session = null;
-      _room = null;
-      _roomExpired = false;
+      _sessions = remaining;
+      _roomCaches = nextCaches;
+      _activeCode = nextSession?.code;
+      _expiredRoomCodes.remove(code);
       _roomMessage = '';
       _roomAction = null;
-      _includedRoomMemberIds.clear();
       _lastSyncAt = null;
+      _includedRoomMemberIds
+        ..clear()
+        ..addAll(_roomMemberIdsFor(nextSession, nextCached));
     });
+    _syncExpiryTimer(nextCached);
+    await _persistRooms();
     if (failure != null) _toast(failure);
+    if (nextSession != null && !_isRoomExpired(nextSession, nextCached)) {
+      await _refreshRoom(silent: true);
+    }
   }
 
-  /// 房间过期后服务端已经不再保留它，直接清掉本机会话并新建房间。
+  /// 移除当前已过期的房间；还有其它房间时切到下一个，再打开新建房间弹窗。
   Future<void> _replaceExpiredRoom() async {
     if (_roomAction != null) return;
+    final code = _activeCode;
+    if (code == null) {
+      await _createRoom();
+      return;
+    }
     _expiryTimer?.cancel();
-    await _rooms.saveSession(null);
-    await _rooms.saveCachedRoom(null);
+    _expiryTimer = null;
+    final remaining = [
+      for (final item in _sessions)
+        if (item.code != code) item,
+    ];
+    final nextSession = remaining.isEmpty ? null : remaining.first;
+    final nextCaches = Map<String, RoomInfo>.of(_roomCaches)..remove(code);
+    final nextCached = nextSession == null
+        ? null
+        : nextCaches[nextSession.code];
     if (!mounted) return;
     setState(() {
-      _session = null;
-      _room = null;
-      _roomExpired = false;
+      _sessions = remaining;
+      _roomCaches = nextCaches;
+      _activeCode = nextSession?.code;
+      _expiredRoomCodes.remove(code);
       _roomMessage = '';
-      _includedRoomMemberIds.clear();
       _lastSyncAt = null;
+      _includedRoomMemberIds
+        ..clear()
+        ..addAll(_roomMemberIdsFor(nextSession, nextCached));
     });
+    _syncExpiryTimer(nextCached);
+    await _persistRooms();
     await _createRoom();
   }
 
@@ -1025,8 +1194,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
     }
 
     final room = _room;
-    final expired =
-        _roomExpired || (room?.isExpired ?? false) || session.isExpired;
+    final expired = _isRoomExpired(session, room);
     final owner = room?.ownerId == session.memberId;
     final refreshing =
         _roomAction == _RoomAction.refresh ||
@@ -1049,6 +1217,27 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (_sessions.length > 1) ...[
+            Wrap(
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.sm,
+              children: [
+                for (final item in _sessions)
+                  ChoiceChip(
+                    key: ValueKey('share-room-switch-${item.code}'),
+                    label: Text(_displayRoomCode(item.code)),
+                    selected: item.code == session.code,
+                    avatar: _isSessionExpired(item)
+                        ? const Icon(Icons.history_rounded, size: 16)
+                        : null,
+                    onSelected: _roomAction == null
+                        ? (_) => unawaited(_switchRoom(item.code))
+                        : null,
+                  ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.md),
+          ],
           _RoomCodeTiles(code: session.code, enabled: !expired),
           if (session.pin.isNotEmpty) ...[
             const SizedBox(height: AppSpacing.sm),
@@ -1089,15 +1278,38 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
           ],
           const SizedBox(height: AppSpacing.md),
           if (expired) ...[
-            FilledButton.icon(
-              key: const ValueKey('share-new-room'),
-              onPressed: _roomAction == null
-                  ? () => unawaited(_replaceExpiredRoom())
-                  : null,
-              icon: _roomAction == _RoomAction.create
-                  ? const _ButtonSpinner()
-                  : const Icon(Icons.add_rounded, size: 18),
-              label: Text(_roomAction == _RoomAction.create ? '创建中…' : '新建房间'),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.icon(
+                    key: const ValueKey('share-new-room'),
+                    onPressed: _roomAction == null
+                        ? () => unawaited(_replaceExpiredRoom())
+                        : null,
+                    icon: _roomAction == _RoomAction.create
+                        ? const _ButtonSpinner()
+                        : const Icon(Icons.add_rounded, size: 18),
+                    label: Text(
+                      _roomAction == _RoomAction.create ? '创建中…' : '新建房间',
+                    ),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('share-room-join'),
+                    onPressed: _roomAction == null
+                        ? () => unawaited(_joinRoom())
+                        : null,
+                    icon: _roomAction == _RoomAction.join
+                        ? const _ButtonSpinner()
+                        : const Icon(Icons.login_rounded, size: 18),
+                    label: Text(
+                      _roomAction == _RoomAction.join ? '加入中…' : '加入房间',
+                    ),
+                  ),
+                ),
+              ],
             ),
           ] else ...[
             Row(
@@ -1140,6 +1352,40 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
               label: Text(
                 _roomAction == _RoomAction.upload ? '正在更新…' : '更新我的课表',
               ),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('share-room-create'),
+                    onPressed: _roomAction == null
+                        ? () => unawaited(_createRoom())
+                        : null,
+                    icon: _roomAction == _RoomAction.create
+                        ? const _ButtonSpinner()
+                        : const Icon(Icons.add_rounded, size: 18),
+                    label: Text(
+                      _roomAction == _RoomAction.create ? '创建中…' : '新建房间',
+                    ),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('share-room-join'),
+                    onPressed: _roomAction == null
+                        ? () => unawaited(_joinRoom())
+                        : null,
+                    icon: _roomAction == _RoomAction.join
+                        ? const _ButtonSpinner()
+                        : const Icon(Icons.login_rounded, size: 18),
+                    label: Text(
+                      _roomAction == _RoomAction.join ? '加入中…' : '加入房间',
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
           if (_roomMessage.isNotEmpty) ...[
@@ -1199,9 +1445,12 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
       '${value.hour.toString().padLeft(2, '0')}:'
       '${value.minute.toString().padLeft(2, '0')}';
 
+  String _displayRoomCode(String code) =>
+      code.length == 8 ? '${code.substring(0, 4)} ${code.substring(4)}' : code;
+
   String _expiryLabel(RoomInfo room, bool expired) {
     final target = room.expiresAtTime;
-    if (target == null) return '';
+    if (target == null) return expired ? '' : '永久有效';
     final now = DateTime.now();
     final sameDay =
         target.year == now.year &&
@@ -1931,18 +2180,34 @@ class _JoinRoomDialogState extends State<_JoinRoomDialog> {
   }
 }
 
+class _CreateRoomInput {
+  const _CreateRoomInput({required this.pin, required this.ttlMinutes});
+
+  final String pin;
+  final int ttlMinutes;
+}
+
 class _CreateRoomDialog extends StatefulWidget {
   const _CreateRoomDialog({required this.onCancel, required this.onCreate});
 
   final VoidCallback onCancel;
-  final ValueChanged<String> onCreate;
+  final ValueChanged<_CreateRoomInput> onCreate;
 
   @override
   State<_CreateRoomDialog> createState() => _CreateRoomDialogState();
 }
 
 class _CreateRoomDialogState extends State<_CreateRoomDialog> {
+  static const List<({int minutes, String label})> _lifetimeOptions = [
+    (minutes: 720, label: '12 小时'),
+    (minutes: 1440, label: '1 天'),
+    (minutes: 10080, label: '7 天'),
+    (minutes: 43200, label: '30 天'),
+    (minutes: 0, label: '永久有效'),
+  ];
+
   final TextEditingController _pinController = TextEditingController();
+  int _ttlMinutes = 720;
 
   @override
   void dispose() {
@@ -1954,7 +2219,12 @@ class _CreateRoomDialogState extends State<_CreateRoomDialog> {
 
   void _submit() {
     if (!_pinValid) return;
-    widget.onCreate(_pinController.text.trim());
+    widget.onCreate(
+      _CreateRoomInput(
+        pin: _pinController.text.trim(),
+        ttlMinutes: _ttlMinutes,
+      ),
+    );
   }
 
   @override
@@ -1963,23 +2233,49 @@ class _CreateRoomDialogState extends State<_CreateRoomDialog> {
       title: '创建房间',
       icon: Icons.lock_outline_rounded,
       iconColor: AppColors.accentDeep(context),
-      content: TextField(
-        key: const ValueKey('share-create-pin'),
-        controller: _pinController,
-        autofocus: true,
-        keyboardType: TextInputType.number,
-        textInputAction: TextInputAction.done,
-        maxLength: 4,
-        obscureText: true,
-        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-        onChanged: (_) => setState(() {}),
-        onSubmitted: (_) => _submit(),
-        style: AppType.number.copyWith(fontSize: 20, letterSpacing: 4),
-        decoration: const InputDecoration(
-          labelText: '访问密码',
-          hintText: '4 位数字',
-          prefixIcon: Icon(Icons.lock_outline_rounded),
-        ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            key: const ValueKey('share-create-pin'),
+            controller: _pinController,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            textInputAction: TextInputAction.done,
+            maxLength: 4,
+            obscureText: true,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            onChanged: (_) => setState(() {}),
+            onSubmitted: (_) => _submit(),
+            style: AppType.number.copyWith(fontSize: 20, letterSpacing: 4),
+            decoration: const InputDecoration(
+              labelText: '访问密码',
+              hintText: '4 位数字',
+              prefixIcon: Icon(Icons.lock_outline_rounded),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          DropdownButtonFormField<int>(
+            key: const ValueKey('share-create-ttl'),
+            initialValue: _ttlMinutes,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: '有效期',
+              prefixIcon: Icon(Icons.schedule_rounded),
+            ),
+            items: [
+              for (final option in _lifetimeOptions)
+                DropdownMenuItem(
+                  value: option.minutes,
+                  child: Text(option.label),
+                ),
+            ],
+            onChanged: (value) {
+              if (value != null) setState(() => _ttlMinutes = value);
+            },
+          ),
+        ],
       ),
       actions: [
         AppDialogAction(label: '取消', onPressed: widget.onCancel),

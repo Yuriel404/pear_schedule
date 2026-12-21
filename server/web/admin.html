@@ -277,7 +277,7 @@
               <input id="icsTtlInput" type="number" min="1" max="1440">
             </div>
             <div class="field">
-              <label for="roomTtlInput">房间有效期（分钟，15 至 1440）</label>
+              <label for="roomTtlInput">默认房间有效期（分钟，15 至 1440）</label>
               <input id="roomTtlInput" type="number" min="15" max="1440">
             </div>
             <div class="field">
@@ -583,6 +583,7 @@ async function loadOverview() {
   renderCards('roomStatCards', [
     ['房间总数', rooms.rooms],
     ['有效中', rooms.active],
+    ['永久有效', rooms.permanent || 0],
     ['成员合计', rooms.members]
   ]);
   $('runtimeTable').innerHTML = `
@@ -922,7 +923,8 @@ async function loadRooms() {
   const pages = Math.max(1, Math.ceil(data.total / state.roomSize));
   $('roomPageLabel').textContent = '第 ' + state.roomPage + ' 页，共 ' + pages + ' 页，' + data.total + ' 个';
   $('roomSummary').textContent =
-    '房间 ' + data.stats.rooms + ' 个，有效 ' + data.stats.active + ' 个，成员合计 ' + data.stats.members + ' 人';
+    '房间 ' + data.stats.rooms + ' 个，有效 ' + data.stats.active + ' 个，永久 ' +
+    (data.stats.permanent || 0) + ' 个，成员合计 ' + data.stats.members + ' 人';
   if (!data.items.length) {
     $('roomsTable').innerHTML = '<p class="muted">没有记录。</p>';
     return;
@@ -939,7 +941,7 @@ async function loadRooms() {
           <td>${item.members}</td>
           <td>${escapeHtml(item.nicknames || '-')}</td>
           <td>${formatTime(item.createdAt)}</td>
-          <td>${formatTime(item.expiresAt)}</td>
+          <td>${item.expiresAt === 0 ? '永久' : formatTime(item.expiresAt)}</td>
           <td>${item.expired ? '<span class="tag expired">已过期</span>' : '<span class="tag">有效</span>'}</td>
           <td><button class="btn danger" data-room-delete="${escapeHtml(item.code)}">删除</button></td>
         </tr>`).join('')}

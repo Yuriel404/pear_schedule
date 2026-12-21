@@ -143,7 +143,7 @@ S3 内容存储首次启动的旧数据迁移扫描需要 `ListObjectsV2` 权限
 8 位数字房间号（显示时按 4+4 分组）+ 4 位数字访问密码（PIN），多人各自上传课表快照，客户端在本地算共同空闲：
 
 ```
-POST   /api/v1/rooms                              {"nickname":"","snapshot":{...},"password":"1234"}
+POST   /api/v1/rooms                              {"nickname":"","snapshot":{...},"password":"1234","ttlMinutes":720}
 POST   /api/v1/rooms/{code}/members               {"nickname":"","snapshot":{...},"password":"1234"}
 GET    /api/v1/rooms/{code}                       Header: X-Room-Member-Id, X-Room-Token
 PUT    /api/v1/rooms/{code}/members/{id}          {"token":"","snapshot":{...}}
@@ -152,6 +152,8 @@ DELETE /api/v1/rooms/{code}                       {"token":"","memberId":""}
 ```
 
 PIN 使用 bcrypt 哈希保存，旧的无 PIN 房间按原 TTL 自然过期。默认 12 小时有效、最多 12 人。房主可移除成员或解散；房主退出时房主身份转给最早加入的成员。
+
+创建房间时 `ttlMinutes` 可选：不传时沿用后台配置的默认有效期（15 至 1440 分钟）；传 `0` 表示永久有效，其它合法值为 15 至 43200 分钟（30 天）。永久房间以 `expires_at = 0` 保存，不参与过期清理和到期统计；已验证账号最多保留 3 个永久房间，匿名模式没有可信账号标识，沿用创建频率限制兜底。
 
 当前 `USER_CENTER_REQUIRED=false` 时房间使用 PIN 保护，房间号本身不能直接读取；若开启 OAuth，已验证请求按用户 ID 限流并叠加 IP 兜底。
 

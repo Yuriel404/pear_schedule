@@ -17,6 +17,7 @@ type roomSnapshotRequest struct {
 	Snapshot         room.Snapshot `json:"snapshot"`
 	SnapshotUploadID string        `json:"snapshotUploadId"`
 	Password         string        `json:"password"`
+	TTLMinutes       *int          `json:"ttlMinutes"`
 }
 
 // handleRoomUploadURL 为房间快照签发 S3 PUT 地址。
@@ -100,6 +101,10 @@ func roomError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "invalid_pin", "访问密码需为 4 位数字")
 	case errors.Is(err, room.ErrWrongPIN):
 		writeError(w, http.StatusForbidden, "wrong_pin", "房间号或密码不正确")
+	case errors.Is(err, room.ErrInvalidLifetime):
+		writeError(w, http.StatusBadRequest, "invalid_ttl", "房间有效期不合法")
+	case errors.Is(err, room.ErrPermanentLimit):
+		writeError(w, http.StatusConflict, "permanent_limit", "永久房间数量已达上限")
 	default:
 		writeError(w, http.StatusBadRequest, "room_failed", err.Error())
 	}
@@ -124,14 +129,22 @@ func (a *application) handleRoomCreate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_pin", "访问密码需为 4 位数字")
 		return
 	}
+	lifetime := room.LifetimeDefault
+	if request.TTLMinutes != nil {
+		lifetime = *request.TTLMinutes
+		if err := room.ValidateLifetimeMinutes(lifetime); err != nil {
+			roomError(w, err)
+			return
+		}
+	}
 	identity := identityOf(r)
 	created, err := func() (*room.Created, error) {
 		if id := strings.TrimSpace(request.SnapshotUploadID); id != "" {
-			return a.rooms.CreateFromUploadAs(r.Context(), request.Nickname, id,
-				identity.Subject, identity.StudentID, request.Password)
+			return a.rooms.CreateFromUploadAsWithLifetime(r.Context(), request.Nickname, id,
+				identity.Subject, identity.StudentID, request.Password, lifetime)
 		}
-		return a.rooms.CreateAs(request.Nickname, request.Snapshot,
-			identity.Subject, identity.StudentID, request.Password)
+		return a.rooms.CreateAsWithLifetime(request.Nickname, request.Snapshot,
+			identity.Subject, identity.StudentID, request.Password, lifetime)
 	}()
 	if err != nil {
 		roomError(w, err)

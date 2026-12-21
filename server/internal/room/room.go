@@ -30,6 +30,16 @@ const (
 	MaxSnapshotBytes = 256 << 10
 	MaxCourses       = 500
 	snapshotPrefix   = "snapshots/"
+
+	// LifetimeDefault 表示不指定有效期，沿用服务端默认的 RoomTTLMinutes。
+	LifetimeDefault = -1
+	// LifetimePermanent 表示永久有效，落库为 expires_at = 0。
+	LifetimePermanent  = 0
+	MinLifetimeMinutes = 15
+	MaxLifetimeMinutes = 30 * 24 * 60
+	// MaxPermanentPerUser 限制同一账号最多保留的永久房间数。
+	// 匿名模式下没有可信账号标识，由接口限流兜底。
+	MaxPermanentPerUser = 3
 )
 
 var (
@@ -47,6 +57,10 @@ var (
 	ErrInvalidPIN = errors.New("room: 访问密码需为 4 位数字")
 	// ErrWrongPIN 表示房间访问密码错误。
 	ErrWrongPIN = errors.New("room: 房间号或密码不正确")
+	// ErrInvalidLifetime 表示房间有效期不在服务端允许的范围内。
+	ErrInvalidLifetime = errors.New("room: 房间有效期不合法")
+	// ErrPermanentLimit 表示同一账号的永久房间数量已达上限。
+	ErrPermanentLimit = errors.New("room: 永久房间数量已达上限")
 )
 
 // Snapshot 是成员上传的课表快照，结构由客户端定义，服务端只做浅校验。
@@ -457,6 +471,23 @@ func isUniqueViolation(err error) bool {
 	return err != nil && strings.Contains(strings.ToUpper(err.Error()), "UNIQUE CONSTRAINT")
 }
 
+// isExpired 判断房间是否已过期；expires_at = 0 表示永久有效。
+func isExpired(expiresAt, now int64) bool {
+	return expiresAt > 0 && expiresAt <= now
+}
+
+// ValidateLifetimeMinutes 校验客户端指定的房间有效期。
+// 0 表示永久有效，正数范围为 15 分钟到 30 天。
+func ValidateLifetimeMinutes(minutes int) error {
+	if minutes == LifetimePermanent {
+		return nil
+	}
+	if minutes < MinLifetimeMinutes || minutes > MaxLifetimeMinutes {
+		return ErrInvalidLifetime
+	}
+	return nil
+}
+
 func randomRoomCode() (string, error) {
 	buffer := make([]byte, 4)
 	if _, err := rand.Read(buffer); err != nil {
@@ -537,7 +568,7 @@ func (s *Service) Create(nickname string, snapshot Snapshot) (*Created, error) {
 	if err != nil {
 		return nil, err
 	}
-	created, err := s.create(context.Background(), nickname, snapshotKey, "", "", "")
+	created, err := s.create(context.Background(), nickname, snapshotKey, "", "", "", LifetimeDefault)
 	if err != nil {
 		s.store.deleteSnapshot(context.Background(), snapshotKey)
 		return nil, err
@@ -547,8 +578,19 @@ func (s *Service) Create(nickname string, snapshot Snapshot) (*Created, error) {
 
 // CreateAs 新建带 4 位访问密码的房间，并记录已验证的创建者身份。
 func (s *Service) CreateAs(nickname string, snapshot Snapshot, userID, studentID, pin string) (*Created, error) {
+	return s.CreateAsWithLifetime(nickname, snapshot, userID, studentID, pin, LifetimeDefault)
+}
+
+// CreateAsWithLifetime 创建带访问密码的房间，并按 lifetimeMinutes 设置有效期：
+// LifetimeDefault 使用服务端默认值，0 表示永久有效，正数为分钟数。
+func (s *Service) CreateAsWithLifetime(nickname string, snapshot Snapshot, userID, studentID, pin string, lifetimeMinutes int) (*Created, error) {
 	if !ValidPIN(pin) {
 		return nil, ErrInvalidPIN
+	}
+	if lifetimeMinutes != LifetimeDefault {
+		if err := ValidateLifetimeMinutes(lifetimeMinutes); err != nil {
+			return nil, err
+		}
 	}
 	passwordHash, err := hashPIN(pin)
 	if err != nil {
@@ -565,7 +607,7 @@ func (s *Service) CreateAs(nickname string, snapshot Snapshot, userID, studentID
 	if err != nil {
 		return nil, err
 	}
-	created, err := s.create(context.Background(), nickname, snapshotKey, userID, studentID, passwordHash)
+	created, err := s.create(context.Background(), nickname, snapshotKey, userID, studentID, passwordHash, lifetimeMinutes)
 	if err != nil {
 		s.store.deleteSnapshot(context.Background(), snapshotKey)
 		return nil, err
@@ -579,7 +621,7 @@ func (s *Service) CreateFromUpload(ctx context.Context, nickname, uploadID strin
 	if err != nil {
 		return nil, err
 	}
-	created, err := s.create(ctx, nickname, key, "", "", "")
+	created, err := s.create(ctx, nickname, key, "", "", "", LifetimeDefault)
 	if err != nil {
 		s.store.deleteSnapshot(ctx, key)
 		return nil, err
@@ -589,8 +631,18 @@ func (s *Service) CreateFromUpload(ctx context.Context, nickname, uploadID strin
 
 // CreateFromUploadAs 与 CreateFromUpload 相同，同时保存 PIN 哈希和已验证的创建者身份。
 func (s *Service) CreateFromUploadAs(ctx context.Context, nickname, uploadID, userID, studentID, pin string) (*Created, error) {
+	return s.CreateFromUploadAsWithLifetime(ctx, nickname, uploadID, userID, studentID, pin, LifetimeDefault)
+}
+
+// CreateFromUploadAsWithLifetime 使用直传快照创建带 PIN 的房间，并指定有效期。
+func (s *Service) CreateFromUploadAsWithLifetime(ctx context.Context, nickname, uploadID, userID, studentID, pin string, lifetimeMinutes int) (*Created, error) {
 	if !ValidPIN(pin) {
 		return nil, ErrInvalidPIN
+	}
+	if lifetimeMinutes != LifetimeDefault {
+		if err := ValidateLifetimeMinutes(lifetimeMinutes); err != nil {
+			return nil, err
+		}
 	}
 	passwordHash, err := hashPIN(pin)
 	if err != nil {
@@ -600,7 +652,7 @@ func (s *Service) CreateFromUploadAs(ctx context.Context, nickname, uploadID, us
 	if err != nil {
 		return nil, err
 	}
-	created, err := s.create(ctx, nickname, key, userID, studentID, passwordHash)
+	created, err := s.create(ctx, nickname, key, userID, studentID, passwordHash, lifetimeMinutes)
 	if err != nil {
 		s.store.deleteSnapshot(ctx, key)
 		return nil, err
@@ -608,7 +660,7 @@ func (s *Service) CreateFromUploadAs(ctx context.Context, nickname, uploadID, us
 	return created, nil
 }
 
-func (s *Service) create(ctx context.Context, nickname, snapshotKey, userID, studentID, passwordHash string) (*Created, error) {
+func (s *Service) create(ctx context.Context, nickname, snapshotKey, userID, studentID, passwordHash string, lifetimeMinutes int) (*Created, error) {
 	nickname, err := normalizeNickname(nickname)
 	if err != nil {
 		return nil, err
@@ -622,7 +674,13 @@ func (s *Service) create(ctx context.Context, nickname, snapshotKey, userID, stu
 		return nil, err
 	}
 	now := time.Now()
-	expiresAt := now.Add(s.ttl()).Unix()
+	expiresAt := int64(0)
+	switch {
+	case lifetimeMinutes == LifetimeDefault:
+		expiresAt = now.Add(s.ttl()).Unix()
+	case lifetimeMinutes > 0:
+		expiresAt = now.Add(time.Duration(lifetimeMinutes) * time.Minute).Unix()
+	}
 	for attempt := 0; attempt < 40; attempt++ {
 		code, err := randomRoomCode()
 		if err != nil {
@@ -631,6 +689,20 @@ func (s *Service) create(ctx context.Context, nickname, snapshotKey, userID, stu
 		tx, err := s.store.db.BeginTx(ctx, nil)
 		if err != nil {
 			return nil, err
+		}
+		// 永久房间不自动清理，只对已验证账号按账号限制数量；匿名模式由接口限流兜底。
+		if expiresAt == 0 && userID != "" {
+			var permanent int
+			if err := tx.QueryRowContext(ctx,
+				`SELECT COUNT(*) FROM rooms WHERE owner_user_id = ? AND expires_at = 0`,
+				userID).Scan(&permanent); err != nil {
+				_ = tx.Rollback()
+				return nil, err
+			}
+			if permanent >= MaxPermanentPerUser {
+				_ = tx.Rollback()
+				return nil, ErrPermanentLimit
+			}
 		}
 		_, err = tx.ExecContext(ctx,
 			`INSERT INTO rooms (code, created_at, expires_at, owner_id, owner_user_id, owner_student_id, password_hash)
@@ -783,7 +855,7 @@ func (s *Service) join(ctx context.Context, code, nickname, snapshotKey, userID,
 		_ = tx.Rollback()
 		return nil, err
 	}
-	if expiresAt <= now.Unix() {
+	if isExpired(expiresAt, now.Unix()) {
 		_ = tx.Rollback()
 		_ = s.removeRoom(ctx, code)
 		return nil, ErrNotFound
@@ -865,7 +937,7 @@ func (s *Service) Get(code string) (*PublicRoom, error) {
 	if err != nil {
 		return nil, err
 	}
-	if expiresAt <= time.Now().Unix() {
+	if isExpired(expiresAt, time.Now().Unix()) {
 		_ = s.removeRoom(context.Background(), code)
 		return nil, ErrNotFound
 	}
@@ -886,7 +958,7 @@ func (s *Service) GetForMember(code, memberID, token string) (*PublicRoom, error
 	if err != nil {
 		return nil, err
 	}
-	if expiresAt <= time.Now().Unix() {
+	if isExpired(expiresAt, time.Now().Unix()) {
 		_ = s.removeRoom(context.Background(), code)
 		return nil, ErrNotFound
 	}
@@ -973,7 +1045,7 @@ func (s *Service) update(ctx context.Context, code, memberID, token string, nick
 		_ = tx.Rollback()
 		return nil, err
 	}
-	if expiresAt <= time.Now().Unix() {
+	if isExpired(expiresAt, time.Now().Unix()) {
 		_ = tx.Rollback()
 		_ = s.removeRoom(ctx, code)
 		return nil, ErrNotFound
@@ -1072,7 +1144,7 @@ func (s *Service) Leave(code, memberID, token string) error {
 		_ = tx.Rollback()
 		return err
 	}
-	if expiresAt <= time.Now().Unix() {
+	if isExpired(expiresAt, time.Now().Unix()) {
 		_ = tx.Rollback()
 		_ = s.removeRoom(ctx, code)
 		return ErrNotFound
@@ -1162,7 +1234,7 @@ func (s *Service) Kick(code, ownerID, token, targetID string) error {
 		_ = tx.Rollback()
 		return err
 	}
-	if expiresAt <= time.Now().Unix() {
+	if isExpired(expiresAt, time.Now().Unix()) {
 		_ = tx.Rollback()
 		_ = s.removeRoom(ctx, code)
 		return ErrNotFound
@@ -1334,7 +1406,7 @@ func (s *Service) DeleteIfExpired(code string) {
 	}
 	var expiresAt int64
 	err := s.store.db.QueryRow(`SELECT expires_at FROM rooms WHERE code = ?`, code).Scan(&expiresAt)
-	if err == nil && expiresAt <= time.Now().Unix() {
+	if err == nil && isExpired(expiresAt, time.Now().Unix()) {
 		_ = s.removeRoom(context.Background(), code)
 	}
 }
@@ -1342,7 +1414,7 @@ func (s *Service) DeleteIfExpired(code string) {
 // Purge 删除过期超过 grace 的房间。
 func (s *Service) Purge(grace time.Duration) int {
 	cutoff := time.Now().Add(-grace).Unix()
-	rows, err := s.store.db.Query(`SELECT code FROM rooms WHERE expires_at < ?`, cutoff)
+	rows, err := s.store.db.Query(`SELECT code FROM rooms WHERE expires_at > 0 AND expires_at < ?`, cutoff)
 	if err != nil {
 		return 0
 	}
@@ -1427,7 +1499,7 @@ func (s *Service) List(query string, offset, limit int) ([]Summary, int) {
 			&item.Members, &item.Nicknames); err != nil {
 			return []Summary{}, total
 		}
-		item.Expired = item.ExpiresAt <= now
+		item.Expired = isExpired(item.ExpiresAt, now)
 		items = append(items, item)
 	}
 	return items, total
@@ -1435,9 +1507,10 @@ func (s *Service) List(query string, offset, limit int) ([]Summary, int) {
 
 // Stats 返回房间概览。
 type Stats struct {
-	Rooms   int `json:"rooms"`
-	Members int `json:"members"`
-	Active  int `json:"active"`
+	Rooms     int `json:"rooms"`
+	Members   int `json:"members"`
+	Active    int `json:"active"`
+	Permanent int `json:"permanent"`
 }
 
 // Stats 统计房间数量。
@@ -1446,8 +1519,9 @@ func (s *Service) Stats() Stats {
 	err := s.store.db.QueryRow(`
 		SELECT (SELECT COUNT(*) FROM rooms),
 			(SELECT COUNT(*) FROM room_members),
-			(SELECT COUNT(*) FROM rooms WHERE expires_at > ?)`, time.Now().Unix()).
-		Scan(&out.Rooms, &out.Members, &out.Active)
+			(SELECT COUNT(*) FROM rooms WHERE expires_at = 0 OR expires_at > ?),
+			(SELECT COUNT(*) FROM rooms WHERE expires_at = 0)`, time.Now().Unix()).
+		Scan(&out.Rooms, &out.Members, &out.Active, &out.Permanent)
 	if err != nil {
 		return Stats{}
 	}

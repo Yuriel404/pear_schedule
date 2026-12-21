@@ -212,6 +212,116 @@ func TestExpiredRoomIsGone(t *testing.T) {
 	}
 }
 
+func TestCreateWithCustomLifetime(t *testing.T) {
+	service := newTestService(t, time.Hour)
+	before := time.Now()
+	created, err := service.CreateAsWithLifetime(
+		"我", sampleSnapshot("电机学"), "", "", "1234", 7*24*60,
+	)
+	if err != nil {
+		t.Fatalf("创建自定义有效期房间失败：%v", err)
+	}
+	want := before.Add(7 * 24 * time.Hour).Unix()
+	if diff := created.ExpiresAt - want; diff < -2 || diff > 2 {
+		t.Fatalf("有效期不符合预期：得到 %d，期望约 %d", created.ExpiresAt, want)
+	}
+	if created.Room.ExpiresAt != created.ExpiresAt {
+		t.Fatalf("房间视图与创建结果有效期不一致：%d != %d", created.Room.ExpiresAt, created.ExpiresAt)
+	}
+}
+
+func TestPermanentRoomSurvivesExpiryAndPurge(t *testing.T) {
+	// 默认 TTL 为负，永久房间仍应按 expires_at = 0 长期保留。
+	service := newTestService(t, -time.Minute)
+	created, err := service.CreateAsWithLifetime(
+		"我", sampleSnapshot("电机学"), "", "", "1234", LifetimePermanent,
+	)
+	if err != nil {
+		t.Fatalf("创建永久房间失败：%v", err)
+	}
+	if created.ExpiresAt != 0 || created.Room.ExpiresAt != 0 {
+		t.Fatalf("永久房间的 expiresAt 应为 0：%d / %d", created.ExpiresAt, created.Room.ExpiresAt)
+	}
+
+	service.DeleteIfExpired(created.Code)
+	if removed := service.Purge(0); removed != 0 {
+		t.Fatalf("永久房间不应被清理：%d", removed)
+	}
+	if removed := service.Purge(365 * 24 * time.Hour); removed != 0 {
+		t.Fatalf("永久房间不应被长期清理任务删除：%d", removed)
+	}
+	if _, err := service.Get(created.Code); err != nil {
+		t.Fatalf("永久房间无法读取：%v", err)
+	}
+	if _, err := service.GetForMember(created.Code, created.MemberID, created.Token); err != nil {
+		t.Fatalf("永久房间成员令牌读取失败：%v", err)
+	}
+	if _, err := service.JoinAs(
+		created.Code, "同学", sampleSnapshot("人工智能基础"), "", "", "1234",
+	); err != nil {
+		t.Fatalf("永久房间无法加入：%v", err)
+	}
+
+	stats := service.Stats()
+	if stats.Permanent != 1 || stats.Active < 1 {
+		t.Fatalf("永久房间统计不正确：%+v", stats)
+	}
+	items, total := service.List("", 0, 10)
+	if total != 1 || len(items) != 1 {
+		t.Fatalf("后台房间列表不正确：total=%d items=%+v", total, items)
+	}
+	if items[0].ExpiresAt != 0 || items[0].Expired {
+		t.Fatalf("后台应把永久房间标为有效：%+v", items[0])
+	}
+}
+
+func TestPermanentRoomQuotaPerUser(t *testing.T) {
+	service := newTestService(t, time.Hour)
+	created := make([]*Created, 0, MaxPermanentPerUser)
+	for index := 0; index < MaxPermanentPerUser; index++ {
+		item, err := service.CreateAsWithLifetime(
+			"我", sampleSnapshot("电机学"), "user-1", "20260001", "1234", LifetimePermanent,
+		)
+		if err != nil {
+			t.Fatalf("第 %d 个永久房间创建失败：%v", index+1, err)
+		}
+		created = append(created, item)
+	}
+	if _, err := service.CreateAsWithLifetime(
+		"我", sampleSnapshot("电机学"), "user-1", "20260001", "1234", LifetimePermanent,
+	); err != ErrPermanentLimit {
+		t.Fatalf("超出永久房间上限未被拒绝：%v", err)
+	}
+	if _, err := service.CreateAsWithLifetime(
+		"同学", sampleSnapshot("课"), "user-2", "20260002", "1234", LifetimePermanent,
+	); err != nil {
+		t.Fatalf("其他账号不应受该账号上限影响：%v", err)
+	}
+
+	first := created[0]
+	if err := service.Dissolve(first.Code, first.MemberID, first.Token); err != nil {
+		t.Fatalf("解散永久房间失败：%v", err)
+	}
+	if _, err := service.CreateAsWithLifetime(
+		"我", sampleSnapshot("电机学"), "user-1", "20260001", "1234", LifetimePermanent,
+	); err != nil {
+		t.Fatalf("解散后应释放永久房间名额：%v", err)
+	}
+}
+
+func TestValidateLifetimeMinutes(t *testing.T) {
+	for _, valid := range []int{LifetimePermanent, MinLifetimeMinutes, 720, MaxLifetimeMinutes} {
+		if err := ValidateLifetimeMinutes(valid); err != nil {
+			t.Fatalf("有效期 %d 应合法：%v", valid, err)
+		}
+	}
+	for _, invalid := range []int{-2, MinLifetimeMinutes - 1, MaxLifetimeMinutes + 1} {
+		if err := ValidateLifetimeMinutes(invalid); err != ErrInvalidLifetime {
+			t.Fatalf("有效期 %d 应被拒绝：%v", invalid, err)
+		}
+	}
+}
+
 func TestSnapshotValidation(t *testing.T) {
 	service := newTestService(t, time.Hour)
 	bad := sampleSnapshot("课")

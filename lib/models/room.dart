@@ -121,4 +121,75 @@ class RoomInfo {
       ],
     );
   }
+
+  Map<String, Object?> toJson() => {
+    'code': code,
+    'expiresAt': expiresAt,
+    'ownerId': ownerId,
+    'members': [
+      for (final member in members)
+        {
+          'id': member.id,
+          'nickname': member.nickname,
+          'owner': member.isOwner,
+          'snapshot': member.snapshot.toJson(),
+        },
+    ],
+  };
+}
+
+/// 本机保存的全部房间：多份会话、对应缓存与当前激活的房间号。
+///
+/// 同一时间只激活一个房间参与共同空闲计算；其它房间保留身份与最近一次同步
+/// 的内容，切换到它们时再按各自缓存显示并刷新。
+class RoomCollection {
+  const RoomCollection({
+    this.sessions = const [],
+    this.rooms = const {},
+    this.activeCode,
+  });
+
+  final List<RoomSession> sessions;
+  final Map<String, RoomInfo> rooms;
+  final String? activeCode;
+
+  static RoomCollection? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final rawSessions = raw['sessions'];
+    if (rawSessions is! List) return null;
+    final sessions = <RoomSession>[];
+    final codes = <String>{};
+    for (final item in rawSessions) {
+      final session = RoomSession.fromJson(item);
+      if (session == null || !codes.add(session.code)) continue;
+      sessions.add(session);
+    }
+    final rooms = <String, RoomInfo>{};
+    final rawRooms = raw['rooms'];
+    if (rawRooms is Map) {
+      for (final entry in rawRooms.entries) {
+        final code = entry.key.toString();
+        if (!codes.contains(code)) continue;
+        final room = RoomInfo.fromJson(entry.value);
+        if (room != null && room.code == code) rooms[code] = room;
+      }
+    }
+    final storedActive = raw['activeCode']?.toString();
+    final activeCode = storedActive != null && codes.contains(storedActive)
+        ? storedActive
+        : (sessions.isEmpty ? null : sessions.first.code);
+    return RoomCollection(
+      sessions: List.unmodifiable(sessions),
+      rooms: Map.unmodifiable(rooms),
+      activeCode: activeCode,
+    );
+  }
+
+  Map<String, Object?> toJson() => {
+    'activeCode': activeCode,
+    'sessions': [for (final session in sessions) session.toJson()],
+    'rooms': {
+      for (final entry in rooms.entries) entry.key: entry.value.toJson(),
+    },
+  };
 }
