@@ -135,16 +135,12 @@ class _ShareCodePageState extends State<ShareCodePage> {
     );
     final existing = <String>{
       for (final course in repository.customCourses)
-        '${course.dayIndex}|${course.startSection}|${course.sectionCount}|'
-            '${course.title.trim()}|${course.location.trim()}',
+        ShareSchedulePayload.importDedupKey(course),
     };
     var added = 0;
     var skipped = 0;
     for (final course in courses) {
-      final key =
-          '${course.dayIndex}|${course.startSection}|'
-          '${course.sectionCount}|${course.title.trim()}|'
-          '${course.location.trim()}';
+      final key = ShareSchedulePayload.importDedupKey(course);
       if (existing.contains(key)) {
         skipped++;
         continue;

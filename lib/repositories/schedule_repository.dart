@@ -217,6 +217,12 @@ class LocalScheduleRepository extends ScheduleRepository {
   /// `restore()` 时按落盘的规则版本判定，同步成功后由
   /// [_persistOnlineState] 清掉。
   bool _cacheNeedsResync = false;
+
+  /// 远程课表请求的代次。`useAccount` / `clearRemoteState` 会递增它，
+  /// 让换号前仍在途的同步结果作废，既不会把旧账号的课表写进新账号，
+  /// 也不会让旧请求占着 [_isRefreshing] 把新账号的同步挡在门外。
+  int _remoteEpoch = 0;
+
   @override
   Future<void> restore() async {
     if (_demoSession?.active ?? false) {
@@ -295,6 +301,10 @@ class LocalScheduleRepository extends ScheduleRepository {
     }
     final current = _accountKey;
     if (current == next) return;
+    // 换号（或首次归属）时作废在途的旧请求；clearRemoteState 会紧接着清缓存。
+    _remoteEpoch++;
+    _isRefreshing = false;
+    _lastError = null;
 
     final prefs = await _storage.open();
     if (current == null) {
@@ -371,6 +381,8 @@ class LocalScheduleRepository extends ScheduleRepository {
   /// 不在清除范围内，换回账号后仍可原样恢复。
   @override
   Future<void> clearRemoteState() async {
+    _remoteEpoch++;
+    _isRefreshing = false;
     _clearRemoteState();
     _lastError = null;
     if (!(_demoSession?.active ?? false)) {
@@ -384,12 +396,20 @@ class LocalScheduleRepository extends ScheduleRepository {
     if (_isRefreshing) return;
     _isRefreshing = true;
     _lastError = null;
+    final epoch = _remoteEpoch;
     notifyListeners();
     try {
-      await _refreshRemoteData(requestedTerm: semesterName, jitter: jitter);
+      await _refreshRemoteData(
+        requestedTerm: semesterName,
+        jitter: jitter,
+        epoch: epoch,
+      );
     } finally {
-      _isRefreshing = false;
-      notifyListeners();
+      // 换号后旧请求的收尾不能再动新账号的刷新状态。
+      if (epoch == _remoteEpoch) {
+        _isRefreshing = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -909,6 +929,7 @@ class LocalScheduleRepository extends ScheduleRepository {
   Future<void> _refreshRemoteData({
     String? requestedTerm,
     bool jitter = false,
+    required int epoch,
   }) async {
     final requestedSemester = requestedTerm ?? _semesterName;
 
@@ -917,10 +938,13 @@ class LocalScheduleRepository extends ScheduleRepository {
         semesterName: requestedSemester,
         jitter: jitter,
       );
+      // 换号 / 清缓存后返回的旧数据直接丢弃：迁移备注与落盘都不能碰新账号。
+      if (epoch != _remoteEpoch) return;
       // 换数据源后「8 字段快照」式的旧键会整体失配（标题多了分班后缀、节次
       // 精确化、周次变精确）。先把旧键搬到稳定键上，再回填备注，否则用户在
       // 旧版本里写过的备注与课程覆盖会整片看不见。
       await _migrateLegacyIdentities(result.courses);
+      if (epoch != _remoteEpoch) return;
 
       // 备注优先取“备注存档”，其次才是上一次的在线课表：这样即使远程缓存
       // 刚被清空过（换账号 / 换学期），用户写过的备注仍能回填到新课表上。
@@ -952,6 +976,7 @@ class LocalScheduleRepository extends ScheduleRepository {
       }).toList();
       await _persistOnlineState();
     } catch (error) {
+      if (epoch != _remoteEpoch) return;
       _lastError = error.toString().replaceFirst('Exception: ', '');
 
       return;

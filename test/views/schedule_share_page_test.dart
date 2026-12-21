@@ -163,14 +163,18 @@ Future<void> _pumpPage(
   addTearDown(tester.view.reset);
 
   SharedPreferences.setMockInitialValues({
-    'peer_schedule_snapshots': [
+    'peer_schedule_snapshots::guest': [
       for (final peer in peers)
         _snapshot(peer.owner, courses: peerCourses ?? peer.courses).encode(),
     ],
     if (expiredRoom)
-      'share_room_session': jsonEncode(_expiredRoomSession(code: expiredCode)),
+      'share_room_session::guest': jsonEncode(
+        _expiredRoomSession(code: expiredCode),
+      ),
     if (expiredRoom)
-      'share_room_cache': jsonEncode(_expiredRoomCache(code: expiredCode)),
+      'share_room_cache::guest': jsonEncode(
+        _expiredRoomCache(code: expiredCode),
+      ),
   });
 
   final storage = _MemoryStorage()
@@ -242,10 +246,7 @@ void main() {
       find.byKey(const ValueKey('share-join-code')),
       '12345678',
     );
-    await tester.enterText(
-      find.byKey(const ValueKey('share-join-pin')),
-      '123',
-    );
+    await tester.enterText(find.byKey(const ValueKey('share-join-pin')), '123');
     await tester.pump();
     expect(
       tester

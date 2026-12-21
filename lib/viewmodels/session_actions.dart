@@ -16,6 +16,7 @@ import '../services/exam_score_alerts.dart';
 import '../services/network_request_manager.dart';
 import '../services/account_center_controller.dart';
 import '../services/account_center_feature.dart';
+import '../services/account_scoped_storage.dart';
 
 class SessionActions extends ChangeNotifier {
   SessionActions(
@@ -88,6 +89,11 @@ class SessionActions extends ChangeNotifier {
   }
 
   Future<void> restoreCaches() async {
+    // 旧版协作存档不区分学号：在读取任何协作数据之前，先按“上次登录的学号”
+    // 一次性归入它的分档，避免后面被第一个打开协作页的账号误领。
+    if (!_account.isDemoSession) {
+      await migrateLegacyCollaborationStorage(_account.lastLoginStudentId);
+    }
     // 几份缓存互不依赖，并行读取可以少等几个往返。
     await Future.wait([
       _schedule.restore(),
@@ -296,6 +302,12 @@ class SessionActions extends ChangeNotifier {
                 _scores.hasScoresCache ||
                 _exams.hasExamsCache
           : previousStudentId != studentId;
+      // 旧版协作存档只有一份：在登录通知引发页面重读之前先归到原账号，
+      // 避免新账号的页面先读到空分档、迁移却发生在后面。
+      final legacyOwner = previousStudentId ?? studentId;
+      if (legacyOwner.isNotEmpty && legacyOwner != 'demo') {
+        await migrateLegacyCollaborationStorage(legacyOwner);
+      }
       final ok = continueSingleSession
           ? await _account.continueSingleSessionLogin(
               username: username,
@@ -333,6 +345,10 @@ class SessionActions extends ChangeNotifier {
         await _schedule.clearRemoteState();
         await _scores.clearRemoteState();
         await _exams.clearRemoteState();
+      }
+      if (_account.isDemoSession || changed) {
+        // 模拟成绩按学号分档，换号后要重新读取新账号那一份。
+        await _scoreSimulations?.restore();
       }
       if (generation != _generation) return false;
       final succeeded = await _refresh(
@@ -386,6 +402,13 @@ class SessionActions extends ChangeNotifier {
     _error = null;
     _setRunning(true);
     final generation = _generation;
+    // 登录成功会改写 lastLoginStudentId，换号判断必须在登录前取值。
+    final previousStudentId = _account.lastLoginStudentId;
+    if (previousStudentId != null &&
+        previousStudentId.isNotEmpty &&
+        previousStudentId != 'demo') {
+      await migrateLegacyCollaborationStorage(previousStudentId);
+    }
     try {
       final ok = await _account.completeQrLoginLogin();
       if (generation != _generation) {
@@ -399,7 +422,9 @@ class SessionActions extends ChangeNotifier {
       }
       final username = _account.savedUsername ?? '';
       final studentId = AccountRepository.studentIdOf(username);
-      final previousStudentId = _account.lastLoginStudentId;
+      if (previousStudentId == null || previousStudentId.isEmpty) {
+        await migrateLegacyCollaborationStorage(studentId);
+      }
       final changed = previousStudentId == null
           ? _schedule.hasLiveData ||
                 _scores.hasScoresCache ||
@@ -411,6 +436,7 @@ class SessionActions extends ChangeNotifier {
         await _schedule.clearRemoteState();
         await _scores.clearRemoteState();
         await _exams.clearRemoteState();
+        await _scoreSimulations?.restore();
       }
       if (generation != _generation) return false;
       final succeeded = await _refresh(

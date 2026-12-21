@@ -167,5 +167,48 @@ void main() {
       expect(restored.single.startSection, 4);
       expect(restored.single.sectionCount, 2);
     });
+
+    test('导入去重指纹包含周次：同一时段前后半学期的两段课不会被当成重复', () {
+      const firstHalf = CourseBlockData(
+        title: '大学物理',
+        location: 'II-101',
+        teacher: '张老师',
+        dayIndex: 0,
+        startSection: 0,
+        sectionCount: 2,
+        color: Color(0xFF2979FF),
+        activeWeeks: [1, 2, 3, 4],
+      );
+      const secondHalf = CourseBlockData(
+        title: '大学物理',
+        location: 'II-101',
+        teacher: '张老师',
+        dayIndex: 0,
+        startSection: 0,
+        sectionCount: 2,
+        color: Color(0xFF2979FF),
+        activeWeeks: [5, 6, 7, 8],
+      );
+      const sameAgain = CourseBlockData(
+        title: '大学物理',
+        location: 'II-101',
+        teacher: '张老师',
+        dayIndex: 0,
+        startSection: 0,
+        sectionCount: 2,
+        color: Color(0xFF2979FF),
+        activeWeeks: [4, 2, 1, 3],
+      );
+
+      expect(
+        ShareSchedulePayload.importDedupKey(firstHalf),
+        isNot(ShareSchedulePayload.importDedupKey(secondHalf)),
+      );
+      expect(
+        ShareSchedulePayload.importDedupKey(firstHalf),
+        ShareSchedulePayload.importDedupKey(sameAgain),
+        reason: '周次顺序不同不影响去重',
+      );
+    });
   });
 }

@@ -13,6 +13,7 @@ import '../app/runtime_support.dart';
 import '../data/schedule_data.dart';
 import '../models/room.dart';
 import '../models/schedule_snapshot.dart';
+import '../repositories/account_repository.dart';
 import '../services/ble_transfer_service.dart';
 import '../services/peer_schedule_service.dart';
 import '../services/room_service.dart';
@@ -39,9 +40,16 @@ class ScheduleSharePage extends StatefulWidget {
 }
 
 class _ScheduleSharePageState extends State<ScheduleSharePage> {
-  final PeerScheduleService _service = PeerScheduleService();
-  final RoomService _rooms = RoomService();
+  late final PeerScheduleService _service = PeerScheduleService(
+    accountKeyProvider: () => AppScope.of(context).account.lastLoginStudentId,
+  );
+  late final RoomService _rooms = RoomService(
+    accountKeyProvider: () => AppScope.of(context).account.lastLoginStudentId,
+  );
   final BleTransferService _ble = BleTransferService();
+
+  AccountRepository? _account;
+  String? _accountScope;
 
   List<ScheduleSnapshot> _peers = const [];
   final Set<String> _includedPeerIds = {};
@@ -73,6 +81,13 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final account = AppScope.of(context).account;
+    if (!identical(account, _account)) {
+      _account?.removeListener(_handleAccountChanged);
+      _account = account;
+      _accountScope = account.lastLoginStudentId;
+      account.addListener(_handleAccountChanged);
+    }
     if (_ready) return;
     _ready = true;
     final week = AppScope.of(context).schedule.selectedWeek;
@@ -151,6 +166,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
 
   @override
   void dispose() {
+    _account?.removeListener(_handleAccountChanged);
     _expiryTimer?.cancel();
     unawaited(_receiveSub?.cancel());
     unawaited(_ble.stopReceiving());
@@ -159,9 +175,36 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
     super.dispose();
   }
 
-  Future<void> _loadPeers() async {
-    final peers = await _service.loadAll();
+  /// 切换账号后协作数据必须整页换到新学号的那一份：房间身份、缓存房间和
+  /// 本机导入的同学课表都属于旧账号，不能继续显示，更不能把新课表传进旧房间。
+  void _handleAccountChanged() {
+    final next = _account?.lastLoginStudentId;
+    if (next == _accountScope) return;
+    _accountScope = next;
     if (!mounted) return;
+    _expiryTimer?.cancel();
+    _expiryTimer = null;
+    setState(() {
+      _peers = const [];
+      _session = null;
+      _room = null;
+      _roomExpired = false;
+      _roomMessage = '';
+      _roomAction = null;
+      _busy = false;
+      _lastSyncAt = null;
+      _selectionInitialized = false;
+      _includedPeerIds.clear();
+      _includedRoomMemberIds.clear();
+    });
+    unawaited(_loadPeers());
+    unawaited(_restoreRoom());
+  }
+
+  Future<void> _loadPeers() async {
+    final scope = _accountScope;
+    final peers = await _service.loadAll();
+    if (!mounted || scope != _accountScope) return;
     setState(() {
       _peers = peers;
       if (!_selectionInitialized) {
@@ -190,9 +233,10 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
   // ---------------------------------------------------------------- 房间
 
   Future<void> _restoreRoom() async {
+    final scope = _accountScope;
     final session = await _rooms.loadSession();
     final cached = await _rooms.loadCachedRoom();
-    if (!mounted) return;
+    if (!mounted || scope != _accountScope) return;
     setState(() {
       _session = session;
       if (cached != null) {
@@ -1796,11 +1840,11 @@ class _JoinRoomDialogState extends State<_JoinRoomDialog> {
     super.dispose();
   }
 
-  bool get _codeValid =>
-      RegExp(r'^\d{8}$').hasMatch(_codeController.text.replaceAll(RegExp(r'[\s-]+'), ''));
+  bool get _codeValid => RegExp(
+    r'^\d{8}$',
+  ).hasMatch(_codeController.text.replaceAll(RegExp(r'[\s-]+'), ''));
 
-  bool get _pinValid =>
-      RegExp(r'^\d{4}$').hasMatch(_pinController.text.trim());
+  bool get _pinValid => RegExp(r'^\d{4}$').hasMatch(_pinController.text.trim());
 
   void _submit() {
     if (!_codeValid || !_pinValid) return;
@@ -1888,10 +1932,7 @@ class _JoinRoomDialogState extends State<_JoinRoomDialog> {
 }
 
 class _CreateRoomDialog extends StatefulWidget {
-  const _CreateRoomDialog({
-    required this.onCancel,
-    required this.onCreate,
-  });
+  const _CreateRoomDialog({required this.onCancel, required this.onCreate});
 
   final VoidCallback onCancel;
   final ValueChanged<String> onCreate;
@@ -1909,8 +1950,7 @@ class _CreateRoomDialogState extends State<_CreateRoomDialog> {
     super.dispose();
   }
 
-  bool get _pinValid =>
-      RegExp(r'^\d{4}$').hasMatch(_pinController.text.trim());
+  bool get _pinValid => RegExp(r'^\d{4}$').hasMatch(_pinController.text.trim());
 
   void _submit() {
     if (!_pinValid) return;

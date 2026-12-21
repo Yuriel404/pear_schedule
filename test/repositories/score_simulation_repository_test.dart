@@ -69,7 +69,10 @@ void main() {
     // 存档语义完全不受开关影响。
     expect(repo.scoreFor('k1'), '95');
     expect(repo.hasAnySimulation, isTrue);
-    expect(prefs.getString(ScoreSimulationRepository.storageKey), contains('95'));
+    expect(
+      prefs.getString(ScoreSimulationRepository.storageKey),
+      contains('95'),
+    );
 
     // 新实例（模拟重启）总是回到「显示模拟」。
     final fresh = LocalScoreSimulationRepository(prefs);
@@ -152,5 +155,26 @@ void main() {
     repo.setScore('k1', '90');
     repo.setScore('k1', '');
     expect(repo.scoreFor('k1'), isNull);
+  });
+
+  test('按学号分档：换号后读不到上一个账号的模拟成绩', () async {
+    var owner = '20260001';
+    final scoped = LocalScoreSimulationRepository(
+      prefs,
+      accountKeyProvider: () => owner,
+    );
+    scoped.setScore('k1', '95');
+    await scoped.save();
+    expect(scoped.scoreFor('k1'), '95');
+
+    owner = '20260002';
+    await scoped.restore();
+    expect(scoped.scoreFor('k1'), isNull);
+    scoped.setScore('k1', '60');
+    await scoped.save();
+
+    owner = '20260001';
+    await scoped.restore();
+    expect(scoped.scoreFor('k1'), '95');
   });
 }

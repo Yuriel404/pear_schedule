@@ -60,6 +60,9 @@ class LocalScoresRepository extends ScoresRepository {
   CetScoreEntry? _cetScore;
   bool _isRefreshing = false;
   String? _lastError;
+
+  /// 远程请求代次；清缓存（换号）时递增，丢弃在途的旧账号结果。
+  int _remoteEpoch = 0;
   @override
   bool get hasScoresCache => _scores.isNotEmpty;
   @override
@@ -86,36 +89,48 @@ class LocalScoresRepository extends ScoresRepository {
     if (_isRefreshing) return;
     _isRefreshing = true;
     _lastError = null;
+    final epoch = _remoteEpoch;
     notifyListeners();
     try {
       final latest = await _service.fetchScores(jitter: jitter);
+      // 换号 / 清缓存后旧账号的成绩不能写进当前账号。
+      if (epoch != _remoteEpoch) return;
       // 教务返回空列表多半是会话异常 / 页面改版 / 参数被拒，不是“成绩被清空”。
       // 直接覆盖会让本地缓存凭空消失，因此保留旧数据并报错，等下次刷新。
       if (latest.isEmpty && _scores.isNotEmpty) {
         _lastError = '成绩查询返回空列表，已保留本地数据';
         return;
       }
-      _scores = latest;
+      CetScoreEntry? cet = _cetScore;
       if (includeCet) {
         if (spacing != null && !isGraduateAccount) {
           // 两次请求之间留出间隔（研究生没有四六级，不必等）。
           await Future<void>.delayed(spacing);
+          if (epoch != _remoteEpoch) return;
         }
-        _cetScore = isGraduateAccount
+        cet = isGraduateAccount
             ? null
             : await _service.fetchBestCetScore(jitter: jitter);
+        if (epoch != _remoteEpoch) return;
       }
+      _scores = latest;
+      if (includeCet) _cetScore = cet;
       await _persist();
     } catch (error) {
+      if (epoch != _remoteEpoch) return;
       _lastError = error.toString().replaceFirst('Exception: ', '');
     } finally {
-      _isRefreshing = false;
-      notifyListeners();
+      if (epoch == _remoteEpoch) {
+        _isRefreshing = false;
+        notifyListeners();
+      }
     }
   }
 
   @override
   Future<void> clearRemoteState() async {
+    _remoteEpoch++;
+    _isRefreshing = false;
     _scores = const [];
     _cetScore = null;
     _lastError = null;

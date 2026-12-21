@@ -99,6 +99,9 @@ class LocalExamsRepository extends ExamsRepository {
   List<ExamEntry> _customExams = const [];
   bool _isRefreshing = false;
   String? _lastError;
+
+  /// 远程请求代次；清缓存（换号）时递增，丢弃在途的旧账号结果。
+  int _remoteEpoch = 0;
   @override
   bool get hasExamsCache =>
       _remoteExams.isNotEmpty || _visibleCustom().isNotEmpty;
@@ -125,6 +128,7 @@ class LocalExamsRepository extends ExamsRepository {
     if (_isRefreshing) return;
     _isRefreshing = true;
     _lastError = null;
+    final epoch = _remoteEpoch;
     notifyListeners();
     final previous = _remoteExams;
     try {
@@ -134,6 +138,8 @@ class LocalExamsRepository extends ExamsRepository {
         semesterName: semesterName,
         jitter: jitter,
       );
+      // 换号 / 清缓存后旧账号的考试不能写进当前账号。
+      if (epoch != _remoteEpoch) return;
       final merged = mergeRetainedPastExams(
         previous: previous,
         latest: latest,
@@ -153,10 +159,13 @@ class LocalExamsRepository extends ExamsRepository {
       ];
       await _persist();
     } catch (error) {
+      if (epoch != _remoteEpoch) return;
       _lastError = error.toString().replaceFirst('Exception: ', '');
     } finally {
-      _isRefreshing = false;
-      notifyListeners();
+      if (epoch == _remoteEpoch) {
+        _isRefreshing = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -255,6 +264,8 @@ class LocalExamsRepository extends ExamsRepository {
   @override
   Future<void> clearRemoteState() async {
     // 只清教务来的：自建考试是用户自己写的，退出登录不该把它删掉。
+    _remoteEpoch++;
+    _isRefreshing = false;
     _remoteExams = const [];
     _lastError = null;
     if (!(_demoSession?.active ?? false)) {

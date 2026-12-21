@@ -18,6 +18,25 @@
 
 # v1.2.2（开发中）
 
+## 课表协作与换号隔离
+
+- 协作数据按学号分档：`peer_schedule_snapshots`（导入的同学课表）、
+  `share_room_session` / `share_room_cache`（房间身份与缓存）的键改为
+  `<base>::<学号>`，未登录用 `guest`。换号后新账号看不到旧账号的房间与同学课表，
+  也不会把新课表传进旧房间；换回原账号时数据仍在。旧版单份全局键在确定账号后
+  一次性迁入该学号并删除全局键（`account_scoped_storage.dart`）。
+- 课表页的叠加勾选 `visible_peer_ids` 仍是全局列表，但每次重读当前账号的同学
+  快照都会把不在当前分档里的 id 裁掉，换号后旧勾选不会叠到新账号课表上。
+- 模拟成绩 `score_simulations` 同样按学号分档；登录换号后重新 `restore()`，
+  不再把 A 的模拟分数显示在 B 的成绩页上。
+- 换号时在途的旧同步结果作废：课表 / 成绩 / 考试仓库新增请求代次，换号或清
+  远程缓存时递增；旧请求返回后不再写入当前账号，也不会占着 `_isRefreshing`
+  把新账号的刷新挡掉。
+- 二维码登录的换号判断此前在登录成功后才读 `lastLoginStudentId`（已是新学号），
+  现改为登录前记录，换号时才正确清远程缓存。
+- 分享码导入自定义课程的去重指纹加入周次（`ShareSchedulePayload.importDedupKey`）：
+  WakeUp 同一门课同一时段拆成前后半学期两段时，第二段不会再被误判为重复而丢掉。
+
 ## 云端账号（账号中心）暂时停用
 
 - 本版本用 `lib/services/account_center_feature.dart` 的 `kAccountCenterEnabled` 开关关闭

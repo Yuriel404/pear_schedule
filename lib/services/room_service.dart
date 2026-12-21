@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/room.dart';
 import '../models/schedule_snapshot.dart';
+import 'account_scoped_storage.dart';
 import 'share_api_client.dart';
 import 'share_service_base.dart';
 
@@ -14,12 +15,23 @@ import 'share_service_base.dart';
 /// 存活到房间过期。
 /// 共同空闲仍然在本地计算，服务端不下发任何「谁有空」的结论。
 class RoomService {
-  RoomService({ShareApiClient? api}) : _api = api ?? ShareApiClient();
+  RoomService({ShareApiClient? api, String? Function()? accountKeyProvider})
+    : _api = api ?? ShareApiClient(),
+      _accountKeyProvider = accountKeyProvider;
 
   final ShareApiClient _api;
+  final String? Function()? _accountKeyProvider;
 
-  static const String _sessionKey = 'share_room_session';
-  static const String _cacheKey = 'share_room_cache';
+  static const String sessionStorageKey = 'share_room_session';
+  static const String cacheStorageKey = 'share_room_cache';
+
+  /// 会话与缓存都按学号分区：换号后不能沿用上一个账号的房间身份，
+  /// 否则新账号会以旧账号的成员身份读取房间，甚至把新课表传到旧房间。
+  String _keyFor(String base) {
+    final provider = _accountKeyProvider;
+    if (provider == null) return base;
+    return accountScopedStorageKey(base, provider());
+  }
 
   bool get isAvailable => _api.isAvailable;
 
@@ -91,11 +103,7 @@ class RoomService {
   /// 读取房间全部成员与课表。
   ///
   /// 服务端要求成员 ID 与成员令牌，防止只凭房间号读取房间。
-  Future<RoomInfo> fetch(
-    String code, {
-    String? memberId,
-    String? token,
-  }) async {
+  Future<RoomInfo> fetch(String code, {String? memberId, String? token}) async {
     final headers = <String, String>{};
     if (memberId != null && memberId.isNotEmpty) {
       headers['X-Room-Member-Id'] = memberId;
@@ -152,7 +160,9 @@ class RoomService {
       final uploadId = ticket['uploadId']?.toString() ?? '';
       final uploadUrl = ticket['uploadUrl']?.toString() ?? '';
       final rawFields = ticket['fields'];
-      if (uploadId.isEmpty || uploadUrl.isEmpty || rawFields is! Map) return null;
+      if (uploadId.isEmpty || uploadUrl.isEmpty || rawFields is! Map) {
+        return null;
+      }
       final fields = <String, String>{
         for (final entry in rawFields.entries)
           entry.key.toString(): entry.value.toString(),
@@ -174,7 +184,8 @@ class RoomService {
     if (members is! List) return;
     await Future.wait([
       for (final member in members)
-        if (member is Map && (member['snapshotUrl']?.toString() ?? '').isNotEmpty)
+        if (member is Map &&
+            (member['snapshotUrl']?.toString() ?? '').isNotEmpty)
           () async {
             final snapshot = await _api.getJsonFromUrl(
               Uri.parse(member['snapshotUrl'].toString()),
@@ -242,7 +253,8 @@ class RoomService {
   /// 读取本机保存的房间身份。
   Future<RoomSession?> loadSession() async {
     final prefs = await _prefs;
-    final raw = prefs.getString(_sessionKey);
+    final key = _keyFor(sessionStorageKey);
+    final raw = prefs.getString(key);
     if (raw == null || raw.isEmpty) return null;
     try {
       return RoomSession.fromJson(jsonDecode(raw));
@@ -253,11 +265,12 @@ class RoomService {
 
   Future<void> saveSession(RoomSession? session) async {
     final prefs = await _prefs;
+    final key = _keyFor(sessionStorageKey);
     if (session == null) {
-      await prefs.remove(_sessionKey);
+      await prefs.remove(key);
       return;
     }
-    await prefs.setString(_sessionKey, jsonEncode(session.toJson()));
+    await prefs.setString(key, jsonEncode(session.toJson()));
   }
 
   /// 读取最后一次成功同步的房间内容。
@@ -266,7 +279,8 @@ class RoomService {
   /// 所以本地留一份缓存，界面据此标注「已过期，显示的是某时的数据」。
   Future<RoomInfo?> loadCachedRoom() async {
     final prefs = await _prefs;
-    final raw = prefs.getString(_cacheKey);
+    final key = _keyFor(cacheStorageKey);
+    final raw = prefs.getString(key);
     if (raw == null || raw.isEmpty) return null;
     try {
       return RoomInfo.fromJson(jsonDecode(raw));
@@ -277,11 +291,12 @@ class RoomService {
 
   Future<void> saveCachedRoom(RoomInfo? room) async {
     final prefs = await _prefs;
+    final key = _keyFor(cacheStorageKey);
     if (room == null) {
-      await prefs.remove(_cacheKey);
+      await prefs.remove(key);
       return;
     }
-    await prefs.setString(_cacheKey, jsonEncode(_roomToJson(room)));
+    await prefs.setString(key, jsonEncode(_roomToJson(room)));
   }
 
   Map<String, Object?> _roomToJson(RoomInfo room) => {

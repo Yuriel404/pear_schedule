@@ -24,6 +24,7 @@ import '../models/course_overlap_order.dart';
 import '../models/peer_overlay_course.dart';
 import '../models/schedule_row_height_mode.dart';
 import '../models/schedule_snapshot.dart';
+import '../repositories/account_repository.dart';
 import '../services/export_delivery.dart';
 import '../services/image_save_service.dart';
 import '../services/peer_schedule_service.dart';
@@ -71,7 +72,13 @@ class SchedulePage extends StatefulWidget {
 
 class _SchedulePageState extends State<SchedulePage> with RouteAware {
   late final ScheduleViewModel viewModel = AppScope.of(context).schedule;
-  final PeerScheduleService _peerService = PeerScheduleService();
+  late final PeerScheduleService _peerService = PeerScheduleService(
+    accountKeyProvider: () => AppScope.of(context).account.lastLoginStudentId,
+  );
+
+  AccountRepository? _account;
+  String? _accountScope;
+  int _peerLoadGeneration = 0;
 
   /// 本机保存的同学课表；为空表示还没用过协作功能，不显示叠加入口。
   List<ScheduleSnapshot> _peers = const [];
@@ -123,6 +130,10 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
     _weekPagerController = PageController(
       initialPage: viewModel.selectedWeek - ScheduleViewModel.minWeek,
     );
+    final account = AppScope.of(context).account;
+    _account = account;
+    _accountScope = account.lastLoginStudentId;
+    account.addListener(_onAccountChanged);
     viewModel.addListener(_onScheduleChanged);
     unawaited(ScreenshotWatch.instance.add(_handleScreenshot));
     unawaited(_reloadPeers());
@@ -211,10 +222,38 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
     unawaited(_reloadPeers());
   }
 
-  Future<void> _reloadPeers() async {
-    final peers = await _peerService.loadAll();
+  /// 切换账号后重新读取新学号的叠加同学课表，并清掉旧账号留下的叠加勾选。
+  void _onAccountChanged() {
+    final next = _account?.lastLoginStudentId;
+    if (next == _accountScope) return;
+    _accountScope = next;
     if (!mounted) return;
+    if (_peers.isNotEmpty) {
+      setState(() => _peers = const []);
+    }
+    unawaited(_reloadPeers());
+  }
+
+  Future<void> _reloadPeers() async {
+    final generation = ++_peerLoadGeneration;
+    final scope = _accountScope;
+    final peers = await _peerService.loadAll();
+    if (!mounted ||
+        generation != _peerLoadGeneration ||
+        scope != _accountScope) {
+      return;
+    }
     setState(() => _peers = peers);
+    final settings = AppScope.of(context).settings;
+    final available = {for (final peer in peers) peer.id};
+    final current = settings.visiblePeerIds;
+    final kept = [
+      for (final id in current)
+        if (available.contains(id)) id,
+    ];
+    if (kept.length != current.length) {
+      unawaited(settings.setVisiblePeerIds(kept));
+    }
   }
 
   /// 叠加层要画哪些课：只取当前勾选的同学、指定周有课的条目。
@@ -329,6 +368,7 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
 
   @override
   void dispose() {
+    _account?.removeListener(_onAccountChanged);
     viewModel.removeListener(_onScheduleChanged);
     _weekPagerController.dispose();
     _settings?.removeListener(_onSettingsChanged);

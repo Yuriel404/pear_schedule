@@ -213,6 +213,8 @@ class AppDependencies {
     scoreSimulationRepository = LocalScoreSimulationRepository(
       preferences,
       demoSession: demoSession,
+      // 模拟成绩按学号分档：共享设备换号后不显示上一个账号的模拟改动。
+      accountKeyProvider: () => account.lastLoginStudentId,
     );
     examsRepository = LocalExamsRepository(
       _api,

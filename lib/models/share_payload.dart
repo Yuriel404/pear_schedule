@@ -144,6 +144,17 @@ class ShareSchedulePayload {
     };
   }
 
+  /// 导入为自定义课程时判断“是否已经导入过”的指纹。
+  ///
+  /// 必须带周次：同一门课在同一时段可能拆成前后半学期、单双周等多段
+  /// （WakeUp 的课程块本来就是「星期 + 节次 + 周次范围」一条），
+  /// 只比时段与课名会把后一段当重复丢掉，导进来的课表缺半学期。
+  static String importDedupKey(CourseBlockData course) {
+    final weeks = course.activeWeeks.toSet().toList()..sort();
+    return '${course.dayIndex}|${course.startSection}|${course.sectionCount}|'
+        '${course.title.trim()}|${course.location.trim()}|${weeks.join(',')}';
+  }
+
   /// 转成本地课程块。
   ///
   /// [colorResolver] 只在载荷没有颜色（或颜色非法）时调用，用于按课程名

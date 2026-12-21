@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../services/account_scoped_storage.dart';
 import '../services/demo_session.dart';
 import '../services/preferences_service.dart';
 import 'repository.dart';
@@ -16,7 +17,7 @@ import 'repository.dart';
 /// pending 的值是 `String?`：非空表示覆盖，`null` 表示「撤销这一门的模拟」的墓碑，
 /// 这样即使某门课之前保存过模拟值，用户也能在本次运行里把它改回真实成绩。
 abstract class ScoreSimulationRepository extends Repository {
-  /// 存储键；清理页若要统计可复用。
+  /// 存储键前缀；实际键按学号分档（见 [accountScopedStorageKey]）。
   static const storageKey = 'score_simulations';
 
   /// 该课程身份当前生效的模拟分数；没有模拟（或本次已撤销）返回 null。
@@ -55,11 +56,27 @@ abstract class ScoreSimulationRepository extends Repository {
 }
 
 class LocalScoreSimulationRepository extends ScoreSimulationRepository {
-  LocalScoreSimulationRepository(this._storage, {DemoSession? demoSession})
-    : _demoSession = demoSession;
+  LocalScoreSimulationRepository(
+    this._storage, {
+    DemoSession? demoSession,
+    String? Function()? accountKeyProvider,
+  }) : _demoSession = demoSession,
+       _accountKeyProvider = accountKeyProvider;
 
   final PreferencesService _storage;
   final DemoSession? _demoSession;
+
+  /// 当前学号；按它分档存取，换号后不读取上一个账号的模拟成绩。
+  final String? Function()? _accountKeyProvider;
+
+  String get _storageKey {
+    final provider = _accountKeyProvider;
+    if (provider == null) return ScoreSimulationRepository.storageKey;
+    return accountScopedStorageKey(
+      ScoreSimulationRepository.storageKey,
+      provider(),
+    );
+  }
 
   final Map<String, String> _saved = <String, String>{};
   final Map<String, String?> _pending = <String, String?>{};
@@ -149,22 +166,18 @@ class LocalScoreSimulationRepository extends ScoreSimulationRepository {
     _pending.clear();
     _saved
       ..clear()
-      ..addAll(
-        _decode(_storage.getString(ScoreSimulationRepository.storageKey)),
-      );
+      ..addAll(_decode(_storage.getString(_storageKey)));
     notifyListeners();
   }
 
   Future<void> _persist() async {
     if (_demoSession?.active ?? false) return;
     final prefs = await _storage.open();
+    final key = _storageKey;
     if (_saved.isEmpty) {
-      await prefs.remove(ScoreSimulationRepository.storageKey);
+      await prefs.remove(key);
     } else {
-      await prefs.setString(
-        ScoreSimulationRepository.storageKey,
-        jsonEncode(_saved),
-      );
+      await prefs.setString(key, jsonEncode(_saved));
     }
   }
 

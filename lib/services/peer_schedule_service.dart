@@ -2,12 +2,28 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/course_block_data.dart';
 import '../models/schedule_snapshot.dart';
+import 'account_scoped_storage.dart';
 
 /// 同学课表快照的本地存取。
 ///
 /// 只存在本机：导入后不会上传，也不会回传给对方。删掉 App 数据即全部消失。
+///
+/// 存档按学号分区：同一台设备上换账号后，看不到上一个账号导入的同学课表，
+/// 换回原账号时它们仍然在。未注入 [accountKeyProvider] 时沿用旧的全局键
+/// （只用于不涉及账号的单元测试）。
 class PeerScheduleService {
-  static const String _storageKey = 'peer_schedule_snapshots';
+  PeerScheduleService({String? Function()? accountKeyProvider})
+    : _accountKeyProvider = accountKeyProvider;
+
+  static const String storageKey = 'peer_schedule_snapshots';
+
+  final String? Function()? _accountKeyProvider;
+
+  String get _storageKey {
+    final provider = _accountKeyProvider;
+    if (provider == null) return storageKey;
+    return accountScopedStorageKey(storageKey, provider());
+  }
 
   Future<SharedPreferences> get _prefs => SharedPreferences.getInstance();
 

@@ -56,8 +56,9 @@ http.Response directUnavailable() => http.Response(
   headers: {'content-type': 'application/json; charset=utf-8'},
 );
 
-RoomService build(MockClient client) =>
-    RoomService(api: ShareApiClient(client: client, baseUrl: baseUrl));
+RoomService build(MockClient client) => RoomService(
+  api: ShareApiClient(client: client, baseUrl: baseUrl),
+);
 
 void main() {
   setUp(() {
@@ -134,7 +135,8 @@ void main() {
           return http.Response(
             jsonEncode({
               'uploadId': 'f' * 32,
-              'uploadUrl': 'https://s3.example.com/snapshots/uploads/${'f' * 32}.json',
+              'uploadUrl':
+                  'https://s3.example.com/snapshots/uploads/${'f' * 32}.json',
               'fields': {
                 'key': 'base/content/rooms/snapshots/uploads/${'f' * 32}.json',
                 'Content-Type': 'application/json',
@@ -194,7 +196,8 @@ void main() {
                   'id': 'me',
                   'nickname': '我',
                   'owner': true,
-                  'snapshotUrl': 'https://s3.example.com/snapshots/me.json?X-Amz-Signature=x',
+                  'snapshotUrl':
+                      'https://s3.example.com/snapshots/me.json?X-Amz-Signature=x',
                 },
               ],
             }),
@@ -211,11 +214,7 @@ void main() {
       }),
     );
 
-    final room = await service.fetch(
-      '12345678',
-      memberId: 'me',
-      token: 'tok',
-    );
+    final room = await service.fetch('12345678', memberId: 'me', token: 'tok');
     expect(room.members.single.snapshot.courses.single.title, '离散数学');
   });
 
@@ -361,5 +360,50 @@ void main() {
     final cached = await service.loadCachedRoom();
     expect(cached?.code, '12345678');
     expect(cached?.members.single.snapshot.courses.single.title, '电机学');
+  });
+
+  test('房间会话与缓存按学号分档，换号不会沿用上一个账号的房间', () async {
+    var current = '20260001';
+    final first = RoomService(
+      api: ShareApiClient(
+        client: MockClient((request) async => http.Response('{}', 500)),
+        baseUrl: baseUrl,
+      ),
+      accountKeyProvider: () => current,
+    );
+    const session = RoomSession(
+      code: '12345678',
+      memberId: 'me-a',
+      token: 'tok-a',
+      nickname: '甲',
+      expiresAt: 1795760200,
+      pin: '7315',
+    );
+    await first.saveSession(session);
+    await first.saveCachedRoom(RoomInfo.fromJson(roomJson()));
+
+    current = '20260002';
+    expect(await first.loadSession(), isNull);
+    expect(await first.loadCachedRoom(), isNull);
+    await first.saveSession(
+      const RoomSession(
+        code: '87654321',
+        memberId: 'me-b',
+        token: 'tok-b',
+        nickname: '乙',
+        expiresAt: 1795760200,
+        pin: '1357',
+      ),
+    );
+
+    current = '20260001';
+    final restored = await first.loadSession();
+    expect(restored?.memberId, 'me-a');
+    expect(restored?.code, '12345678');
+    expect((await first.loadCachedRoom())?.code, '12345678');
+
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('share_room_session'), isNull);
+    expect(prefs.getString('share_room_cache'), isNull);
   });
 }
