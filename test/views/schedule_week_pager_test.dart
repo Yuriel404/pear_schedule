@@ -159,4 +159,50 @@ void main() {
     expect(find.text('非本周'), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('周次条锚定在顶部横条下方，弹出不改变页面布局，滑动后吸附切周', (tester) async {
+    final dependencies = await _pumpSchedule(
+      tester,
+      const Size(390, 800),
+      seed: {
+        'user_agreement_accepted': true,
+        'semester_start_date': _dateKey(start),
+      },
+    );
+    final schedule = dependencies.schedule;
+    final hero = find.byKey(const ValueKey('schedule-compact-hero'));
+    final pager = find.byKey(const ValueKey('schedule-week-pager'));
+    final heroBefore = tester.getRect(hero);
+    final pagerBefore = tester.getRect(pager);
+
+    await tester.tap(find.text('第 2 周').hitTestable());
+    await tester.pumpAndSettle();
+
+    final panel = find.byKey(const ValueKey('week-picker-panel'));
+    expect(panel, findsOneWidget);
+    final panelRect = tester.getRect(panel);
+    expect(panelRect.top, closeTo(heroBefore.bottom + 6, 1));
+    expect(panelRect.left, closeTo(heroBefore.left, 1));
+    expect(panelRect.width, closeTo(heroBefore.width, 1));
+    // Overlay 层不参与 Column 布局：课表区域与顶部横条原地不动。
+    expect(tester.getRect(hero), heroBefore);
+    expect(tester.getRect(pager), pagerBefore);
+
+    final pageView = find.descendant(
+      of: panel,
+      matching: find.byType(PageView),
+    );
+    final pageWidth = tester.getSize(pageView).width * 0.26;
+    await tester.drag(pageView, Offset(-pageWidth * 0.75, 0));
+    await tester.pump();
+    expect(tester.binding.hasScheduledFrame, isTrue);
+    await tester.pumpAndSettle();
+    expect(schedule.selectedWeek, 3);
+
+    // 点弹层外部关闭。
+    await tester.tapAt(const Offset(200, 700));
+    await tester.pumpAndSettle();
+    expect(panel, findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }

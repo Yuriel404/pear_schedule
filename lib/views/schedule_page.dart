@@ -87,6 +87,11 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
   /// 宽屏右侧上下文面板是否展开。
   bool _contextPanelVisible = true;
 
+  /// 周次选择条的锚定浮层：贴在顶部横条下方，不占页面布局。
+  final OverlayPortalController _weekPickerController =
+      OverlayPortalController();
+  bool _weekPickerOpen = false;
+
   /// 当前选中的课程（右侧面板显示课程详情）；为空时显示今日概览。
   CourseBlockData? _selectedCourse;
 
@@ -868,12 +873,9 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
               child: WeekSelector(
                 compact: true,
                 value: viewModel.selectedWeek,
-                minWeek: ScheduleViewModel.minWeek,
-                maxWeek: ScheduleViewModel.maxWeek,
                 currentWeek: viewModel.currentWeek,
-                onChanged: showLoginHint
-                    ? null
-                    : (week) => _changeWeek(week - viewModel.selectedWeek),
+                expanded: _weekPickerOpen,
+                onTap: showLoginHint ? null : _toggleWeekPicker,
               ),
             ),
           ),
@@ -959,12 +961,9 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
             // 工具条是普通浅色表面，不能沿用 Hero 的白字，否则白底白字。
             foreground: AppColors.textPrimary(context),
             value: viewModel.selectedWeek,
-            minWeek: ScheduleViewModel.minWeek,
-            maxWeek: ScheduleViewModel.maxWeek,
             currentWeek: viewModel.currentWeek,
-            onChanged: showLoginHint
-                ? null
-                : (week) => _changeWeek(week - viewModel.selectedWeek),
+            expanded: _weekPickerOpen,
+            onTap: showLoginHint ? null : _toggleWeekPicker,
           ),
         ),
       ),
@@ -1512,6 +1511,86 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
     AppToast.show(context, message);
   }
 
+  void _toggleWeekPicker() {
+    if (_weekPickerOpen) {
+      _closeWeekPicker();
+      return;
+    }
+    _weekPickerController.show();
+    setState(() => _weekPickerOpen = true);
+  }
+
+  void _closeWeekPicker() {
+    if (!_weekPickerOpen) return;
+    _weekPickerController.hide();
+    if (mounted) setState(() => _weekPickerOpen = false);
+  }
+
+  void _selectWeekFromPicker(int week) {
+    final delta = week - viewModel.selectedWeek;
+    if (delta == 0) return;
+    _changeWeek(delta);
+  }
+
+  /// 周次横条的锚定浮层。
+  ///
+  /// 用 [OverlayPortal.overlayChildLayoutBuilder] 拿顶部横条在 Overlay 内的
+  /// 实际矩形，浮层贴在它的下边缘；Overlay 不参与 Column 布局，因此弹出
+  /// 与收起都不会推动课表、提示条等任何组件。
+  Widget _buildWeekPickerOverlay(
+    BuildContext overlayContext,
+    OverlayChildLayoutInfo info,
+  ) {
+    final headerRect = MatrixUtils.transformRect(
+      info.childPaintTransform,
+      Offset.zero & info.childSize,
+    );
+    const margin = 4.0;
+    const gap = 6.0;
+    final overlaySize = info.overlaySize;
+    final availableWidth = math.max(0.0, overlaySize.width - margin * 2);
+    final width = math
+        .min(headerRect.width, 420.0)
+        .clamp(0.0, availableWidth)
+        .toDouble();
+    final minLeft = math.min(margin, overlaySize.width - width);
+    final maxLeft = math.max(minLeft, overlaySize.width - width - margin);
+    final rawLeft = headerRect.left + (headerRect.width - width) / 2;
+    final left = rawLeft.clamp(minLeft, maxLeft).toDouble();
+    final top = (headerRect.bottom + gap)
+        .clamp(0.0, math.max(0.0, overlaySize.height - 64.0))
+        .toDouble();
+    return Positioned.fill(
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _closeWeekPicker,
+            ),
+          ),
+          Positioned(
+            left: left,
+            top: top,
+            width: width,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {},
+              child: WeekPickerPanel(
+                initialWeek: viewModel.selectedWeek,
+                currentWeek: viewModel.currentWeek,
+                minWeek: ScheduleViewModel.minWeek,
+                maxWeek: ScheduleViewModel.maxWeek,
+                onSelected: _selectWeekFromPicker,
+                onClose: _closeWeekPicker,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _changeWeek(int delta) {
     if (delta == 0) {
       return;
@@ -1809,27 +1888,31 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                     padding: EdgeInsets.symmetric(
                       horizontal: useWideHeader ? 0 : (compact ? 4 : 8),
                     ),
-                    child: useWideHeader
-                        ? _buildWideToolbar(
-                            context,
-                            showLoginHint: showLoginHint,
-                            hasCachedOnlineSchedule: hasCachedOnlineSchedule,
-                          )
-                        : _buildCompactHero(
-                            context,
-                            compact: compact,
-                            showLoginHint: showLoginHint,
-                            hasCachedOnlineSchedule: hasCachedOnlineSchedule,
-                            showBackToCurrentWeek: showBackToCurrentWeek,
-                            onBackToCurrentWeek: () {
-                              HapticFeedback.selectionClick();
-                              viewModel.jumpToCurrentWeek();
-                              AppScope.of(context).diagnostics.addAction(
-                                '回到本周',
-                                detail: '第 ${viewModel.currentWeek} 周',
-                              );
-                            },
-                          ),
+                    child: OverlayPortal.overlayChildLayoutBuilder(
+                      controller: _weekPickerController,
+                      overlayChildBuilder: _buildWeekPickerOverlay,
+                      child: useWideHeader
+                          ? _buildWideToolbar(
+                              context,
+                              showLoginHint: showLoginHint,
+                              hasCachedOnlineSchedule: hasCachedOnlineSchedule,
+                            )
+                          : _buildCompactHero(
+                              context,
+                              compact: compact,
+                              showLoginHint: showLoginHint,
+                              hasCachedOnlineSchedule: hasCachedOnlineSchedule,
+                              showBackToCurrentWeek: showBackToCurrentWeek,
+                              onBackToCurrentWeek: () {
+                                HapticFeedback.selectionClick();
+                                viewModel.jumpToCurrentWeek();
+                                AppScope.of(context).diagnostics.addAction(
+                                  '回到本周',
+                                  detail: '第 ${viewModel.currentWeek} 周',
+                                );
+                              },
+                            ),
+                    ),
                   ),
                   if (!viewModel.hasSemesterStartDate)
                     Padding(
