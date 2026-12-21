@@ -10,16 +10,18 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     late Future<ConsentDocumentResult?> result;
-    await tester.pumpWidget(_host((context) {
-      result = showConsentDocumentPage(
-        context,
-        title: '测试功能免责声明',
-        subtitle: '请完整阅读后继续',
-        content: _longDisclaimer,
-        allowDontRemind: true,
-        dontRemindDescription: '下次进入直接使用',
-      );
-    }));
+    await tester.pumpWidget(
+      _host((context) {
+        result = showConsentDocumentPage(
+          context,
+          title: '测试功能免责声明',
+          subtitle: '请完整阅读后继续',
+          content: _longDisclaimer,
+          allowDontRemind: true,
+          dontRemindDescription: '下次进入直接使用',
+        );
+      }),
+    );
 
     await tester.tap(find.text('打开声明'));
     await tester.pumpAndSettle();
@@ -53,16 +55,45 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('指定 acceptWait 后无需滚动，等待结束才解锁', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ConsentDocumentPage(
+          title: '测试声明',
+          content: _longDisclaimer,
+          acceptWait: const Duration(seconds: 3),
+        ),
+      ),
+    );
+
+    expect(find.text('3 秒后可继续'), findsOneWidget);
+    expect(_acceptButton(tester).onPressed, isNull);
+
+    await tester.pump(const Duration(milliseconds: 2999));
+    expect(find.text('1 秒后可继续'), findsOneWidget);
+    expect(_acceptButton(tester).onPressed, isNull, reason: '等待未满 3 秒时仍禁用');
+
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(
+      _acceptButton(tester).onPressed,
+      isNotNull,
+      reason: '等待满 3 秒即解锁，无需滚动到底',
+    );
+    expect(find.textContaining('秒后可继续'), findsNothing);
+  });
+
   testWidgets('不同意时返回拒绝结果', (tester) async {
     late Future<ConsentDocumentResult?> result;
-    await tester.pumpWidget(_host((context) {
-      result = showConsentDocumentPage(
-        context,
-        title: '测试声明',
-        content: '正文',
-        declineLabel: '暂不使用',
-      );
-    }));
+    await tester.pumpWidget(
+      _host((context) {
+        result = showConsentDocumentPage(
+          context,
+          title: '测试声明',
+          content: '正文',
+          declineLabel: '暂不使用',
+        );
+      }),
+    );
 
     await tester.tap(find.text('打开声明'));
     await tester.pumpAndSettle();
@@ -76,13 +107,11 @@ void main() {
 
   testWidgets('关闭按钮等价于不同意，返回 null', (tester) async {
     late Future<ConsentDocumentResult?> result;
-    await tester.pumpWidget(_host((context) {
-      result = showConsentDocumentPage(
-        context,
-        title: '测试声明',
-        content: '正文',
-      );
-    }));
+    await tester.pumpWidget(
+      _host((context) {
+        result = showConsentDocumentPage(context, title: '测试声明', content: '正文');
+      }),
+    );
 
     await tester.tap(find.text('打开声明'));
     await tester.pumpAndSettle();
