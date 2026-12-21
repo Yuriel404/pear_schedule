@@ -2275,9 +2275,10 @@ class _SchedulePlaceholder extends StatelessWidget {
   }
 }
 
-/// 姓名学号整块可点的身份标识：眼睛在左、文字在右。
+/// 姓名学号整块可点的身份标识：文字在左、眼睛在右。
 ///
-/// 点击区域覆盖眼睛图标与整段姓名学号，不再只让那个十几像素的小图标响应。
+/// 点击区域覆盖眼睛图标与整段姓名学号；眼睛放在文字右侧，姓名文字与上方
+/// 学期文字共用同一个左边缘，不会因为图标占位而错开。
 class _StudentIdentityButton extends StatelessWidget {
   const _StudentIdentityButton({
     required this.text,
@@ -2312,20 +2313,12 @@ class _StudentIdentityButton extends StatelessWidget {
             borderRadius: BorderRadius.circular(compact ? 6 : 8),
             child: Padding(
               padding: EdgeInsets.symmetric(
-                horizontal: compact ? 4 : 6,
+                horizontal: compact ? 0 : 2,
                 vertical: 5,
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(
-                    hidden
-                        ? Icons.visibility_off_outlined
-                        : Icons.visibility_outlined,
-                    color: color,
-                    size: compact ? 14 : 16,
-                  ),
-                  const SizedBox(width: 4),
                   Flexible(
                     child: Text(
                       text,
@@ -2337,6 +2330,14 @@ class _StudentIdentityButton extends StatelessWidget {
                         height: 1.2,
                       ),
                     ),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(
+                    hidden
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined,
+                    color: color,
+                    size: compact ? 14 : 16,
                   ),
                 ],
               ),

@@ -93,18 +93,25 @@ void main() {
     expect(buttonRect.right, closeTo(heroRect.right, 0.6));
   });
 
-  testWidgets('姓名学号整块可点：眼睛在最左，点文字也能打码并询问是否永久隐藏', (tester) async {
+  testWidgets('学期与姓名左对齐，姓名学号整块可点', (tester) async {
     final dependencies = await _pumpSchedule(
       tester,
       const Size(360, 800),
       seed: {'student_name': '张三（2021123456）'},
     );
 
+    final title = find.text('本地自定义课表');
     final name = find.text('张三（2021123456）');
     final eye = find.byIcon(Icons.visibility_outlined);
+    expect(title, findsOneWidget);
     expect(name, findsOneWidget);
     expect(eye, findsOneWidget);
-    expect(tester.getCenter(eye).dx, lessThan(tester.getCenter(name).dx));
+    // 姓名文字与上方学期/标题共用一个左边缘，眼睛在姓名右侧。
+    expect(
+      tester.getTopLeft(name).dx,
+      closeTo(tester.getTopLeft(title).dx, 0.6),
+    );
+    expect(tester.getCenter(eye).dx, greaterThan(tester.getCenter(name).dx));
 
     // 点击文字（而非小眼睛）也要整个区域一起响应。
     await tester.tap(name);
@@ -167,7 +174,7 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('宽屏工具条：眼睛在姓名学号最左，点姓名也能打码', (tester) async {
+  testWidgets('宽屏工具条：眼睛在姓名学号右侧，点姓名也能打码', (tester) async {
     await _pumpSchedule(
       tester,
       const Size(1000, 800),
@@ -178,7 +185,7 @@ void main() {
     final eye = find.byIcon(Icons.visibility_outlined);
     expect(name, findsOneWidget);
     expect(eye, findsOneWidget);
-    expect(tester.getCenter(eye).dx, lessThan(tester.getCenter(name).dx));
+    expect(tester.getCenter(eye).dx, greaterThan(tester.getCenter(name).dx));
 
     await tester.tap(name);
     await tester.pumpAndSettle();
