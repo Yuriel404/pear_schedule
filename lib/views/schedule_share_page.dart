@@ -5,7 +5,9 @@ import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_dimens.dart';
 import '../app/app_scope.dart';
+import '../app/app_typography.dart';
 import '../app/course_color_shading.dart';
 import '../app/runtime_support.dart';
 import '../data/schedule_data.dart';
@@ -16,8 +18,13 @@ import '../services/peer_schedule_service.dart';
 import '../services/room_service.dart';
 import '../services/share_service_base.dart';
 import '../widgets/app_dialog.dart';
+import '../widgets/app_empty_state.dart';
+import '../widgets/app_section_card.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/common_free_grid.dart';
+
+/// 房间操作中的忙碌状态。按钮据此只在自己的动作上显示进度。
+enum _RoomAction { create, join, refresh, upload, leave, kick }
 
 /// 课表协作：几个人一起找共同空闲。
 ///
@@ -42,12 +49,14 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
 
   RoomSession? _session;
   RoomInfo? _room;
-  bool _roomBusy = false;
+  _RoomAction? _roomAction;
   bool _roomExpired = false;
   String _roomMessage = '';
   DateTime? _lastSyncAt;
+  Timer? _expiryTimer;
 
   int _week = 1;
+  int _initialWeek = 1;
   bool _ready = false;
   bool _busy = false;
   bool _selectionInitialized = false;
@@ -68,6 +77,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
     _ready = true;
     final week = AppScope.of(context).schedule.selectedWeek;
     _week = week < 1 ? 1 : week;
+    _initialWeek = _week;
     _receiveSub = _ble.onReceived.listen((code) {
       unawaited(_handleReceived(code));
     });
@@ -95,9 +105,8 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '这个功能还在早期阶段。房间里的课表快照会暂时保存在服务器上，'
-              '到期自动删除；共同空闲的计算仍在本机完成。\n\n'
-              '可能出现课表错位、共同空闲算不准、房间过期等情况，请谨慎依赖它安排时间。',
+              '房间快照暂存服务器，房间到期后自动删除。共同空闲在本机计算，'
+              '功能仍在早期，结果可能不准确。',
               style: TextStyle(
                 fontSize: 13.5,
                 height: 1.65,
@@ -142,6 +151,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
 
   @override
   void dispose() {
+    _expiryTimer?.cancel();
     unawaited(_receiveSub?.cancel());
     unawaited(_ble.stopReceiving());
     unawaited(_ble.dispose());
@@ -166,6 +176,17 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
 
   void _toast(String message) => AppToast.show(context, message);
 
+  void _syncExpiryTimer(RoomInfo? room) {
+    _expiryTimer?.cancel();
+    if (room == null || room.expiresAt <= 0) return;
+    final remaining = room.expiresAtTime!.difference(DateTime.now());
+    if (remaining <= Duration.zero) return;
+    _expiryTimer = Timer(remaining + const Duration(seconds: 1), () {
+      if (!mounted) return;
+      setState(() => _roomExpired = true);
+    });
+  }
+
   // ---------------------------------------------------------------- 房间
 
   Future<void> _restoreRoom() async {
@@ -180,7 +201,12 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
       }
       _roomExpired = cached?.isExpired ?? false;
     });
-    if (session != null && !(cached?.isExpired ?? false)) {
+    _syncExpiryTimer(cached);
+    final expired =
+        _roomExpired ||
+        (cached?.isExpired ?? false) ||
+        (session?.isExpired ?? false);
+    if (session != null && !expired) {
       await _refreshRoom(silent: true);
     }
   }
@@ -194,7 +220,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
 
   Future<void> _createRoom() async {
     if (!_rooms.isAvailable) {
-      _toast('分享服务未配置，暂时无法创建房间');
+      _toast('分享服务未配置，请稍后再创建房间');
       return;
     }
     final mine = _buildMine();
@@ -203,7 +229,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
       return;
     }
     setState(() {
-      _roomBusy = true;
+      _roomAction = _RoomAction.create;
       _roomMessage = '';
     });
     try {
@@ -223,13 +249,13 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
     } on ShareCodeException catch (error) {
       if (mounted) setState(() => _roomMessage = error.message);
     } finally {
-      if (mounted) setState(() => _roomBusy = false);
+      if (mounted) setState(() => _roomAction = null);
     }
   }
 
   Future<void> _joinRoom() async {
     if (!_rooms.isAvailable) {
-      _toast('分享服务未配置，暂时无法加入房间');
+      _toast('分享服务未配置，请稍后再加入房间');
       return;
     }
     final mine = _buildMine();
@@ -237,57 +263,23 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
       _toast('还没有课表，先同步一次');
       return;
     }
-    final codeController = TextEditingController();
-    final nicknameController = TextEditingController(
-      text: mine.displayOwner == '同学' ? '我' : mine.displayOwner,
-    );
-    final confirmed = await showAppDialog<bool>(
+    final input = await showAppDialogBuilder<_JoinRoomInput>(
       context: context,
-      icon: Icons.group_add_outlined,
-      title: '加入房间',
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextField(
-            controller: codeController,
-            keyboardType: TextInputType.number,
-            maxLength: 6,
-            decoration: const InputDecoration(
-              labelText: '6 位房间号',
-              hintText: '123456',
-            ),
-          ),
-          TextField(
-            controller: nicknameController,
-            maxLength: 20,
-            decoration: const InputDecoration(labelText: '昵称'),
-          ),
-        ],
+      builder: (dialogContext) => _JoinRoomDialog(
+        initialNickname: mine.displayOwner == '同学' ? '我' : mine.displayOwner,
+        onCancel: () => Navigator.of(dialogContext).pop(),
+        onJoin: (value) => Navigator.of(dialogContext).pop(value),
       ),
-      actions: [
-        AppDialogAction(
-          label: '取消',
-          onPressed: () => Navigator.of(context).pop(false),
-        ),
-        AppDialogAction(
-          label: '加入',
-          onPressed: () => Navigator.of(context).pop(true),
-        ),
-      ],
     );
-    final enteredCode = codeController.text.trim();
-    final enteredName = nicknameController.text.trim();
-    codeController.dispose();
-    nicknameController.dispose();
-    if (confirmed != true) return;
+    if (input == null || !mounted) return;
     setState(() {
-      _roomBusy = true;
+      _roomAction = _RoomAction.join;
       _roomMessage = '';
     });
     try {
       final session = await _rooms.join(
-        code: enteredCode,
-        nickname: enteredName.isEmpty ? '我' : enteredName,
+        code: input.code,
+        nickname: input.nickname,
         snapshot: mine,
       );
       await _rooms.saveSession(session);
@@ -302,14 +294,14 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
     } on ShareCodeException catch (error) {
       if (mounted) setState(() => _roomMessage = error.message);
     } finally {
-      if (mounted) setState(() => _roomBusy = false);
+      if (mounted) setState(() => _roomAction = null);
     }
   }
 
   Future<void> _refreshRoom({bool silent = false}) async {
     final session = _session;
     if (session == null) return;
-    if (!silent && mounted) setState(() => _roomBusy = true);
+    if (!silent && mounted) setState(() => _roomAction = _RoomAction.refresh);
     try {
       final room = await _rooms.fetch(session.code);
       if (!mounted) return;
@@ -324,19 +316,20 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
               .map((member) => member.id),
         );
       });
+      _syncExpiryTimer(room);
       await _rooms.saveCachedRoom(room);
     } on ShareCodeException catch (error) {
       if (!mounted) return;
       setState(() {
         if (error.code == 'room_not_found') {
           _roomExpired = true;
-          _roomMessage = '房间已过期，显示的是上次同步的内容';
+          _roomMessage = '';
         } else {
           _roomMessage = error.message;
         }
       });
     } finally {
-      if (mounted && !silent) setState(() => _roomBusy = false);
+      if (mounted && !silent) setState(() => _roomAction = null);
     }
   }
 
@@ -346,7 +339,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
     final mine = _buildMine();
     if (session == null || mine == null) return;
     setState(() {
-      _roomBusy = true;
+      _roomAction = _RoomAction.upload;
       _roomMessage = '';
     });
     try {
@@ -360,26 +353,34 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
         _roomExpired = false;
         _lastSyncAt = DateTime.now();
       });
+      _syncExpiryTimer(room);
       await _rooms.saveCachedRoom(room);
       _toast('已更新我的课表');
     } on ShareCodeException catch (error) {
       if (mounted) setState(() => _roomMessage = error.message);
     } finally {
-      if (mounted) setState(() => _roomBusy = false);
+      if (mounted) setState(() => _roomAction = null);
     }
   }
 
   Future<void> _leaveRoom() async {
     final session = _session;
     if (session == null) return;
-    final isOwner = _room?.ownerId == session.memberId;
+    final room = _room;
+    final expired =
+        _roomExpired || (room?.isExpired ?? false) || session.isExpired;
+    final isOwner = room?.ownerId == session.memberId;
     final confirmed = await showAppDialog<bool>(
       context: context,
       icon: Icons.logout_rounded,
-      iconColor: Theme.of(context).colorScheme.error,
-      title: isOwner ? '解散房间' : '退出房间',
+      iconColor: AppColors.danger(context),
+      title: isOwner && !expired ? '解散房间' : '退出房间',
       content: Text(
-        isOwner ? '房间会被解散，其他成员的课表快照一并删除。' : '退出后你会从成员列表消失，对方的共同空闲会重新计算。',
+        expired
+            ? '本机保存的房间内容会被清除。'
+            : isOwner
+            ? '房间会被解散，其他成员的课表快照一并删除。'
+            : '退出后你会从成员列表消失，对方的共同空闲会重新计算。',
       ),
       actions: [
         AppDialogAction(
@@ -387,45 +388,68 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
           onPressed: () => Navigator.of(context).pop(false),
         ),
         AppDialogAction(
-          label: isOwner ? '解散' : '退出',
+          label: isOwner && !expired ? '解散' : '退出',
           variant: AppDialogActionVariant.destructive,
           onPressed: () => Navigator.of(context).pop(true),
         ),
       ],
     );
     if (confirmed != true) return;
-    setState(() => _roomBusy = true);
+    setState(() => _roomAction = _RoomAction.leave);
+    String? failure;
     try {
-      if (isOwner) {
-        await _rooms.dissolve(session);
-      } else {
-        await _rooms.leave(session);
+      if (!expired) {
+        if (isOwner) {
+          await _rooms.dissolve(session);
+        } else {
+          await _rooms.leave(session);
+        }
       }
     } on ShareCodeException catch (error) {
-      if (mounted) setState(() => _roomMessage = error.message);
+      failure = error.message;
     } finally {
       await _rooms.saveSession(null);
       await _rooms.saveCachedRoom(null);
     }
+    if (!mounted) return;
+    _expiryTimer?.cancel();
+    setState(() {
+      _session = null;
+      _room = null;
+      _roomExpired = false;
+      _roomMessage = '';
+      _roomAction = null;
+      _includedRoomMemberIds.clear();
+      _lastSyncAt = null;
+    });
+    if (failure != null) _toast(failure);
+  }
+
+  /// 房间过期后服务端已经不再保留它，直接清掉本机会话并新建房间。
+  Future<void> _replaceExpiredRoom() async {
+    if (_roomAction != null) return;
+    _expiryTimer?.cancel();
+    await _rooms.saveSession(null);
+    await _rooms.saveCachedRoom(null);
     if (!mounted) return;
     setState(() {
       _session = null;
       _room = null;
       _roomExpired = false;
       _roomMessage = '';
-      _roomBusy = false;
       _includedRoomMemberIds.clear();
       _lastSyncAt = null;
     });
+    await _createRoom();
   }
 
   Future<void> _kickMember(RoomMember member) async {
     final session = _session;
-    if (session == null) return;
+    if (session == null || _roomAction != null) return;
     final confirmed = await showAppDialog<bool>(
       context: context,
       icon: Icons.person_remove_outlined,
-      iconColor: Theme.of(context).colorScheme.error,
+      iconColor: AppColors.danger(context),
       title: '移除 ${member.nickname}？',
       content: const Text('对方的课表快照会从房间里删除，之后可以用房间号重新加入。'),
       actions: [
@@ -440,13 +464,46 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
         ),
       ],
     );
-    if (confirmed != true) return;
+    if (confirmed != true || !mounted) return;
+    setState(() => _roomAction = _RoomAction.kick);
     try {
       await _rooms.kick(session, member.id);
       await _refreshRoom();
     } on ShareCodeException catch (error) {
-      if (mounted) setState(() => _roomMessage = error.message);
+      if (mounted) _toast(error.message);
+    } finally {
+      if (mounted) setState(() => _roomAction = null);
     }
+  }
+
+  Future<void> _copyRoomCode() async {
+    final session = _session;
+    if (session == null) return;
+    await Clipboard.setData(ClipboardData(text: session.code));
+    if (!mounted) return;
+    _toast('房间号已复制');
+  }
+
+  void _setAllOthersSelected(bool selected) {
+    final session = _session;
+    final room = _room;
+    setState(() {
+      if (room != null && session != null) {
+        final ids = room.members
+            .where((member) => member.id != session.memberId)
+            .map((member) => member.id);
+        if (selected) {
+          _includedRoomMemberIds.addAll(ids);
+        } else {
+          _includedRoomMemberIds.removeAll(ids);
+        }
+      }
+      if (selected) {
+        _includedPeerIds.addAll(_peers.map((peer) => peer.id));
+      } else {
+        _includedPeerIds.clear();
+      }
+    });
   }
 
   // ------------------------------------------------------------ 文本码
@@ -467,31 +524,29 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
       context: context,
       icon: Icons.qr_code_2_rounded,
       title: '我的课表码',
+      barrierDismissible: true,
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '把下面整段发给同学，他在「导入课表码」里粘贴即可。'
-            '码里只有课程名与时间，不含成绩和联系方式。',
-            style: TextStyle(
-              fontSize: 12,
-              height: 1.5,
+            '${snapshot.courses.length} 门课',
+            style: AppType.caption.copyWith(
               color: AppColors.textSecondary(context),
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Container(
             constraints: const BoxConstraints(maxHeight: 180),
-            padding: const EdgeInsets.all(10),
+            padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: AppColors.cardSoft(context),
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(AppRadius.medium),
             ),
             child: SingleChildScrollView(
               child: SelectableText(
                 code,
-                style: const TextStyle(fontSize: 10.5, height: 1.4),
+                style: const TextStyle(fontSize: 11, height: 1.45),
               ),
             ),
           ),
@@ -503,7 +558,8 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
           onPressed: () => Navigator.of(context).pop(),
         ),
         AppDialogAction(
-          label: '复制',
+          label: '复制课表码',
+          variant: AppDialogActionVariant.primary,
           onPressed: () {
             unawaited(Clipboard.setData(ClipboardData(text: code)));
             Navigator.of(context).pop();
@@ -515,40 +571,14 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
   }
 
   Future<void> _importCode() async {
-    final controller = TextEditingController();
-    final confirmed = await showAppDialog<bool>(
+    final snapshot = await showAppDialogBuilder<ScheduleSnapshot>(
       context: context,
-      icon: Icons.download_rounded,
-      title: '导入课表码',
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextField(
-            controller: controller,
-            maxLines: 4,
-            decoration: const InputDecoration(hintText: '粘贴以 NJSC1: 开头的整段文本'),
-          ),
-        ],
+      builder: (dialogContext) => _ImportCodeDialog(
+        onCancel: () => Navigator.of(dialogContext).pop(),
+        onImport: (value) => Navigator.of(dialogContext).pop(value),
       ),
-      actions: [
-        AppDialogAction(
-          label: '取消',
-          onPressed: () => Navigator.of(context).pop(false),
-        ),
-        AppDialogAction(
-          label: '导入',
-          onPressed: () => Navigator.of(context).pop(true),
-        ),
-      ],
     );
-    final raw = controller.text;
-    controller.dispose();
-    if (confirmed != true) return;
-    final snapshot = ScheduleSnapshot.decode(raw);
-    if (snapshot == null) {
-      _toast('这段文本不是有效的课表码');
-      return;
-    }
+    if (snapshot == null || !mounted) return;
     setState(() => _busy = true);
     final peers = await _service.add(snapshot);
     if (!mounted) return;
@@ -565,14 +595,14 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
   Future<void> _authorizeBluetooth() async {
     setState(() {
       _bleBusy = true;
-      _bleStatus = '正在申请权限…';
+      _bleStatus = '正在申请蓝牙权限…';
     });
     final ok = await _ble.ensurePermissions();
     if (!mounted) return;
     setState(() {
       _bleBusy = false;
       _bleReady = ok;
-      _bleStatus = ok ? '蓝牙已授权' : '未获得蓝牙权限，可在系统设置里开启后重试';
+      _bleStatus = ok ? '' : '未获得蓝牙权限';
     });
   }
 
@@ -600,16 +630,22 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
       setState(() {
         _bleBusy = false;
         _myCode = _ble.code;
-        _bleStatus = '本机标识 $_myCode　请让对方在列表里选它';
+        _bleStatus = '';
       });
     } catch (error) {
       if (!mounted) return;
       setState(() {
         _bleBusy = false;
-        _bleStatus =
-            '开启接收失败：${error.toString().replaceFirst('Exception: ', '')}';
+        _bleStatus = '开启接收失败';
       });
     }
+  }
+
+  Future<void> _copyBleCode() async {
+    if (_myCode.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: _myCode));
+    if (!mounted) return;
+    _toast('本机标识已复制');
   }
 
   Future<void> _scanAndSend() async {
@@ -620,13 +656,13 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
     }
     setState(() {
       _bleBusy = true;
-      _bleStatus = '正在扫描附近的接收端…';
+      _bleStatus = '正在扫描接收端…';
     });
     final receivers = await _ble.scanReceivers();
     if (!mounted) return;
     setState(() => _bleBusy = false);
     if (receivers.isEmpty) {
-      setState(() => _bleStatus = '附近没有等待接收的设备，让对方先点「等待接收」');
+      setState(() => _bleStatus = '附近没有接收中的设备');
       return;
     }
     final chosen = await showDialog<BleReceiver>(
@@ -651,7 +687,7 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
     if (!mounted) return;
     setState(() {
       _bleBusy = false;
-      _bleStatus = ok ? '已发送到 ${chosen.label}' : '发送失败，对方可能已经离开';
+      _bleStatus = ok ? '已发送到 ${chosen.label}' : '发送失败，对方已离开';
     });
   }
 
@@ -684,15 +720,39 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
     return hour * 60 + minute;
   }
 
-  String _slotLabel(FreeSlot slot, {bool includeTime = true}) {
-    final day = scheduleDays[slot.dayIndex];
-    final section = slot.sectionCount == 1
+  String _formatDuration(int minutes) {
+    final hours = minutes ~/ 60;
+    final rest = minutes % 60;
+    if (hours == 0) return '$rest 分钟';
+    if (rest == 0) return '$hours 小时';
+    return '$hours 小时 $rest 分';
+  }
+
+  String _sectionLabel(FreeSlot slot) {
+    return slot.sectionCount == 1
         ? '第 ${slot.startSection + 1} 节'
         : '第 ${slot.startSection + 1}-${slot.endSection + 1} 节';
+  }
+
+  String _slotLabel(FreeSlot slot, {bool includeTime = true}) {
+    final day = scheduleDays[slot.dayIndex];
+    final section = _sectionLabel(slot);
     if (!includeTime) return '$day $section';
     final start = scheduleTimes[slot.startSection];
     final end = scheduleEndTimes[slot.endSection];
     return '$day $section $start-$end';
+  }
+
+  FreeSlot? _bestSlot(List<FreeSlot> slots) {
+    if (slots.isEmpty) return null;
+    return slots.reduce((left, right) {
+      final byDuration = _slotMinutes(right).compareTo(_slotMinutes(left));
+      if (byDuration != 0) return byDuration > 0 ? right : left;
+      if (left.dayIndex != right.dayIndex) {
+        return right.dayIndex < left.dayIndex ? right : left;
+      }
+      return right.startSection < left.startSection ? right : left;
+    });
   }
 
   String _resultSummary(
@@ -707,8 +767,9 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
       if (slots.isEmpty)
         '没有符合筛选条件的共同空闲'
       else
-        for (final slot in slots.take(8)) '• ${_slotLabel(slot)}',
-      if (slots.length > 8) '还有 ${slots.length - 8} 段',
+        for (final slot in slots.take(12))
+          '- ${_slotLabel(slot)}（${_formatDuration(_slotMinutes(slot))}）',
+      if (slots.length > 12) '还有 ${slots.length - 12} 段',
       '',
       '由梨课程「课表协作」生成',
     ];
@@ -725,12 +786,13 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
     );
   }
 
+  // ---------------------------------------------------------------- 页面
+
   @override
   Widget build(BuildContext context) {
-    final textPrimary = AppColors.textPrimary(context);
-    final secondary = AppColors.textSecondary(context);
     final schedule = AppScope.of(context).schedule;
     final courses = schedule.scheduleCourses;
+    final hasSchedule = courses.isNotEmpty;
     final mine = PeerScheduleService.buildFromCourses(
       courses: courses,
       owner: '我',
@@ -744,390 +806,450 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
     final week = _week.clamp(1, maxWeek);
 
     final session = _session;
+    final room = _room;
     final roomOthers = [
-      if (_room != null && session != null)
-        for (final member in _room!.members)
-          if (member.id != session.memberId &&
-              _includedRoomMemberIds.contains(member.id))
-            member.snapshot,
+      if (room != null && session != null)
+        for (final member in room.members)
+          if (member.id != session.memberId) member,
+    ];
+    final roomOtherSnapshots = [
+      for (final member in roomOthers)
+        if (_includedRoomMemberIds.contains(member.id)) member.snapshot,
     ];
     final includedPeers = [
       for (final peer in _peers)
         if (_includedPeerIds.contains(peer.id)) peer,
     ];
-    final participants = [mine, ...roomOthers, ...includedPeers];
+    final participants = [mine, ...roomOtherSnapshots, ...includedPeers];
     final slots = _filterSlots(
       computeCommonFreeSlots(snapshots: participants, week: week),
     );
+    final hasSelectableOthers = roomOthers.isNotEmpty || _peers.isNotEmpty;
+
+    final roomCard = _buildRoomCard(context, hasSchedule: hasSchedule);
+    final participantsCard = _buildParticipantsCard(
+      context,
+      myCourseCount: courses.length,
+    );
+    final resultsCard = _buildResultsCard(
+      context,
+      week: week,
+      maxWeek: maxWeek,
+      participants: participants,
+      slots: slots,
+      hasSelectableOthers: hasSelectableOthers,
+      onSelectAll: () => _setAllOthersSelected(true),
+    );
+    final otherWays = _buildOtherWays(context, hasSchedule: hasSchedule);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('课表协作'),
-        actions: [
-          IconButton(
-            tooltip: '分享共同空闲',
-            onPressed: () => unawaited(_shareResult(week, participants, slots)),
-            icon: const Icon(Icons.share_outlined),
-          ),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
-        children: [
-          _summaryCard(
-            context,
-            week: week,
-            slots: slots,
-            participantCount: participants.length,
-          ),
-          const SizedBox(height: 12),
-          _roomSection(context),
-          _section(
-            context,
-            title: '共同空闲',
-            children: [
-              CommonFreeGrid(
-                snapshots: participants,
-                week: week,
-                totalSections: scheduleTimes.length - 1,
-                includeWeekends: _includeWeekends,
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  IconButton(
-                    tooltip: '上一周',
-                    onPressed: week <= 1
-                        ? null
-                        : () => setState(() => _week = week - 1),
-                    icon: const Icon(Icons.chevron_left_rounded),
-                  ),
-                  Text(
-                    '第 $week 周',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                      color: textPrimary,
+      appBar: AppBar(title: const Text('课表协作')),
+      body: SafeArea(
+        top: false,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final wide = constraints.maxWidth >= 960;
+            final horizontal = wide ? AppSpacing.xxl : AppSpacing.lg;
+            final listView = wide
+                ? SingleChildScrollView(
+                    padding: EdgeInsets.fromLTRB(
+                      horizontal,
+                      AppSpacing.sm,
+                      horizontal,
+                      AppSpacing.xxxl,
                     ),
-                  ),
-                  IconButton(
-                    tooltip: '下一周',
-                    onPressed: week >= maxWeek
-                        ? null
-                        : () => setState(() => _week = week + 1),
-                    icon: const Icon(Icons.chevron_right_rounded),
-                  ),
-                  const Spacer(),
-                  Text(
-                    '${participants.length} 人',
-                    style: TextStyle(fontSize: 12, color: secondary),
-                  ),
-                ],
-              ),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final option in const [
-                    (minutes: 0, label: '不限时长'),
-                    (minutes: 60, label: '≥ 1 小时'),
-                    (minutes: 120, label: '≥ 2 小时'),
-                    (minutes: 180, label: '≥ 3 小时'),
-                  ])
-                    ChoiceChip(
-                      label: Text(option.label),
-                      selected: _minimumSlotMinutes == option.minutes,
-                      onSelected: (_) =>
-                          setState(() => _minimumSlotMinutes = option.minutes),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          flex: 5,
+                          child: Column(
+                            children: [
+                              roomCard,
+                              const SizedBox(height: AppSpacing.md),
+                              participantsCard,
+                              const SizedBox(height: AppSpacing.md),
+                              otherWays,
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.xl),
+                        Expanded(flex: 6, child: resultsCard),
+                      ],
                     ),
-                  FilterChip(
-                    label: const Text('包含周末'),
-                    selected: _includeWeekends,
-                    onSelected: (value) =>
-                        setState(() => _includeWeekends = value),
-                  ),
-                ],
+                  )
+                : ListView(
+                    padding: EdgeInsets.fromLTRB(
+                      horizontal,
+                      AppSpacing.sm,
+                      horizontal,
+                      AppSpacing.xxxl,
+                    ),
+                    children: [
+                      roomCard,
+                      const SizedBox(height: AppSpacing.md),
+                      participantsCard,
+                      const SizedBox(height: AppSpacing.md),
+                      resultsCard,
+                      const SizedBox(height: AppSpacing.md),
+                      otherWays,
+                    ],
+                  );
+            return Center(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: wide ? 1160 : 720),
+                child: listView,
               ),
-              if (slots.isEmpty)
-                _emptySlotHint(context)
-              else
-                for (final entry in _groupSlotsByDay(slots).entries)
-                  _DaySlots(
-                    dayIndex: entry.key,
-                    labels: [for (final slot in entry.value) _slotLabel(slot)],
-                  ),
-            ],
-          ),
-          _otherWays(context),
-          Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text(
-              '房间里的课表快照只存在于服务器，到期自动删除，管理后台可提前删除整间房。'
-              '共同空闲的计算在你的手机上完成，服务端不会收到「谁有空」的结论。',
-              style: TextStyle(fontSize: 11, height: 1.5, color: secondary),
-            ),
-          ),
-        ],
+            );
+          },
+        ),
       ),
     );
   }
 
   // ------------------------------------------------------------ 房间 UI
 
-  Widget _roomSection(BuildContext context) {
-    final secondary = AppColors.textSecondary(context);
+  Widget _buildRoomCard(BuildContext context, {required bool hasSchedule}) {
     final session = _session;
     if (session == null) {
-      return _section(
-        context,
+      final creating = _roomAction == _RoomAction.create;
+      final joining = _roomAction == _RoomAction.join;
+      final disabled = _roomAction != null || !hasSchedule;
+      return AppSectionCard(
         title: '一起找时间',
-        children: [
-          Text(
-            '创建房间会生成 6 位房间号，把号念给同学，他们输号就能加入。'
-            '最多 12 人，房间 12 小时后自动失效。',
-            style: TextStyle(fontSize: 12, height: 1.5, color: secondary),
-          ),
-          Row(
-            children: [
-              Expanded(
-                child: FilledButton.icon(
-                  onPressed: _roomBusy ? null : () => unawaited(_createRoom()),
-                  icon: const Icon(Icons.add_rounded, size: 18),
-                  label: const Text('创建房间'),
-                ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (!hasSchedule) ...[
+              _StatusBanner(
+                icon: Icons.event_busy_outlined,
+                message: '还没有课表，先同步一次',
+                color: AppColors.warning(context),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: _roomBusy ? null : () => unawaited(_joinRoom()),
-                  icon: const Icon(Icons.login_rounded, size: 18),
-                  label: const Text('加入房间'),
+              const SizedBox(height: AppSpacing.md),
+            ],
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.icon(
+                    key: const ValueKey('share-room-create'),
+                    onPressed: disabled ? null : () => unawaited(_createRoom()),
+                    icon: creating
+                        ? const _ButtonSpinner()
+                        : const Icon(Icons.add_rounded, size: 18),
+                    label: Text(creating ? '创建中…' : '创建房间'),
+                  ),
                 ),
+                const SizedBox(width: AppSpacing.sm + AppSpacing.xxs),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('share-room-join'),
+                    onPressed: disabled ? null : () => unawaited(_joinRoom()),
+                    icon: joining
+                        ? const _ButtonSpinner()
+                        : const Icon(Icons.login_rounded, size: 18),
+                    label: Text(joining ? '加入中…' : '加入房间'),
+                  ),
+                ),
+              ],
+            ),
+            if (_roomMessage.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.md),
+              _StatusBanner(
+                icon: Icons.error_outline_rounded,
+                message: _roomMessage,
+                color: AppColors.danger(context),
               ),
             ],
-          ),
-          if (_roomMessage.isNotEmpty)
-            Text(
-              _roomMessage,
-              style: TextStyle(fontSize: 11.5, color: Colors.red.shade600),
-            ),
-        ],
+          ],
+        ),
       );
     }
 
     final room = _room;
-    final expired = _roomExpired || (room?.isExpired ?? false);
+    final expired =
+        _roomExpired || (room?.isExpired ?? false) || session.isExpired;
     final owner = room?.ownerId == session.memberId;
-    final others = room == null
+    final refreshing =
+        _roomAction == _RoomAction.refresh ||
+        _roomAction == _RoomAction.create ||
+        _roomAction == _RoomAction.join;
+    final statusLabel = expired
+        ? '已过期'
+        : room == null
+        ? '待同步'
+        : '进行中';
+    final statusColor = expired
+        ? AppColors.warning(context)
+        : room == null
+        ? AppColors.textSecondary(context)
+        : AppColors.success(context);
+
+    return AppSectionCard(
+      title: '房间',
+      trailing: _StatusChip(label: statusLabel, color: statusColor),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _RoomCodeTiles(code: session.code, enabled: !expired),
+          if (room != null) ...[
+            const SizedBox(height: AppSpacing.md),
+            _roomMeta(context, room: room, expired: expired),
+          ],
+          if (expired) ...[
+            const SizedBox(height: AppSpacing.md),
+            _StatusBanner(
+              icon: Icons.history_rounded,
+              message: '已过期，显示上次同步的内容',
+              color: AppColors.warning(context),
+            ),
+          ],
+          const SizedBox(height: AppSpacing.md),
+          if (expired) ...[
+            FilledButton.icon(
+              key: const ValueKey('share-new-room'),
+              onPressed: _roomAction == null
+                  ? () => unawaited(_replaceExpiredRoom())
+                  : null,
+              icon: _roomAction == _RoomAction.create
+                  ? const _ButtonSpinner()
+                  : const Icon(Icons.add_rounded, size: 18),
+              label: Text(_roomAction == _RoomAction.create ? '创建中…' : '新建房间'),
+            ),
+          ] else ...[
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.icon(
+                    key: const ValueKey('share-room-copy'),
+                    onPressed: _roomAction == null
+                        ? () => unawaited(_copyRoomCode())
+                        : null,
+                    icon: const Icon(Icons.copy_rounded, size: 18),
+                    label: const Text('复制房间号'),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                OutlinedButton.icon(
+                  key: const ValueKey('share-room-refresh'),
+                  onPressed: _roomAction == null
+                      ? () => unawaited(_refreshRoom())
+                      : null,
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                  ),
+                  icon: refreshing
+                      ? const _ButtonSpinner()
+                      : const Icon(Icons.refresh_rounded, size: 18),
+                  label: const Text('刷新'),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            OutlinedButton.icon(
+              key: const ValueKey('share-room-upload'),
+              onPressed: _roomAction == null
+                  ? () => unawaited(_uploadMine())
+                  : null,
+              icon: _roomAction == _RoomAction.upload
+                  ? const _ButtonSpinner()
+                  : const Icon(Icons.cloud_upload_outlined, size: 18),
+              label: Text(
+                _roomAction == _RoomAction.upload ? '正在更新…' : '更新我的课表',
+              ),
+            ),
+          ],
+          if (_roomMessage.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.md),
+            _StatusBanner(
+              icon: Icons.error_outline_rounded,
+              message: _roomMessage,
+              color: AppColors.danger(context),
+            ),
+          ],
+          const SizedBox(height: AppSpacing.xs),
+          TextButton.icon(
+            key: const ValueKey('share-room-leave'),
+            onPressed: _roomAction == null
+                ? () => unawaited(_leaveRoom())
+                : null,
+            style: TextButton.styleFrom(
+              foregroundColor: AppColors.danger(context),
+            ),
+            icon: const Icon(Icons.logout_rounded, size: 18),
+            label: Text(owner && !expired ? '解散房间' : '退出房间'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _roomMeta(
+    BuildContext context, {
+    required RoomInfo room,
+    required bool expired,
+  }) {
+    final items = <Widget>[
+      _MetaItem(
+        icon: Icons.people_alt_outlined,
+        label: '${room.members.length} 人',
+      ),
+      if (_expiryLabel(room, expired).isNotEmpty)
+        _MetaItem(
+          icon: Icons.schedule_rounded,
+          label: _expiryLabel(room, expired),
+        ),
+      if (_lastSyncAt != null)
+        _MetaItem(
+          icon: Icons.sync_rounded,
+          label: '同步于 ${_clock(_lastSyncAt!)}',
+        ),
+    ];
+    return Wrap(
+      spacing: AppSpacing.md,
+      runSpacing: AppSpacing.xs,
+      children: items,
+    );
+  }
+
+  String _clock(DateTime value) =>
+      '${value.hour.toString().padLeft(2, '0')}:'
+      '${value.minute.toString().padLeft(2, '0')}';
+
+  String _expiryLabel(RoomInfo room, bool expired) {
+    final target = room.expiresAtTime;
+    if (target == null) return '';
+    final now = DateTime.now();
+    final sameDay =
+        target.year == now.year &&
+        target.month == now.month &&
+        target.day == now.day;
+    final when =
+        '${sameDay ? '' : '${target.month}月${target.day}日 '}'
+        '${_clock(target)}';
+    return expired ? '$when 已失效' : '$when 失效';
+  }
+
+  // ---------------------------------------------------------- 参与成员
+
+  Widget _buildParticipantsCard(
+    BuildContext context, {
+    required int myCourseCount,
+  }) {
+    final session = _session;
+    final room = _room;
+    final roomOthers = room == null || session == null
         ? const <RoomMember>[]
         : [
             for (final member in room.members)
               if (member.id != session.memberId) member,
           ];
+    final selectedCount =
+        1 +
+        roomOthers
+            .where((member) => _includedRoomMemberIds.contains(member.id))
+            .length +
+        _peers.where((peer) => _includedPeerIds.contains(peer.id)).length;
+    final selectableCount = roomOthers.length + _peers.length;
+    final allSelected =
+        selectableCount > 0 && selectedCount - 1 == selectableCount;
+    final canKick = room?.ownerId == session?.memberId;
 
-    return _section(
-      context,
-      title: '房间 ${session.code}',
-      children: [
-        Row(
-          children: [
-            Text(
-              session.code,
-              style: TextStyle(
-                fontSize: 30,
-                letterSpacing: 8,
-                fontWeight: FontWeight.w800,
-                color: expired ? secondary : AppColors.accentDeep(context),
+    return AppSectionCard(
+      title: '参与成员',
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (selectableCount > 0)
+            TextButton(
+              key: const ValueKey('share-select-all'),
+              onPressed: () => _setAllOthersSelected(!allSelected),
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                minimumSize: const Size(0, 36),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
+              child: Text(allSelected ? '全部取消' : '全部选中'),
             ),
-            const Spacer(),
-            IconButton(
-              tooltip: '复制房间号',
-              onPressed: () async {
-                await Clipboard.setData(ClipboardData(text: session.code));
-                _toast('房间号已复制');
-              },
-              icon: const Icon(Icons.copy_rounded, size: 20),
-            ),
-          ],
-        ),
-        Text(
-          _roomStatusText(room, expired),
-          style: TextStyle(fontSize: 11.5, height: 1.5, color: secondary),
-        ),
-        if (expired)
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: AppColors.cardSoft(context),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Text(
-              '房间已过期，下面的内容是上次同步的结果，仍然可以查看，但不能再刷新或加入新成员。',
-              style: TextStyle(fontSize: 11.5, height: 1.5, color: secondary),
-            ),
-          ),
-        Row(
-          children: [
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: _roomBusy || expired
-                    ? null
-                    : () => unawaited(_refreshRoom()),
-                icon: _roomBusy
-                    ? const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.refresh_rounded, size: 18),
-                label: const Text('刷新'),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: _roomBusy || expired
-                    ? null
-                    : () => unawaited(_uploadMine()),
-                icon: const Icon(Icons.upload_rounded, size: 18),
-                label: const Text('更新我的课表'),
-              ),
-            ),
-          ],
-        ),
-        SizedBox(
-          width: double.infinity,
-          child: TextButton.icon(
-            onPressed: _roomBusy ? null : () => unawaited(_leaveRoom()),
-            style: TextButton.styleFrom(foregroundColor: Colors.red.shade600),
-            icon: const Icon(Icons.logout_rounded, size: 18),
-            label: Text(owner ? '解散房间' : '退出房间'),
-          ),
-        ),
-        if (others.isNotEmpty) ...[
-          Text('勾选要一起比较的人', style: TextStyle(fontSize: 11.5, color: secondary)),
-          for (final member in others)
-            _MemberRow(
-              member: member,
-              included: _includedRoomMemberIds.contains(member.id),
-              canKick: owner,
-              onChanged: (value) {
-                setState(() {
-                  if (value) {
-                    _includedRoomMemberIds.add(member.id);
-                  } else {
-                    _includedRoomMemberIds.remove(member.id);
-                  }
-                });
-              },
-              onKick: () => unawaited(_kickMember(member)),
-            ),
-        ],
-        if (_roomMessage.isNotEmpty)
+          if (selectableCount > 0) const SizedBox(width: AppSpacing.xs),
           Text(
-            _roomMessage,
-            style: TextStyle(fontSize: 11.5, color: Colors.red.shade600),
+            '$selectedCount 人',
+            style: AppType.caption.copyWith(
+              color: AppColors.textSecondary(context),
+              fontWeight: FontWeight.w600,
+            ),
           ),
-      ],
-    );
-  }
-
-  String _roomStatusText(RoomInfo? room, bool expired) {
-    if (room == null) return '等待同步';
-    final expiresAt = room.expiresAtTime;
-    if (expiresAt == null) return '${room.members.length} 人';
-    final hour = expiresAt.hour.toString().padLeft(2, '0');
-    final minute = expiresAt.minute.toString().padLeft(2, '0');
-    final base = expired ? '已于 $hour:$minute 失效' : '$hour:$minute 前有效';
-    final synced = _lastSyncAt == null
-        ? ''
-        : '，同步于 ${_lastSyncAt!.hour.toString().padLeft(2, '0')}:'
-              '${_lastSyncAt!.minute.toString().padLeft(2, '0')}';
-    return '${room.members.length} 人，$base$synced';
-  }
-
-  // ---------------------------------------------------------- 其他方式
-
-  Widget _otherWays(BuildContext context) {
-    final secondary = AppColors.textSecondary(context);
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        color: AppColors.card(context),
-        borderRadius: BorderRadius.circular(16),
+        ],
       ),
-      child: Theme(
-        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-        child: ExpansionTile(
-          title: Text(
-            '其他方式',
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              color: AppColors.textPrimary(context),
-            ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _ParticipantRow(
+            title: '我',
+            courseCount: myCourseCount,
+            selected: true,
+            toggleable: false,
+            self: true,
           ),
-          subtitle: Text(
-            '课表码与蓝牙，不需要服务器',
-            style: TextStyle(fontSize: 11.5, color: secondary),
-          ),
-          tilePadding: const EdgeInsets.symmetric(horizontal: 14),
-          childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _busy ? null : () => unawaited(_showMyCode()),
-                    icon: const Icon(Icons.ios_share_rounded, size: 18),
-                    label: const Text('分享我的课表'),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _busy ? null : () => unawaited(_importCode()),
-                    icon: const Icon(Icons.add_rounded, size: 18),
-                    label: const Text('导入课表码'),
-                  ),
-                ),
-              ],
-            ),
+          if (roomOthers.isNotEmpty) ...[
             if (_peers.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Text(
-                    '本机导入的课表',
-                    style: TextStyle(fontSize: 11.5, color: secondary),
-                  ),
-                  const Spacer(),
-                  TextButton(
-                    onPressed: () {
-                      setState(() {
-                        if (_includedPeerIds.length == _peers.length) {
-                          _includedPeerIds.clear();
-                        } else {
-                          _includedPeerIds
-                            ..clear()
-                            ..addAll(_peers.map((peer) => peer.id));
-                        }
-                      });
-                    },
-                    child: Text(
-                      _includedPeerIds.length == _peers.length
-                          ? '全部取消'
-                          : '全部选中',
-                    ),
-                  ),
-                ],
+              const SizedBox(height: AppSpacing.md),
+              _GroupLabel(text: '房间成员'),
+            ] else
+              const SizedBox(height: AppSpacing.sm),
+            for (final member in roomOthers)
+              Padding(
+                padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                child: _ParticipantRow(
+                  key: ValueKey('share-room-member-${member.id}'),
+                  title: member.nickname,
+                  courseCount: member.snapshot.courses.length,
+                  selected: _includedRoomMemberIds.contains(member.id),
+                  toggleable: true,
+                  badge: member.isOwner ? '房主' : null,
+                  onChanged: (value) {
+                    setState(() {
+                      if (value) {
+                        _includedRoomMemberIds.add(member.id);
+                      } else {
+                        _includedRoomMemberIds.remove(member.id);
+                      }
+                    });
+                  },
+                  trailing: canKick
+                      ? IconButton(
+                          key: ValueKey('share-room-kick-${member.id}'),
+                          onPressed: _roomAction == null
+                              ? () => unawaited(_kickMember(member))
+                              : null,
+                          tooltip: '移除 ${member.nickname}',
+                          visualDensity: VisualDensity.compact,
+                          icon: Icon(
+                            Icons.person_remove_outlined,
+                            size: 19,
+                            color: AppColors.textSecondary(context),
+                          ),
+                        )
+                      : null,
+                ),
               ),
-              for (final peer in _peers)
-                _PeerRow(
-                  snapshot: peer,
-                  included: _includedPeerIds.contains(peer.id),
+          ],
+          if (_peers.isNotEmpty) ...[
+            if (roomOthers.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.xs),
+              _GroupLabel(text: '本机导入'),
+            ] else
+              const SizedBox(height: AppSpacing.sm),
+            for (final peer in _peers)
+              Padding(
+                padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                child: _ParticipantRow(
+                  key: ValueKey('share-peer-${peer.id}'),
+                  title: peer.displayOwner,
+                  courseCount: peer.courses.length,
+                  selected: _includedPeerIds.contains(peer.id),
+                  toggleable: true,
+                  badge: '本机',
                   onChanged: (value) {
                     setState(() {
                       if (value) {
@@ -1137,115 +1259,283 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
                       }
                     });
                   },
-                  onRemove: () async {
-                    final peers = await _service.remove(peer.id);
-                    if (!mounted) return;
-                    setState(() {
-                      _peers = peers;
-                      _includedPeerIds.remove(peer.id);
-                    });
-                  },
+                  trailing: IconButton(
+                    key: ValueKey('share-peer-remove-${peer.id}'),
+                    onPressed: () async {
+                      final peers = await _service.remove(peer.id);
+                      if (!mounted) return;
+                      setState(() {
+                        _peers = peers;
+                        _includedPeerIds.remove(peer.id);
+                      });
+                    },
+                    tooltip: '移除 ${peer.displayOwner}',
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(
+                      Icons.delete_outline_rounded,
+                      size: 19,
+                      color: AppColors.textSecondary(context),
+                    ),
+                  ),
                 ),
-            ],
-            // 蓝牙互传要过两道门：「等待接收」靠 flutter_ble_peripheral，
-            // 「扫描并发送」靠 flutter_blue_plus，两者的平台覆盖不一样
-            // （Windows 只能当接收端）。都拿不到时整块不显示，免得留下点了
-            // 必然失败的按钮。
-            if (RuntimeSupport.supportsBleAdvertise ||
-                RuntimeSupport.supportsBleScan) ...[
-              const SizedBox(height: 10),
-              Text(
-                '两台手机靠近后直接传输，不走微信和服务器。'
-                '只有点下面的按钮才会申请蓝牙权限。',
-                style: TextStyle(fontSize: 12, height: 1.5, color: secondary),
               ),
-              const SizedBox(height: 8),
-              if (_bleReady != true)
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    onPressed: _bleBusy
-                        ? null
-                        : () => unawaited(_authorizeBluetooth()),
-                    icon: const Icon(Icons.bluetooth_rounded, size: 18),
-                    label: const Text('授权蓝牙'),
-                  ),
-                )
-              else ...[
-                if (RuntimeSupport.supportsBleAdvertise && _myCode.isNotEmpty)
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.cardSoft(context),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Row(
-                      children: [
-                        Text(
-                          '本机标识',
-                          style: TextStyle(fontSize: 12, color: secondary),
-                        ),
-                        const SizedBox(width: 10),
-                        Text(
-                          _myCode,
-                          style: TextStyle(
-                            fontSize: 20,
-                            letterSpacing: 5,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.accentDeep(context),
-                          ),
-                        ),
-                        const Spacer(),
-                        Text(
-                          '让对方选它',
-                          style: TextStyle(fontSize: 11, color: secondary),
-                        ),
-                      ],
-                    ),
-                  ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    if (RuntimeSupport.supportsBleAdvertise)
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: _bleBusy
-                              ? null
-                              : () => unawaited(_startReceiving()),
-                          icon: const Icon(Icons.download_rounded, size: 16),
-                          label: const Text('等待接收'),
-                        ),
-                      ),
-                    if (RuntimeSupport.supportsBleAdvertise &&
-                        RuntimeSupport.supportsBleScan)
-                      const SizedBox(width: 10),
-                    if (RuntimeSupport.supportsBleScan)
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: _bleBusy
-                              ? null
-                              : () => unawaited(_scanAndSend()),
-                          icon: const Icon(Icons.upload_rounded, size: 16),
-                          label: const Text('扫描并发送'),
-                        ),
-                      ),
-                  ],
-                ),
-              ],
-              if (_bleStatus.isNotEmpty)
-                Text(
-                  _bleStatus,
-                  style: TextStyle(fontSize: 11.5, color: secondary),
-                ),
-            ],
           ],
-        ),
+        ],
       ),
     );
+  }
+
+  // -------------------------------------------------------------- 结果
+
+  Widget _buildResultsCard(
+    BuildContext context, {
+    required int week,
+    required int maxWeek,
+    required List<ScheduleSnapshot> participants,
+    required List<FreeSlot> slots,
+    required bool hasSelectableOthers,
+    required VoidCallback onSelectAll,
+  }) {
+    final waiting = participants.length < 2;
+    final filtersChanged = _minimumSlotMinutes > 0 || !_includeWeekends;
+    final best = _bestSlot(slots);
+    final secondary = AppColors.textSecondary(context);
+
+    return AppSectionCard(
+      title: '共同空闲',
+      trailing: waiting
+          ? null
+          : _WeekPager(
+              week: week,
+              maxWeek: maxWeek,
+              onPrevious: week <= 1
+                  ? null
+                  : () => setState(() => _week = week - 1),
+              onNext: week >= maxWeek
+                  ? null
+                  : () => setState(() => _week = week + 1),
+            ),
+      child: waiting
+          ? AppEmptyState(
+              variant: AppEmptyStateVariant.plain,
+              icon: Icons.group_add_outlined,
+              title: hasSelectableOthers ? '未选择其他成员' : '等待其他成员',
+              actions: [
+                if (hasSelectableOthers)
+                  FilledButton.tonal(
+                    key: const ValueKey('share-empty-select-all'),
+                    onPressed: onSelectAll,
+                    child: const Text('全选成员'),
+                  ),
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildFilters(context, filtersChanged: filtersChanged),
+                const SizedBox(height: AppSpacing.lg),
+                _ResultHero(
+                  best: best,
+                  slotsCount: slots.length,
+                  slotTitle: best == null
+                      ? '没有符合条件的时段'
+                      : _slotLabel(best, includeTime: false),
+                  timeLabel: best == null
+                      ? null
+                      : '${scheduleTimes[best.startSection]}-'
+                            '${scheduleEndTimes[best.endSection]}',
+                  durationLabel: best == null
+                      ? null
+                      : _formatDuration(_slotMinutes(best)),
+                  onShare: () =>
+                      unawaited(_shareResult(week, participants, slots)),
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                CommonFreeGrid(
+                  key: const ValueKey('share-free-grid'),
+                  snapshots: participants,
+                  week: week,
+                  totalSections: scheduleTimes.length - 1,
+                  includeWeekends: _includeWeekends,
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                if (slots.isEmpty)
+                  _NoSlotState(
+                    week: week,
+                    initialWeek: _initialWeek,
+                    maxWeek: maxWeek,
+                    filtersChanged: filtersChanged,
+                    onResetFilters: _resetFilters,
+                    onBackToInitialWeek: week == _initialWeek
+                        ? null
+                        : () => setState(() => _week = _initialWeek),
+                    onNextWeek: week < maxWeek
+                        ? () => setState(() => _week = week + 1)
+                        : null,
+                  )
+                else ...[
+                  Row(
+                    children: [
+                      Text(
+                        '可选时段',
+                        style: AppType.secondary.copyWith(
+                          color: AppColors.textPrimary(context),
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const Spacer(),
+                      Text(
+                        '共 ${slots.length} 段',
+                        style: AppType.caption.copyWith(color: secondary),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  ..._buildDaySections(context, slots, best),
+                ],
+              ],
+            ),
+    );
+  }
+
+  Widget _buildFilters(BuildContext context, {required bool filtersChanged}) {
+    final secondary = AppColors.textSecondary(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Text(
+              '最短时长',
+              style: AppType.caption.copyWith(
+                color: secondary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const Spacer(),
+            if (filtersChanged)
+              TextButton(
+                key: const ValueKey('share-filter-reset'),
+                onPressed: _resetFilters,
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: const Size(0, 32),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: const Text('重置'),
+              ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.sm,
+          children: [
+            for (final option in const [
+              (minutes: 0, label: '不限'),
+              (minutes: 60, label: '1 小时'),
+              (minutes: 120, label: '2 小时'),
+              (minutes: 180, label: '3 小时'),
+            ])
+              ChoiceChip(
+                key: ValueKey('share-duration-${option.minutes}'),
+                label: Text(option.label),
+                selected: _minimumSlotMinutes == option.minutes,
+                onSelected: (_) =>
+                    setState(() => _minimumSlotMinutes = option.minutes),
+              ),
+            FilterChip(
+              key: const ValueKey('share-weekend-filter'),
+              label: const Text('包含周末'),
+              selected: _includeWeekends,
+              onSelected: (value) => setState(() => _includeWeekends = value),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  void _resetFilters() {
+    setState(() {
+      _minimumSlotMinutes = 0;
+      _includeWeekends = true;
+    });
+  }
+
+  List<Widget> _buildDaySections(
+    BuildContext context,
+    List<FreeSlot> slots,
+    FreeSlot? best,
+  ) {
+    final grouped = _groupSlotsByDay(slots);
+    final secondary = AppColors.textSecondary(context);
+    final widgets = <Widget>[];
+    var index = 0;
+    for (final entry in grouped.entries) {
+      if (index > 0) {
+        widgets.add(
+          Divider(
+            height: AppSpacing.xl,
+            color: AppColors.divider(context).withValues(alpha: 0.6),
+          ),
+        );
+      }
+      final daySlots = entry.value;
+      widgets.add(
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 48,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      scheduleDays[entry.key],
+                      style: AppType.bodyDense.copyWith(
+                        color: AppColors.textPrimary(context),
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${daySlots.length} 段',
+                      style: AppType.caption.copyWith(color: secondary),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Expanded(
+              child: Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.sm,
+                children: [
+                  for (final slot in daySlots)
+                    _SlotPill(
+                      sectionLabel: _sectionLabel(slot),
+                      timeLabel:
+                          '${scheduleTimes[slot.startSection]}-'
+                          '${scheduleEndTimes[slot.endSection]}',
+                      durationLabel: _formatDuration(_slotMinutes(slot)),
+                      highlighted:
+                          best != null &&
+                          best.dayIndex == slot.dayIndex &&
+                          best.startSection == slot.startSection &&
+                          best.sectionCount == slot.sectionCount,
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+      index++;
+    }
+    return widgets;
   }
 
   Map<int, List<FreeSlot>> _groupSlotsByDay(List<FreeSlot> slots) {
@@ -1256,137 +1546,434 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
     return grouped;
   }
 
-  Widget _summaryCard(
-    BuildContext context, {
-    required int week,
-    required List<FreeSlot> slots,
-    required int participantCount,
-  }) {
-    final best = slots.isEmpty
-        ? null
-        : slots.reduce((left, right) {
-            final byDuration = _slotMinutes(
-              right,
-            ).compareTo(_slotMinutes(left));
-            if (byDuration != 0) return byDuration > 0 ? right : left;
-            if (left.dayIndex != right.dayIndex) {
-              return right.dayIndex < left.dayIndex ? right : left;
-            }
-            return right.startSection < left.startSection ? right : left;
-          });
-    final cardColor = AppColors.accentDeep(context);
-    final onCard = onDarkCourseSurface(cardColor);
-    final onCardSoft = onCard.withValues(alpha: 0.82);
-    final onCardFaint = onCard.withValues(alpha: 0.66);
-    return Container(
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
-      decoration: BoxDecoration(
-        color: cardColor,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: cardColor.withValues(alpha: 0.22),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
+  // ---------------------------------------------------------- 其他方式
+
+  Widget _buildOtherWays(BuildContext context, {required bool hasSchedule}) {
+    final bleSupported =
+        RuntimeSupport.supportsBleAdvertise || RuntimeSupport.supportsBleScan;
+    return AppSectionCard(
+      title: '其他方式',
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            '第 $week 周  $participantCount 人协作',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: onCardSoft,
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  key: const ValueKey('share-my-code'),
+                  onPressed: hasSchedule && !_busy
+                      ? () => unawaited(_showMyCode())
+                      : null,
+                  icon: const Icon(Icons.ios_share_rounded, size: 18),
+                  label: const Text('分享课表'),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm + AppSpacing.xxs),
+              Expanded(
+                child: OutlinedButton.icon(
+                  key: const ValueKey('share-import-code'),
+                  onPressed: _busy ? null : () => unawaited(_importCode()),
+                  icon: _busy
+                      ? const _ButtonSpinner()
+                      : const Icon(Icons.file_download_outlined, size: 18),
+                  label: Text(_busy ? '导入中…' : '导入课表码'),
+                ),
+              ),
+            ],
+          ),
+          if (bleSupported) ...[
+            const SizedBox(height: AppSpacing.lg),
+            Divider(
+              height: 1,
+              color: AppColors.divider(context).withValues(alpha: 0.6),
             ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            best == null ? '没有符合条件的共同空闲' : _slotLabel(best, includeTime: false),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 23,
-              height: 1.2,
-              fontWeight: FontWeight.w800,
-              color: onCard,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            best == null
-                ? '放宽时长、周末或参与成员后再看'
-                : '${scheduleTimes[best.startSection]}-'
-                      '${scheduleEndTimes[best.endSection]}  '
-                      '共 ${slots.length} 段可选',
-            style: TextStyle(fontSize: 12, height: 1.45, color: onCardSoft),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            '房间号只是索引，课表内容不随房间号外传。',
-            style: TextStyle(fontSize: 11, color: onCardFaint),
-          ),
+            const SizedBox(height: AppSpacing.lg),
+            _buildBlePanel(context),
+          ],
         ],
       ),
     );
   }
 
-  Widget _emptySlotHint(BuildContext context) {
-    final secondary = AppColors.textSecondary(context);
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: AppColors.cardSoft(context),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
+  Widget _buildBlePanel(BuildContext context) {
+    if (_bleReady != true) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Icon(Icons.event_available_rounded, size: 18, color: secondary),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              '当前条件下没有连续空档，试试放宽时长或包含周末。',
-              style: TextStyle(fontSize: 12, height: 1.45, color: secondary),
+          OutlinedButton.icon(
+            key: const ValueKey('share-ble-authorize'),
+            onPressed: _bleBusy ? null : () => unawaited(_authorizeBluetooth()),
+            icon: _bleBusy
+                ? const _ButtonSpinner()
+                : const Icon(Icons.bluetooth_rounded, size: 18),
+            label: Text(_bleBusy ? '正在申请…' : '蓝牙传输'),
+          ),
+          if (_bleStatus.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.sm),
+            _StatusBanner(
+              icon: Icons.info_outline_rounded,
+              message: _bleStatus,
+              color: AppColors.textSecondary(context),
+            ),
+          ],
+        ],
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (RuntimeSupport.supportsBleAdvertise && _myCode.isNotEmpty) ...[
+          Container(
+            key: const ValueKey('share-ble-code'),
+            padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+            decoration: BoxDecoration(
+              color: AppColors.cardSoft(context),
+              borderRadius: BorderRadius.circular(AppRadius.medium),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '本机标识',
+                        style: AppType.caption.copyWith(
+                          color: AppColors.textSecondary(context),
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        _myCode,
+                        style: AppType.number.copyWith(
+                          fontSize: 22,
+                          letterSpacing: 4,
+                          color: AppColors.accentDeep(context),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => unawaited(_copyBleCode()),
+                  tooltip: '复制本机标识',
+                  icon: const Icon(Icons.copy_rounded, size: 19),
+                ),
+              ],
             ),
           ),
+          const SizedBox(height: AppSpacing.sm),
         ],
-      ),
-    );
-  }
-
-  Widget _section(
-    BuildContext context, {
-    required String title,
-    required List<Widget> children,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
-        decoration: BoxDecoration(
-          color: AppColors.card(context),
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        Row(
           children: [
-            Text(
-              title,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary(context),
+            if (RuntimeSupport.supportsBleAdvertise)
+              Expanded(
+                child: OutlinedButton.icon(
+                  key: const ValueKey('share-ble-receive'),
+                  onPressed: _bleBusy
+                      ? null
+                      : () => unawaited(_startReceiving()),
+                  icon: const Icon(Icons.download_rounded, size: 16),
+                  label: const Text('等待接收'),
+                ),
+              ),
+            if (RuntimeSupport.supportsBleAdvertise &&
+                RuntimeSupport.supportsBleScan)
+              const SizedBox(width: AppSpacing.sm),
+            if (RuntimeSupport.supportsBleScan)
+              Expanded(
+                child: OutlinedButton.icon(
+                  key: const ValueKey('share-ble-send'),
+                  onPressed: _bleBusy ? null : () => unawaited(_scanAndSend()),
+                  icon: const Icon(Icons.upload_rounded, size: 16),
+                  label: const Text('扫描并发送'),
+                ),
+              ),
+          ],
+        ),
+        if (_bleStatus.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.sm),
+          _StatusBanner(
+            icon: Icons.info_outline_rounded,
+            message: _bleStatus,
+            color: AppColors.textSecondary(context),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------- 对话框
+
+class _JoinRoomInput {
+  const _JoinRoomInput({required this.code, required this.nickname});
+
+  final String code;
+  final String nickname;
+}
+
+class _JoinRoomDialog extends StatefulWidget {
+  const _JoinRoomDialog({
+    required this.initialNickname,
+    required this.onCancel,
+    required this.onJoin,
+  });
+
+  final String initialNickname;
+  final VoidCallback onCancel;
+  final ValueChanged<_JoinRoomInput> onJoin;
+
+  @override
+  State<_JoinRoomDialog> createState() => _JoinRoomDialogState();
+}
+
+class _JoinRoomDialogState extends State<_JoinRoomDialog> {
+  final TextEditingController _codeController = TextEditingController();
+  final TextEditingController _nicknameController = TextEditingController();
+  final FocusNode _nicknameFocus = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    _nicknameController.text = widget.initialNickname;
+  }
+
+  @override
+  void dispose() {
+    _codeController.dispose();
+    _nicknameController.dispose();
+    _nicknameFocus.dispose();
+    super.dispose();
+  }
+
+  bool get _codeValid =>
+      RegExp(r'^\d{6}$').hasMatch(_codeController.text.trim());
+
+  void _submit() {
+    if (!_codeValid) return;
+    final nickname = _nicknameController.text.trim();
+    widget.onJoin(
+      _JoinRoomInput(
+        code: _codeController.text.trim(),
+        nickname: nickname.isEmpty ? '我' : nickname,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AppDialog(
+      title: '加入房间',
+      icon: Icons.group_add_outlined,
+      iconColor: AppColors.accentDeep(context),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            key: const ValueKey('share-join-code'),
+            controller: _codeController,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            textInputAction: TextInputAction.next,
+            maxLength: 6,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            onChanged: (_) => setState(() {}),
+            onSubmitted: (_) => _nicknameFocus.requestFocus(),
+            style: AppType.number.copyWith(fontSize: 20, letterSpacing: 4),
+            decoration: InputDecoration(
+              labelText: '房间号',
+              hintText: '6 位数字',
+              prefixIcon: const Icon(Icons.tag_rounded),
+              counterText: '${_codeController.text.length}/6',
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          TextField(
+            key: const ValueKey('share-join-nickname'),
+            controller: _nicknameController,
+            focusNode: _nicknameFocus,
+            maxLength: 20,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => _submit(),
+            decoration: const InputDecoration(
+              labelText: '昵称',
+              prefixIcon: Icon(Icons.person_outline_rounded),
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        AppDialogAction(label: '取消', onPressed: widget.onCancel),
+        AppDialogAction(
+          label: '加入',
+          variant: AppDialogActionVariant.primary,
+          onPressed: _codeValid ? _submit : null,
+        ),
+      ],
+    );
+  }
+}
+
+class _ImportCodeDialog extends StatefulWidget {
+  const _ImportCodeDialog({required this.onCancel, required this.onImport});
+
+  final VoidCallback onCancel;
+  final ValueChanged<ScheduleSnapshot> onImport;
+
+  @override
+  State<_ImportCodeDialog> createState() => _ImportCodeDialogState();
+}
+
+class _ImportCodeDialogState extends State<_ImportCodeDialog> {
+  final TextEditingController _controller = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _paste() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    if (!mounted) return;
+    final text = data?.text?.trim() ?? '';
+    if (text.isEmpty) {
+      setState(() => _error = '剪贴板里没有文本');
+      return;
+    }
+    _controller.text = text;
+    _controller.selection = TextSelection.collapsed(offset: text.length);
+    setState(() => _error = null);
+  }
+
+  void _submit() {
+    final snapshot = ScheduleSnapshot.decode(_controller.text);
+    if (snapshot == null) {
+      setState(() => _error = '课表码无效');
+      return;
+    }
+    widget.onImport(snapshot);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hasText = _controller.text.trim().isNotEmpty;
+    return AppDialog(
+      title: '导入课表码',
+      icon: Icons.download_rounded,
+      iconColor: AppColors.accentDeep(context),
+      content: TextField(
+        key: const ValueKey('share-import-input'),
+        controller: _controller,
+        autofocus: true,
+        minLines: 4,
+        maxLines: 6,
+        keyboardType: TextInputType.multiline,
+        onChanged: (_) => setState(() => _error = null),
+        style: const TextStyle(fontSize: 12.5, height: 1.45),
+        decoration: InputDecoration(
+          labelText: '课表码',
+          hintText: 'NJSC1:...',
+          alignLabelWithHint: true,
+          errorText: _error,
+          suffixIcon: IconButton(
+            onPressed: _paste,
+            tooltip: '粘贴',
+            icon: const Icon(Icons.content_paste_rounded),
+          ),
+        ),
+      ),
+      actions: [
+        AppDialogAction(label: '取消', onPressed: widget.onCancel),
+        AppDialogAction(
+          label: '导入',
+          variant: AppDialogActionVariant.primary,
+          onPressed: hasText ? _submit : null,
+        ),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------- 小组件
+
+class _ButtonSpinner extends StatelessWidget {
+  const _ButtonSpinner();
+
+  @override
+  Widget build(BuildContext context) {
+    final color =
+        IconTheme.of(context).color ?? Theme.of(context).colorScheme.primary;
+    return SizedBox(
+      width: 16,
+      height: 16,
+      child: CircularProgressIndicator(strokeWidth: 2, color: color),
+    );
+  }
+}
+
+class _StatusChip extends StatelessWidget {
+  const _StatusChip({required this.label, required this.color});
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(AppRadius.pill),
+      ),
+      child: Text(
+        label,
+        style: AppType.caption.copyWith(
+          color: color,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+}
+
+class _StatusBanner extends StatelessWidget {
+  const _StatusBanner({
+    required this.icon,
+    required this.message,
+    required this.color,
+  });
+
+  final IconData icon;
+  final String message;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.10),
+          borderRadius: BorderRadius.circular(AppRadius.medium),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, size: 18, color: color),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: Text(
+                message,
+                style: AppType.caption.copyWith(
+                  color: color,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
-            const SizedBox(height: 10),
-            for (var index = 0; index < children.length; index += 1) ...[
-              if (index > 0) const SizedBox(height: 8),
-              children[index],
-            ],
           ],
         ),
       ),
@@ -1394,39 +1981,376 @@ class _ScheduleSharePageState extends State<ScheduleSharePage> {
   }
 }
 
-class _MemberRow extends StatelessWidget {
-  const _MemberRow({
-    required this.member,
-    required this.included,
-    required this.canKick,
-    required this.onChanged,
-    required this.onKick,
-  });
+class _MetaItem extends StatelessWidget {
+  const _MetaItem({required this.icon, required this.label});
 
-  final RoomMember member;
-  final bool included;
-  final bool canKick;
-  final ValueChanged<bool> onChanged;
-  final VoidCallback onKick;
+  final IconData icon;
+  final String label;
 
   @override
   Widget build(BuildContext context) {
     final secondary = AppColors.textSecondary(context);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 15, color: secondary),
+        const SizedBox(width: 4),
+        Text(label, style: AppType.caption.copyWith(color: secondary)),
+      ],
+    );
+  }
+}
+
+class _RoomCodeTiles extends StatelessWidget {
+  const _RoomCodeTiles({required this.code, required this.enabled});
+
+  final String code;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = AppColors.accentDeep(context);
+    final secondary = AppColors.textSecondary(context);
+    final soft = AppColors.cardSoft(context);
+    return Semantics(
+      label: '房间号 ${code.split('').join(' ')}',
+      child: Wrap(
+        alignment: WrapAlignment.center,
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          for (final digit in code.split(''))
+            Container(
+              width: 36,
+              height: 48,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: enabled ? accent.withValues(alpha: 0.10) : soft,
+                borderRadius: BorderRadius.circular(AppRadius.medium),
+                border: Border.all(
+                  color: enabled
+                      ? accent.withValues(alpha: 0.22)
+                      : AppColors.divider(context).withValues(alpha: 0.6),
+                ),
+              ),
+              child: Text(
+                digit,
+                style: AppType.number.copyWith(
+                  fontSize: 24,
+                  height: 1,
+                  color: enabled ? accent : secondary,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WeekPager extends StatelessWidget {
+  const _WeekPager({
+    required this.week,
+    required this.maxWeek,
+    required this.onPrevious,
+    required this.onNext,
+  });
+
+  final int week;
+  final int maxWeek;
+  final VoidCallback? onPrevious;
+  final VoidCallback? onNext;
+
+  @override
+  Widget build(BuildContext context) {
+    final soft = AppColors.cardSoft(context);
     return Container(
-      padding: const EdgeInsets.fromLTRB(2, 2, 2, 2),
+      padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
-        color: included
-            ? AppColors.accentDeep(context).withValues(alpha: 0.08)
-            : AppColors.cardSoft(context),
-        borderRadius: BorderRadius.circular(12),
+        color: soft,
+        borderRadius: BorderRadius.circular(AppRadius.pill),
       ),
       child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Checkbox(
-            value: included,
-            onChanged: (value) => onChanged(value ?? false),
+          IconButton(
+            key: const ValueKey('share-week-prev'),
+            onPressed: onPrevious,
+            tooltip: '上一周',
             visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+            icon: const Icon(Icons.chevron_left_rounded, size: 22),
           ),
+          SizedBox(
+            width: 54,
+            child: Text(
+              '第 $week 周',
+              key: const ValueKey('share-week-label'),
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppType.secondary.copyWith(
+                color: AppColors.textPrimary(context),
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          IconButton(
+            key: const ValueKey('share-week-next'),
+            onPressed: onNext,
+            tooltip: '下一周',
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+            icon: const Icon(Icons.chevron_right_rounded, size: 22),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ResultHero extends StatelessWidget {
+  const _ResultHero({
+    required this.best,
+    required this.slotsCount,
+    required this.slotTitle,
+    required this.timeLabel,
+    required this.durationLabel,
+    required this.onShare,
+  });
+
+  final FreeSlot? best;
+  final int slotsCount;
+  final String slotTitle;
+  final String? timeLabel;
+  final String? durationLabel;
+  final VoidCallback onShare;
+
+  @override
+  Widget build(BuildContext context) {
+    final cardColor = AppColors.accentDeep(context);
+    final onCard = onDarkCourseSurface(cardColor);
+    final onCardSoft = onCard.withValues(alpha: 0.84);
+    return Container(
+      key: const ValueKey('share-result-hero'),
+      padding: const EdgeInsets.fromLTRB(18, 12, 18, 16),
+      decoration: BoxDecoration(
+        color: cardColor,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  best == null ? '筛选结果' : '最佳时段',
+                  style: AppType.caption.copyWith(
+                    color: onCardSoft,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              TextButton.icon(
+                key: const ValueKey('share-share-result'),
+                onPressed: onShare,
+                style: TextButton.styleFrom(
+                  foregroundColor: onCard,
+                  backgroundColor: onCard.withValues(alpha: 0.14),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  minimumSize: const Size(0, 34),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  visualDensity: VisualDensity.compact,
+                ),
+                icon: const Icon(Icons.share_outlined, size: 16),
+                label: const Text('分享结果'),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            slotTitle,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: AppType.pageTitle.copyWith(
+              fontSize: 24,
+              height: 1.25,
+              fontWeight: FontWeight.w800,
+              color: onCard,
+            ),
+          ),
+          if (best != null) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Wrap(
+              spacing: AppSpacing.md,
+              runSpacing: AppSpacing.xs,
+              children: [
+                _HeroMeta(
+                  icon: Icons.schedule_rounded,
+                  label: timeLabel!,
+                  color: onCardSoft,
+                ),
+                _HeroMeta(
+                  icon: Icons.timelapse_rounded,
+                  label: durationLabel!,
+                  color: onCardSoft,
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            slotsCount == 0 ? '本周暂无可用时段' : '共 $slotsCount 段可选',
+            style: AppType.caption.copyWith(color: onCardSoft),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _HeroMeta extends StatelessWidget {
+  const _HeroMeta({
+    required this.icon,
+    required this.label,
+    required this.color,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 15, color: color),
+        const SizedBox(width: 4),
+        Text(label, style: AppType.secondary.copyWith(color: color)),
+      ],
+    );
+  }
+}
+
+class _NoSlotState extends StatelessWidget {
+  const _NoSlotState({
+    required this.week,
+    required this.initialWeek,
+    required this.maxWeek,
+    required this.filtersChanged,
+    required this.onResetFilters,
+    required this.onBackToInitialWeek,
+    required this.onNextWeek,
+  });
+
+  final int week;
+  final int initialWeek;
+  final int maxWeek;
+  final bool filtersChanged;
+  final VoidCallback onResetFilters;
+  final VoidCallback? onBackToInitialWeek;
+  final VoidCallback? onNextWeek;
+
+  @override
+  Widget build(BuildContext context) {
+    final actions = <Widget>[
+      if (filtersChanged)
+        FilledButton.tonalIcon(
+          key: const ValueKey('share-empty-reset-filters'),
+          onPressed: onResetFilters,
+          icon: const Icon(Icons.filter_alt_off_outlined, size: 18),
+          label: const Text('清除筛选'),
+        ),
+      if (onBackToInitialWeek != null)
+        OutlinedButton(
+          onPressed: onBackToInitialWeek,
+          child: Text('回到第 $initialWeek 周'),
+        )
+      else if (onNextWeek != null)
+        OutlinedButton(onPressed: onNextWeek, child: Text('查看第 ${week + 1} 周')),
+    ];
+    return AppEmptyState(
+      variant: AppEmptyStateVariant.plain,
+      icon: Icons.event_busy_outlined,
+      title: filtersChanged ? '没有符合条件的时段' : '第 $week 周没有共同空闲',
+      actions: actions,
+    );
+  }
+}
+
+class _GroupLabel extends StatelessWidget {
+  const _GroupLabel({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+      child: Text(
+        text,
+        style: AppType.caption.copyWith(
+          color: AppColors.textSecondary(context),
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+}
+
+class _ParticipantRow extends StatelessWidget {
+  const _ParticipantRow({
+    super.key,
+    required this.title,
+    required this.courseCount,
+    required this.selected,
+    required this.toggleable,
+    this.self = false,
+    this.badge,
+    this.onChanged,
+    this.trailing,
+  });
+
+  final String title;
+  final int courseCount;
+  final bool selected;
+  final bool toggleable;
+  final bool self;
+  final String? badge;
+  final ValueChanged<bool>? onChanged;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = AppColors.accentDeep(context);
+    final secondary = AppColors.textSecondary(context);
+    final radius = BorderRadius.circular(AppRadius.medium);
+    final row = Padding(
+      padding: EdgeInsets.fromLTRB(toggleable ? 0 : 10, 4, 2, 4),
+      child: Row(
+        children: [
+          if (toggleable)
+            Checkbox(
+              value: selected,
+              onChanged: onChanged == null
+                  ? null
+                  : (value) => onChanged!(value ?? false),
+              visualDensity: VisualDensity.compact,
+            )
+          else
+            SizedBox(
+              width: 40,
+              child: Icon(
+                self ? Icons.person_rounded : Icons.remove_rounded,
+                size: 20,
+                color: accent,
+              ),
+            ),
+          const SizedBox(width: AppSpacing.xs),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1435,193 +2359,134 @@ class _MemberRow extends StatelessWidget {
                   children: [
                     Flexible(
                       child: Text(
-                        member.nickname,
+                        title,
+                        maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13.5,
+                        style: AppType.bodyDense.copyWith(
                           fontWeight: FontWeight.w600,
                           color: AppColors.textPrimary(context),
                         ),
                       ),
                     ),
-                    if (member.isOwner) ...[
+                    if (badge != null) ...[
                       const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 5,
-                          vertical: 1,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.accentTint(context),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          '房主',
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: AppColors.accentDeep(context),
-                          ),
-                        ),
-                      ),
+                      _Tag(label: badge!),
                     ],
                   ],
                 ),
+                const SizedBox(height: 1),
                 Text(
-                  '${member.snapshot.courses.length} 门课  '
-                  '${included ? '参与共同空闲' : '暂不参与'}',
-                  style: TextStyle(fontSize: 11.5, color: secondary),
+                  '$courseCount 门课',
+                  style: AppType.caption.copyWith(color: secondary),
                 ),
               ],
             ),
           ),
-          if (canKick)
-            IconButton(
-              onPressed: onKick,
-              tooltip: '移除成员',
-              visualDensity: VisualDensity.compact,
-              icon: Icon(
-                Icons.person_remove_outlined,
-                size: 18,
-                color: secondary,
-              ),
-            ),
+          ?trailing,
         ],
+      ),
+    );
+    final container = Container(
+      decoration: BoxDecoration(
+        color: selected
+            ? accent.withValues(alpha: 0.08)
+            : AppColors.cardSoft(context),
+        borderRadius: radius,
+      ),
+      child: toggleable
+          ? Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: radius,
+                onTap: onChanged == null ? null : () => onChanged!(!selected),
+                child: row,
+              ),
+            )
+          : row,
+    );
+    return Semantics(selected: selected, child: container);
+  }
+}
+
+class _Tag extends StatelessWidget {
+  const _Tag({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      decoration: BoxDecoration(
+        color: AppColors.accentTint(context),
+        borderRadius: BorderRadius.circular(AppRadius.small - 2),
+      ),
+      child: Text(
+        label,
+        style: AppType.micro.copyWith(
+          color: AppColors.accentDeep(context),
+          fontWeight: FontWeight.w600,
+        ),
       ),
     );
   }
 }
 
-class _PeerRow extends StatelessWidget {
-  const _PeerRow({
-    required this.snapshot,
-    required this.included,
-    required this.onChanged,
-    required this.onRemove,
+class _SlotPill extends StatelessWidget {
+  const _SlotPill({
+    required this.sectionLabel,
+    required this.timeLabel,
+    required this.durationLabel,
+    required this.highlighted,
   });
 
-  final ScheduleSnapshot snapshot;
-  final bool included;
-  final ValueChanged<bool> onChanged;
-  final VoidCallback onRemove;
+  final String sectionLabel;
+  final String timeLabel;
+  final String durationLabel;
+  final bool highlighted;
 
   @override
   Widget build(BuildContext context) {
+    final accent = AppColors.accentDeep(context);
     final secondary = AppColors.textSecondary(context);
     return Container(
-      padding: const EdgeInsets.fromLTRB(2, 2, 2, 2),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: included
-            ? AppColors.accentDeep(context).withValues(alpha: 0.08)
+        color: highlighted
+            ? accent.withValues(alpha: 0.10)
             : AppColors.cardSoft(context),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        children: [
-          Checkbox(
-            value: included,
-            onChanged: (value) => onChanged(value ?? false),
-            visualDensity: VisualDensity.compact,
-          ),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  snapshot.displayOwner,
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textPrimary(context),
-                  ),
-                ),
-                Text(
-                  '${snapshot.courses.length} 门课  '
-                  '${included ? '参与共同空闲' : '暂不参与'}',
-                  style: TextStyle(fontSize: 11.5, color: secondary),
-                ),
-              ],
-            ),
-          ),
-          IconButton(
-            onPressed: onRemove,
-            tooltip: '移除',
-            visualDensity: VisualDensity.compact,
-            icon: Icon(
-              Icons.delete_outline_rounded,
-              size: 18,
-              color: secondary,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _DaySlots extends StatelessWidget {
-  const _DaySlots({required this.dayIndex, required this.labels});
-
-  final int dayIndex;
-  final List<String> labels;
-
-  @override
-  Widget build(BuildContext context) {
-    final secondary = AppColors.textSecondary(context);
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: AppColors.cardSoft(context),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppRadius.medium),
+        border: Border.all(
+          color: highlighted
+              ? accent.withValues(alpha: 0.42)
+              : Colors.transparent,
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: [
           Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
+              if (highlighted) ...[
+                Icon(Icons.star_rounded, size: 15, color: accent),
+                const SizedBox(width: 3),
+              ],
               Text(
-                scheduleDays[dayIndex],
-                style: TextStyle(
-                  fontSize: 12.5,
+                sectionLabel,
+                style: AppType.secondary.copyWith(
+                  color: highlighted ? accent : AppColors.textPrimary(context),
                   fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary(context),
                 ),
-              ),
-              const Spacer(),
-              Text(
-                '${labels.length} 段',
-                style: TextStyle(fontSize: 11, color: secondary),
               ),
             ],
           ),
-          const SizedBox(height: 6),
-          for (final label in labels)
-            Padding(
-              padding: const EdgeInsets.only(top: 3),
-              child: Row(
-                children: [
-                  Container(
-                    width: 4,
-                    height: 15,
-                    decoration: BoxDecoration(
-                      color: AppColors.accentDeep(context),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      label.replaceFirst('${scheduleDays[dayIndex]} ', ''),
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.textPrimary(context),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          const SizedBox(height: 2),
+          Text(
+            '$timeLabel  $durationLabel',
+            style: AppType.caption.copyWith(color: secondary),
+          ),
         ],
       ),
     );

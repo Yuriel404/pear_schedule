@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_dimens.dart';
+import '../app/app_typography.dart';
 import '../data/schedule_data.dart';
 import '../models/schedule_snapshot.dart';
 
@@ -24,6 +26,9 @@ class CommonFreeGrid extends StatelessWidget {
   final int totalSections;
   final bool includeWeekends;
 
+  static const double _labelWidth = 30;
+  static const double _cellHeight = 24;
+
   int get _dayCount => includeWeekends ? 7 : 5;
 
   @override
@@ -31,6 +36,8 @@ class CommonFreeGrid extends StatelessWidget {
     final accent = AppColors.accentDeep(context);
     final secondary = AppColors.textSecondary(context);
     final soft = AppColors.cardSoft(context);
+    final divider = AppColors.divider(context);
+    final busyColor = Color.alphaBlend(divider.withValues(alpha: 0.55), soft);
     final counts = _busyCounts();
     final participants = snapshots.isEmpty ? 1 : snapshots.length;
 
@@ -39,14 +46,13 @@ class CommonFreeGrid extends StatelessWidget {
       children: [
         Row(
           children: [
-            const SizedBox(width: 22),
+            const SizedBox(width: _labelWidth),
             for (var day = 0; day < _dayCount; day++)
               Expanded(
                 child: Center(
                   child: Text(
                     scheduleDays[day].substring(1),
-                    style: TextStyle(
-                      fontSize: 11,
+                    style: AppType.caption.copyWith(
                       fontWeight: FontWeight.w600,
                       color: secondary,
                     ),
@@ -55,71 +61,124 @@ class CommonFreeGrid extends StatelessWidget {
               ),
           ],
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: AppSpacing.xs),
         for (var section = 0; section < totalSections; section++)
           Padding(
             padding: const EdgeInsets.only(bottom: 3),
             child: Row(
               children: [
                 SizedBox(
-                  width: 22,
+                  width: _labelWidth,
                   child: Text(
                     '${section + 1}',
-                    style: TextStyle(fontSize: 9.5, color: secondary),
+                    style: AppType.micro.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: secondary,
+                    ),
                   ),
                 ),
                 for (var day = 0; day < _dayCount; day++)
                   Expanded(
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 1.5),
-                      child: Container(
-                        height: 15,
-                        decoration: BoxDecoration(
-                          color: _colorFor(
-                            counts[day][section],
-                            participants,
-                            accent,
-                            soft,
-                          ),
-                          borderRadius: BorderRadius.circular(3),
-                        ),
+                      child: _cell(
+                        context,
+                        day: day,
+                        section: section,
+                        freeCount: counts[day][section],
+                        participants: participants,
+                        accent: accent,
+                        busyColor: busyColor,
+                        divider: divider,
                       ),
                     ),
                   ),
               ],
             ),
           ),
-        const SizedBox(height: 2),
+        const SizedBox(height: AppSpacing.sm),
         Wrap(
-          spacing: 12,
-          runSpacing: 4,
+          spacing: AppSpacing.md,
+          runSpacing: AppSpacing.xs,
           children: [
             _legend(context, accent, '全员空闲'),
-            _legend(context, accent.withValues(alpha: 0.30), '部分空闲'),
-            _legend(context, soft, '全员有课'),
+            _legend(
+              context,
+              accent.withValues(alpha: 0.30),
+              '部分空闲',
+              outlined: false,
+            ),
+            _legend(context, busyColor, '全员有课', outlined: true),
           ],
         ),
       ],
     );
   }
 
-  Widget _legend(BuildContext context, Color color, String label) {
+  Widget _cell(
+    BuildContext context, {
+    required int day,
+    required int section,
+    required int freeCount,
+    required int participants,
+    required Color accent,
+    required Color busyColor,
+    required Color divider,
+  }) {
+    final status = freeCount <= 0
+        ? '全员有课'
+        : freeCount >= participants
+        ? '全员空闲'
+        : '$freeCount 人有空';
+    final label = '${scheduleDays[day]} 第 ${section + 1} 节，$status';
+    final busy = freeCount <= 0;
+    return Tooltip(
+      message: label,
+      waitDuration: const Duration(milliseconds: 500),
+      child: Semantics(
+        label: label,
+        child: Container(
+          key: ValueKey('share-free-cell-$day-$section'),
+          height: _cellHeight,
+          decoration: BoxDecoration(
+            color: _colorFor(freeCount, participants, accent, busyColor),
+            borderRadius: BorderRadius.circular(AppRadius.small - 2),
+            border: busy
+                ? Border.all(color: divider.withValues(alpha: 0.6), width: 0.6)
+                : null,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _legend(
+    BuildContext context,
+    Color color,
+    String label, {
+    bool outlined = false,
+  }) {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          width: 10,
-          height: 10,
+          width: 12,
+          height: 12,
           decoration: BoxDecoration(
             color: color,
-            borderRadius: BorderRadius.circular(3),
+            borderRadius: BorderRadius.circular(4),
+            border: outlined
+                ? Border.all(
+                    color: AppColors.divider(context).withValues(alpha: 0.7),
+                    width: 0.7,
+                  )
+                : null,
           ),
         ),
         const SizedBox(width: 5),
         Text(
           label,
-          style: TextStyle(
-            fontSize: 10.5,
+          style: AppType.caption.copyWith(
             color: AppColors.textSecondary(context),
           ),
         ),
@@ -127,8 +186,8 @@ class CommonFreeGrid extends StatelessWidget {
     );
   }
 
-  Color _colorFor(int freeCount, int participants, Color accent, Color soft) {
-    if (freeCount <= 0) return soft;
+  Color _colorFor(int freeCount, int participants, Color accent, Color busy) {
+    if (freeCount <= 0) return busy;
     if (freeCount >= participants) return accent;
     return accent.withValues(alpha: 0.30);
   }
