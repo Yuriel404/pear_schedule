@@ -28,31 +28,40 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('选中周在中间，当前周标记完整可见', (tester) async {
+  testWidgets('顶部只显示选中的周次，不常驻横向滚动条', (tester) async {
     await pumpSelector(tester);
 
+    expect(find.text('第 10 周'), findsOneWidget);
+    expect(find.text('本周'), findsOneWidget);
+    expect(find.byKey(const ValueKey('week-strip')), findsNothing);
+    expect(find.byKey(const ValueKey('week-option-11')), findsNothing);
+  });
+
+  testWidgets('点击后弹出横向周次条，当前周标记完整可见且选中周居中', (tester) async {
+    await pumpSelector(tester, value: 10);
+
+    await tester.tap(find.text('第 10 周'));
+    await tester.pumpAndSettle();
+
     final strip = find.byKey(const ValueKey('week-strip'));
-    final selected = find.text('第 10 周');
-    final current = find.text('本周');
+    final current = find.text('本周').hitTestable();
     expect(strip, findsOneWidget);
-    expect(selected.hitTestable(), findsOneWidget);
-    expect(current.hitTestable(), findsOneWidget);
+    expect(current, findsOneWidget);
+    expect(find.byKey(const ValueKey('week-option-10')), findsOneWidget);
+    expect(find.text('第 10 周').hitTestable(), findsOneWidget); // 弹层内选中的那一项
+
     final stripRect = tester.getRect(strip);
     final currentRect = tester.getRect(current);
     expect(currentRect.left, greaterThanOrEqualTo(stripRect.left));
     expect(currentRect.right, lessThanOrEqualTo(stripRect.right));
   });
 
-  testWidgets('非本周的选中项显示非本周', (tester) async {
-    await pumpSelector(tester, value: 12, currentWeek: 10);
-
-    expect(find.text('第 12 周').hitTestable(), findsOneWidget);
-    expect(find.text('非本周').hitTestable(), findsOneWidget);
-  });
-
-  testWidgets('左右滑动浏览附近周次，点击周次触发切换', (tester) async {
+  testWidgets('弹层内左右滑动浏览附近周次，点击周次后回调并关闭', (tester) async {
     int? selected;
     await pumpSelector(tester, onChanged: (week) => selected = week);
+
+    await tester.tap(find.text('第 10 周'));
+    await tester.pumpAndSettle();
 
     await tester.drag(
       find.byKey(const ValueKey('week-strip')),
@@ -63,32 +72,39 @@ void main() {
     final target = find.text('第 14 周').hitTestable();
     expect(target, findsOneWidget);
     await tester.tap(target);
-    expect(selected, 14);
-  });
-
-  testWidgets('选中周变化后自动滚回可见区域', (tester) async {
-    await pumpSelector(tester, value: 10);
-    expect(find.text('第 20 周').hitTestable(), findsNothing);
-
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: Center(
-            child: WeekSelector(
-              compact: true,
-              value: 20,
-              minWeek: 1,
-              maxWeek: 25,
-              currentWeek: 10,
-              onChanged: (_) {},
-            ),
-          ),
-        ),
-      ),
-    );
     await tester.pumpAndSettle();
 
-    expect(find.text('第 20 周').hitTestable(), findsOneWidget);
+    expect(selected, 14);
+    expect(find.byKey(const ValueKey('week-strip')), findsNothing);
+  });
+
+  testWidgets('非本周的选中项在顶部与弹层显示非本周', (tester) async {
+    await pumpSelector(tester, value: 12, currentWeek: 10);
+
+    expect(find.text('第 12 周'), findsOneWidget);
+    expect(find.text('非本周'), findsOneWidget);
+
+    await tester.tap(find.text('第 12 周'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('week-strip')), findsOneWidget);
     expect(find.text('非本周').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('弹层内回到本周直接返回当前周', (tester) async {
+    int? selected;
+    await pumpSelector(
+      tester,
+      value: 12,
+      currentWeek: 10,
+      onChanged: (week) => selected = week,
+    );
+
+    await tester.tap(find.text('第 12 周'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('回到本周'));
+    await tester.pumpAndSettle();
+
+    expect(selected, 10);
+    expect(find.byKey(const ValueKey('week-strip')), findsNothing);
   });
 }
