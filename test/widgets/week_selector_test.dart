@@ -42,7 +42,6 @@ void main() {
               compact: true,
               value: 10,
               currentWeek: 10,
-              expanded: false,
               onTap: () => opened = true,
             ),
           ),

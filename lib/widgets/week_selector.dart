@@ -13,7 +13,6 @@ class WeekSelector extends StatelessWidget {
     required this.value,
     required this.currentWeek,
     required this.onTap,
-    this.expanded = false,
     this.foreground,
   });
 
@@ -25,9 +24,6 @@ class WeekSelector extends StatelessWidget {
 
   /// 打开 / 关闭周次选择条；为空表示当前不可选择。
   final VoidCallback? onTap;
-
-  /// 周次选择条是否正在下方展开。
-  final bool expanded;
 
   /// 触发器前景色。为空时跟随 Hero 底色（白字 / 深字）；放在普通浅色
   /// 表面（例如桌面端顶部工具条）时由调用方传入正文色。
@@ -60,47 +56,31 @@ class WeekSelector extends StatelessWidget {
                 horizontal: compact ? 6 : 8,
                 vertical: compact ? 4 : 5,
               ),
-              child: Row(
+              child: Column(
                 mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '第 $value 周',
-                        maxLines: 1,
-                        style: TextStyle(
-                          color: onTrigger,
-                          fontSize: compact ? 13 : 15,
-                          fontWeight: FontWeight.w700,
-                          height: 1.1,
-                        ),
-                      ),
-                      if (stateLabel.isNotEmpty)
-                        Text(
-                          stateLabel,
-                          maxLines: 1,
-                          style: TextStyle(
-                            color: onTrigger.withValues(alpha: 0.78),
-                            fontSize: compact ? 9 : 10,
-                            fontWeight: FontWeight.w500,
-                            height: 1.15,
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(width: 2),
-                  AnimatedRotation(
-                    turns: expanded ? 0.5 : 0,
-                    duration: const Duration(milliseconds: 180),
-                    curve: Curves.easeOutCubic,
-                    child: Icon(
-                      Icons.expand_more_rounded,
-                      size: compact ? 18 : 20,
+                  Text(
+                    '第 $value 周',
+                    maxLines: 1,
+                    style: TextStyle(
                       color: onTrigger,
+                      fontSize: compact ? 13 : 15,
+                      fontWeight: FontWeight.w700,
+                      height: 1.1,
                     ),
                   ),
+                  if (stateLabel.isNotEmpty)
+                    Text(
+                      stateLabel,
+                      maxLines: 1,
+                      style: TextStyle(
+                        color: onTrigger.withValues(alpha: 0.78),
+                        fontSize: compact ? 9 : 10,
+                        fontWeight: FontWeight.w500,
+                        height: 1.15,
+                      ),
+                    ),
                 ],
               ),
             ),
