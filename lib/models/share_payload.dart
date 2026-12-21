@@ -6,6 +6,10 @@ import 'course_block_data.dart';
 ///
 /// 字段名与后端 `server/internal/schedule/model.go` 一一对应，双方改动必须同步。
 /// 该结构既用于「生成本站分享码」，也用于承接 WakeUp 口令解析的结果。
+///
+/// 注意节次基准：本地 [CourseBlockData.startSection] 是 0 起的索引，而本载荷
+/// 的 [ShareCourse.startSection] 与后端协议一致、从 1 起。两者只在
+/// [ShareSchedulePayload.fromCourses] / [toCourseBlocks] 边界处转换。
 class ShareSchedulePayload {
   const ShareSchedulePayload({
     this.version = 1,
@@ -56,7 +60,8 @@ class ShareSchedulePayload {
           teacher: course.teacher.trim(),
           location: course.location.trim(),
           dayIndex: course.dayIndex,
-          startSection: course.startSection,
+          // 本地索引 0 起，协议节次 1 起。
+          startSection: course.startSection + 1,
           sectionCount: course.sectionCount <= 0 ? 1 : course.sectionCount,
           weeks: weeks,
           color: course.color.toARGB32(),
@@ -162,7 +167,8 @@ class ShareSchedulePayload {
           courseCode: course.courseCode,
           credit: course.credit,
           dayIndex: course.dayIndex,
-          startSection: course.startSection,
+          // 协议节次 1 起，本地索引 0 起；非法节次退回第 1 节。
+          startSection: course.startSection > 0 ? course.startSection - 1 : 0,
           sectionCount: course.sectionCount,
           color: course.color == 0
               ? colorResolver(course.title)

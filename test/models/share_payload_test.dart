@@ -13,7 +13,7 @@ void main() {
           teacher: '耿伟伟',
           location: 'II-405',
           dayIndex: 1,
-          startSection: 1,
+          startSection: 0,
           sectionCount: 2,
           color: Color(0xFF2979FF),
           activeWeeks: [5, 3, 1, 1],
@@ -40,7 +40,7 @@ void main() {
       final course = payload.courses.single;
       expect(course.title, '电机学');
       expect(course.dayIndex, 1);
-      expect(course.startSection, 1);
+      expect(course.startSection, 1, reason: '本地 0 起的节次索引要转成协议 1 起');
       expect(course.sectionCount, 2);
       expect(course.weeks, [1, 3, 5], reason: '周次需要去重并排序');
       expect(course.color, 0xFF2979FF);
@@ -118,6 +118,7 @@ void main() {
       expect(blocks.length, 1);
       final block = blocks.single;
       expect(block.source, CourseDataSource.custom);
+      expect(block.startSection, 0, reason: '协议 1 起的节次要转回本地 0 起索引');
       expect(block.weekNotes, {12: '机房上课'});
       expect(block.color, const Color(0xFF9A8AE6), reason: '载荷无颜色时用本地配色');
       expect(block.activeWeeks, [11, 12]);
@@ -142,6 +143,29 @@ void main() {
       );
 
       expect(blocks.single.color, const Color(0xFF2979FF));
+    });
+
+    test('本地课表导出再导入后节次索引保持不变', () {
+      const courses = [
+        CourseBlockData(
+          title: '电机学',
+          location: 'II-405',
+          teacher: '耿伟伟',
+          dayIndex: 1,
+          startSection: 4,
+          sectionCount: 2,
+          color: Color(0xFF2979FF),
+          activeWeeks: [1, 2],
+        ),
+      ];
+      final payload = ShareSchedulePayload.fromCourses(courses: courses);
+
+      expect(payload.courses.single.startSection, 5);
+      final restored = payload.toCourseBlocks(
+        colorResolver: (title) => const Color(0xFF9A8AE6),
+      );
+      expect(restored.single.startSection, 4);
+      expect(restored.single.sectionCount, 2);
     });
   });
 }
