@@ -464,7 +464,23 @@ List<Map<String, Object?>> _historyFromState(Map<String, Object?> state) {
 
 void _writeState(File stateFile, Map<String, Object?> state) {
   const encoder = JsonEncoder.withIndent('  ');
-  stateFile.writeAsStringSync('${encoder.convert(state)}\n', encoding: utf8);
+  final text = '${encoder.convert(state)}\n';
+  // 状态文件位于工作区，写盘瞬间可能被文件索引 / 安全扫描短暂映射占用
+  //（Windows 会报 errno 1224）。构建本身耗时很长，这里宁可短暂重试，
+  // 也不要因为一次瞬时占用让版本号已经改了、状态却没落盘。
+  const maxAttempts = 50;
+  for (var attempt = 1; ; attempt++) {
+    try {
+      stateFile.writeAsStringSync(text, encoding: utf8);
+      return;
+    } on FileSystemException catch (error) {
+      if (attempt >= maxAttempts) rethrow;
+      if (attempt == 1) {
+        stderr.writeln('状态文件暂时被占用，重试写入：${error.message}');
+      }
+      sleep(const Duration(milliseconds: 200));
+    }
+  }
 }
 
 /// 计算文件的 SHA-256（小写十六进制）。

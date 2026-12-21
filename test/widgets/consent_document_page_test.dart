@@ -69,6 +69,14 @@ void main() {
     expect(find.text('3 秒后可继续'), findsOneWidget);
     expect(_acceptButton(tester).onPressed, isNull);
 
+    // 倒计时属于整页的阅读状态：显示在页面顶部，不贴在同意按钮上方。
+    final countdownRect = tester.getRect(find.text('3 秒后可继续'));
+    final acceptRect = tester.getRect(
+      find.widgetWithText(FilledButton, '同意并继续'),
+    );
+    expect(countdownRect.bottom, lessThan(acceptRect.top - 80));
+    expect(find.text('请向下滑动并阅读完整内容'), findsNothing);
+
     await tester.pump(const Duration(milliseconds: 2999));
     expect(find.text('1 秒后可继续'), findsOneWidget);
     expect(_acceptButton(tester).onPressed, isNull, reason: '等待未满 3 秒时仍禁用');

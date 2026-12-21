@@ -1,5 +1,23 @@
 import '../services/credential_obfuscation.dart';
 
+/// 从教务显示串里取出纯姓名。
+///
+/// 本科课表页与研究生门户给出的都是「张三（2021123456）」或「张三(学号)」，
+/// 账号列表已经单独展示学号，这里只保留姓名，避免姓名后、或缺失姓名时把
+/// 学号重复显示两遍。没有可识别姓名时返回空串，由界面回退为只显示学号。
+String savedAccountNameOf(String rawName, String studentId) {
+  var name = rawName.trim();
+  final id = studentId.trim();
+  if (name.isEmpty) return '';
+  if (id.isNotEmpty) {
+    final suffix = RegExp('[（(]\\s*${RegExp.escape(id)}\\s*[)）]\\s*\$');
+    name = name.replaceFirst(suffix, '').trim();
+    if (name == id) return '';
+  }
+  if (name == '未知') return '';
+  return name;
+}
+
 /// 本机保存的一个学校账号。
 ///
 /// 主键是学号：账号类型（本科 / 研究生）由学号唯一决定（`AccountType`），
@@ -43,8 +61,14 @@ class SavedAccount {
 
   bool get hasPassword => password.isNotEmpty;
 
+  /// 可用于展示的纯姓名；历史记录误存成「姓名（学号）」时在这里一并清洗。
+  String get cleanName => savedAccountNameOf(name, studentId);
+
+  /// 是否真的保存了姓名；没有时不重复展示学号。
+  bool get hasName => cleanName.isNotEmpty;
+
   /// 列表里显示的主标题：有姓名用姓名，没有就退回学号。
-  String get displayName => name.trim().isNotEmpty ? name.trim() : studentId;
+  String get displayName => hasName ? cleanName : studentId;
 
   /// 类型标签，与个人页 [_InfoTile] 的取值保持一致。
   String get accountTypeLabel => isGraduateAccount ? '研究生' : '本科生';
@@ -62,7 +86,7 @@ class SavedAccount {
       isGraduateAccount: isGraduateAccount ?? this.isGraduateAccount,
       savedAt: savedAt ?? this.savedAt,
       lastUsedAt: lastUsedAt ?? this.lastUsedAt,
-      name: name ?? this.name,
+      name: name == null ? this.name : savedAccountNameOf(name, studentId),
     );
   }
 
@@ -94,7 +118,8 @@ class SavedAccount {
       lastUsedAt: lastUsedAt == null || lastUsedAt <= 0
           ? null
           : DateTime.fromMillisecondsSinceEpoch(lastUsedAt),
-      name: raw['name']?.toString().trim() ?? '',
+      // 兼容已经落盘的旧记录：它们可能把「姓名（学号）」整串存进了 name。
+      name: savedAccountNameOf(raw['name']?.toString() ?? '', studentId),
     );
   }
 

@@ -418,8 +418,13 @@ class LocalAccountRepository extends AccountRepository {
   @override
   Future<void> rememberAccountName(String name) async {
     final studentId = _lastLoginStudentId?.trim() ?? '';
-    if (studentId.isEmpty || name.trim().isEmpty) return;
-    final next = _vaultState.withName(studentId, name);
+    if (studentId.isEmpty) return;
+    // 教务的 studentName 原文是「姓名（学号）」：账号列表要单独展示学号，
+    // 这里只落纯姓名；拿不到姓名（空串 / 未知）时不写入，避免列表出现
+    // 「未知」或把学号当姓名存下来。
+    final cleanName = savedAccountNameOf(name, studentId);
+    if (cleanName.isEmpty) return;
+    final next = _vaultState.withName(studentId, cleanName);
     if (identical(next, _vaultState)) return;
     _vaultState = next;
     await _vault.write(_vaultState);

@@ -246,6 +246,13 @@ class SavedAccountRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final textPrimary = AppColors.textPrimary(context);
     final textSecondary = AppColors.textSecondary(context);
+    // 有姓名时：标题是姓名，副标题带学号；没有姓名时：标题就是学号，
+    // 副标题不再重复学号，避免出现「学号 学号」。
+    final subtitle = <String>[
+      if (account.hasName) account.studentId,
+      account.accountTypeLabel,
+      if (!account.hasPassword) AccountSwitcherView.noPasswordHint,
+    ].join('  ');
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Material(
@@ -288,9 +295,7 @@ class SavedAccountRow extends StatelessWidget {
                       ),
                       const SizedBox(height: 3),
                       Text(
-                        '${account.studentId}  ${account.accountTypeLabel}'
-                        '${account.hasPassword ? '' : '  '
-                                  '${AccountSwitcherView.noPasswordHint}'}',
+                        subtitle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 12, color: textSecondary),
@@ -381,7 +386,7 @@ class _AccountAvatar extends StatelessWidget {
   /// 不使用网络头像：学校接口没有稳定可用的头像地址，拿一个会 404 的 URL
   /// 去渲染只会换来一片空白。
   static String _avatarLabel(SavedAccount account) {
-    final name = account.name.trim();
+    final name = account.cleanName;
     if (name.isNotEmpty) return name.characters.first;
     final id = account.studentId;
     if (id.length >= 2) return id.substring(id.length - 2);

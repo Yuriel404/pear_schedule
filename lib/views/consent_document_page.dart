@@ -218,6 +218,15 @@ class _ConsentDocumentPageState extends State<ConsentDocumentPage> {
       appBar: AppBar(title: Text(widget.appBarTitle)),
       body: Column(
         children: [
+          // 等待时长属于整页的阅读状态，固定在页面顶部展示；
+          // 按钮区只负责「能不能点」，不再混入倒计时文案。
+          ValueListenableBuilder<_AcceptGate>(
+            valueListenable: _acceptGate,
+            builder: (context, gate, _) {
+              if (!gate.timed || gate.ready) return const SizedBox.shrink();
+              return _AcceptCountdownBanner(seconds: gate.remainingSeconds);
+            },
+          ),
           if (widget.showHeader)
             Padding(
               padding: const EdgeInsets.fromLTRB(22, 10, 22, 14),
@@ -324,6 +333,37 @@ class _AcceptGate {
   final int remainingSeconds;
 }
 
+class _AcceptCountdownBanner extends StatelessWidget {
+  const _AcceptCountdownBanner({required this.seconds});
+
+  final int seconds;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = AppColors.accentDeep(context);
+    return Container(
+      width: double.infinity,
+      color: AppColors.accentTint(context).withValues(alpha: 0.35),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.timer_outlined, size: 16, color: accent),
+          const SizedBox(width: 6),
+          Text(
+            '$seconds 秒后可继续',
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: accent,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _Header extends StatelessWidget {
   const _Header({required this.title, this.subtitle});
 
@@ -405,9 +445,10 @@ class _Footer extends StatelessWidget {
               ValueListenableBuilder<_AcceptGate>(
                 valueListenable: acceptGate,
                 builder: (context, gate, _) {
-                  final label = gate.timed
-                      ? (gate.ready ? '' : '${gate.remainingSeconds} 秒后可继续')
-                      : (gate.ready ? '已阅读完整内容' : '请向下滑动并阅读完整内容');
+                  // 计时解锁的倒计时展示在整页顶部；这里只保留需要
+                  // 滚动阅读的声明的阅读进度提示。
+                  if (gate.timed) return const SizedBox.shrink();
+                  final label = gate.ready ? '已阅读完整内容' : '请向下滑动并阅读完整内容';
                   return Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
@@ -415,7 +456,7 @@ class _Footer extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w600,
-                        color: gate.ready && !gate.timed
+                        color: gate.ready
                             ? AppColors.accentDeep(context)
                             : AppColors.textSecondary(context),
                       ),

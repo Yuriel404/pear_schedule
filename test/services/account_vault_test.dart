@@ -236,6 +236,35 @@ void main() {
       expect(account('1', name: ' 张三 ').displayName, '张三');
     });
 
+    test('姓名清洗：去掉教务原文末尾附带的学号', () {
+      const id = '923106840101';
+      expect(savedAccountNameOf('张三（$id）', id), '张三');
+      expect(savedAccountNameOf('张三($id)', id), '张三');
+      expect(savedAccountNameOf(' 张三 （$id） ', id), '张三');
+      expect(savedAccountNameOf(id, id), '');
+      expect(savedAccountNameOf('未知', id), '');
+      expect(savedAccountNameOf('张三', id), '张三');
+      expect(
+        account('923106840101', name: '张三（923106840101）').displayName,
+        '张三',
+      );
+    });
+
+    test('历史存档里的「姓名（学号）」在读取时清成姓名', () {
+      final state = AccountVaultState.decode(
+        '{"v":1,"accounts":[{"studentId":"923106840101","password":"x",'
+        '"savedAt":1000,"name":"张三（923106840101）"}]}',
+      );
+      expect(state.accounts.single.name, '张三');
+      expect(state.accounts.single.displayName, '张三');
+    });
+
+    test('withName 写入纯姓名', () {
+      final state = AccountVaultState.empty.upsert(account('923106840101'));
+      final named = state.withName('923106840101', '张三（923106840101）');
+      expect(named.accounts.single.name, '张三');
+    });
+
     test('密码为空或解不出来时 hasPassword 为假', () {
       expect(account('1', password: '').hasPassword, isFalse);
       final broken = SavedAccount(

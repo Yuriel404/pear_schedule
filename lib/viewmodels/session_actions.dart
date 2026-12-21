@@ -53,6 +53,13 @@ class SessionActions extends ChangeNotifier {
   bool _running = false;
   bool get running => _running;
 
+  /// 正在执行「切换到本机另一个已保存账号」。
+  ///
+  /// 切换必须先退出当前会话、再用保存的凭据重新登录；这段中间态不能被
+  /// 根页面当成“用户退出登录了”而跳回登录页。
+  bool _switchingAccount = false;
+  bool get switchingAccount => _switchingAccount;
+
   /// 每次退出登录 / 换号递增。旧请求即使在取消后返回，也不能把错误或数据
   /// 写回已经切换到的登录页 / 新账号。
   int _generation = 0;
@@ -414,8 +421,9 @@ class SessionActions extends ChangeNotifier {
     if (_account.isGraduateAccount && _account.isLoggedIn) {
       _error = null;
       _setRunning(true);
+      var succeeded = false;
       try {
-        await _refresh(
+        succeeded = await _refresh(
           semester: _schedule.semesterName,
           refreshScores: false,
           jitter: jitter,
@@ -424,6 +432,11 @@ class SessionActions extends ChangeNotifier {
         if (generation == _generation) _setRunning(false);
       }
       if (generation != _generation) return;
+      if (succeeded) {
+        // 已登录状态下的研究生刷新不会重新走 loginAndSync，姓名在这里补记，
+        // 旧版记录里缺失的姓名也会随一次成功同步回填。
+        await _account.rememberAccountName(_schedule.studentName ?? '');
+      }
     } else {
       // 没有保存的密码时传空串：请求层第一步是复用本地会话，命中就不需要密码
       // （见 NjustJwcService.login 的会话复用）；只有复用失败才会落到账密登录，
@@ -728,13 +741,21 @@ class SessionActions extends ChangeNotifier {
     if (_account.isLoggedIn && _account.lastLoginStudentId == target) {
       return true;
     }
+    if (_switchingAccount) return false;
     _error = null;
-    // 先退出：清掉当前会话与当前凭据，避免新登录复用上一个账号的 Cookie。
-    await logout();
-    return loginAndSync(
-      username: account.studentId,
-      password: account.password,
-      refreshScores: true,
-    );
+    _switchingAccount = true;
+    notifyListeners();
+    try {
+      // 先退出：清掉当前会话与当前凭据，避免新登录复用上一个账号的 Cookie。
+      await logout();
+      return await loginAndSync(
+        username: account.studentId,
+        password: account.password,
+        refreshScores: true,
+      );
+    } finally {
+      _switchingAccount = false;
+      notifyListeners();
+    }
   }
 }

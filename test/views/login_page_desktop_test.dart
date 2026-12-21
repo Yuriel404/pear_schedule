@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/app/app_scope.dart';
 import 'package:njust_schedule/data/agenda_database.dart';
+import 'package:njust_schedule/models/saved_account.dart';
+import 'package:njust_schedule/services/account_vault.dart';
+import 'package:njust_schedule/services/account_vault_store.dart';
+import 'package:njust_schedule/services/credential_obfuscation.dart';
 import 'package:njust_schedule/services/preferences_service.dart';
 import 'package:njust_schedule/views/login_page.dart';
 import 'package:njust_schedule/widgets/desktop/desktop_panel.dart';
@@ -48,16 +52,26 @@ void main() {
     WidgetTester tester, {
     required Size size,
     bool demo = false,
+    List<SavedAccount> savedAccounts = const <SavedAccount>[],
   }) async {
     tester.view.physicalSize = size * 3;
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
 
+    final storage = _MemoryStorage();
+    if (savedAccounts.isNotEmpty) {
+      var vault = const AccountVaultState();
+      for (final account in savedAccounts) {
+        vault = vault.upsert(account);
+      }
+      storage.values[AccountVaultStore.storageKey] = vault.encode();
+    }
     final dependencies = AppDependencies(
-      storage: _MemoryStorage(),
+      storage: storage,
       agendaDatabase: AgendaDatabase(NativeDatabase.memory()),
     );
     addTearDown(dependencies.dispose);
+    await dependencies.account.restore();
     await dependencies.settingsRepository.restore();
     await dependencies.settingsRepository.acceptCurrentPolicy(
       dataCollection: false,
@@ -103,6 +117,62 @@ void main() {
     final left = tester.getRect(find.text('账号信息'));
     final right = tester.getRect(find.text('校园数据与同步'));
     expect(left.left, lessThan(right.left));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('未登录页展示已保存账号：姓名清洗、缺姓名不重复学号', (tester) async {
+    // 模拟旧版本：教务原文「姓名（学号）」被整串存进 name。
+    final withoutPassword = SavedAccount(
+      studentId: '923106840101',
+      passwordToken: '',
+      isGraduateAccount: false,
+      savedAt: DateTime(2026, 1, 1),
+      name: '张三（923106840101）',
+    );
+    // 没有姓名时，标题回退为学号，副标题不再重复学号。
+    final withPassword = SavedAccount(
+      studentId: '923106840102',
+      passwordToken: obfuscateCredential('pw'),
+      isGraduateAccount: false,
+      savedAt: DateTime(2026, 1, 1),
+    );
+    await pumpLogin(
+      tester,
+      size: const Size(390, 844),
+      savedAccounts: [withoutPassword, withPassword],
+    );
+
+    expect(find.text('已保存账号'), findsOneWidget);
+    expect(find.text('登录其他账号'), findsOneWidget);
+    expect(find.text('张三'), findsOneWidget);
+    expect(find.textContaining('923106840101'), findsOneWidget);
+    expect(find.text('923106840102'), findsOneWidget);
+    expect(find.textContaining('923106840102'), findsOneWidget);
+    expect(find.textContaining('未保存密码'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing, reason: '有保存账号时默认不展开登录表单');
+    expect(find.text('登录教务系统以同步课表。'), findsNothing);
+    expect(
+      find.textContaining('账号只保存在本机'),
+      findsNothing,
+      reason: '账号列表不展示存储实现说明',
+    );
+
+    await tester.tap(find.text('登录其他账号'));
+    await tester.pumpAndSettle();
+    expect(find.text('返回账号列表'), findsOneWidget);
+    expect(find.byType(TextField), findsNWidgets(2));
+    expect(find.textContaining('学号去掉'), findsNothing);
+
+    await tester.tap(find.text('返回账号列表'));
+    await tester.pumpAndSettle();
+    expect(find.text('已保存账号'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+
+    await tester.tap(find.text('张三'));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final username = tester.widget<TextField>(find.byType(TextField).first);
+    expect(username.controller?.text, '923106840101');
     expect(tester.takeException(), isNull);
   });
 }

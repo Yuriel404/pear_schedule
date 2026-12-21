@@ -107,13 +107,17 @@ class LoginViewModel extends ViewModel {
   Future<void> Function(String studentId) get removeSavedAccount =>
       _account.removeSavedAccount;
 
+  /// 正在从本机保存的账号切换到另一个账号。
+  bool get switchingAccount => _session.switchingAccount;
+
   List<ScoreEntry> get scores => _scores.scores;
   Future<void> Function(String) get selectSemester => _session.selectSemester;
   String? get semesterName => _schedule.semesterName;
   List<String> get semesterNames => _schedule.semesterNames;
   String? get studentName => _schedule.studentName;
   Future<void> Function() get toggleTheme => _settings.toggleTheme;
-  bool get isLoading => _account.isLoading || _session.running;
+  bool get isLoading =>
+      _account.isLoading || _session.running || _session.switchingAccount;
   String? get lastError => _session.error ?? _account.lastError;
 
   /// 登录遇到 IDS「单处登录提示」，需要用户选择继续登录或先去关闭设置。
