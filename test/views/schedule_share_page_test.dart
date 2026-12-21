@@ -65,14 +65,14 @@ ScheduleSnapshot _snapshot(String owner, {List<SnapshotCourse>? courses}) {
   );
 }
 
-Map<String, Object?> _expiredRoomSession() {
+Map<String, Object?> _expiredRoomSession({String code = '123456'}) {
   final expiredAt =
       DateTime.now()
           .subtract(const Duration(hours: 1))
           .millisecondsSinceEpoch ~/
       1000;
   return {
-    'code': '123456',
+    'code': code,
     'memberId': 'me',
     'token': 'token',
     'nickname': '我',
@@ -80,14 +80,14 @@ Map<String, Object?> _expiredRoomSession() {
   };
 }
 
-Map<String, Object?> _expiredRoomCache() {
+Map<String, Object?> _expiredRoomCache({String code = '123456'}) {
   final expiredAt =
       DateTime.now()
           .subtract(const Duration(hours: 1))
           .millisecondsSinceEpoch ~/
       1000;
   return {
-    'code': '123456',
+    'code': code,
     'expiresAt': expiredAt,
     'ownerId': 'me',
     'members': [
@@ -156,6 +156,7 @@ Future<void> _pumpPage(
   List<ScheduleSnapshot> peers = const [],
   List<SnapshotCourse>? peerCourses,
   bool expiredRoom = false,
+  String expiredCode = '123456',
 }) async {
   tester.view.physicalSize = size * 3;
   tester.view.devicePixelRatio = 3;
@@ -166,8 +167,10 @@ Future<void> _pumpPage(
       for (final peer in peers)
         _snapshot(peer.owner, courses: peerCourses ?? peer.courses).encode(),
     ],
-    if (expiredRoom) 'share_room_session': jsonEncode(_expiredRoomSession()),
-    if (expiredRoom) 'share_room_cache': jsonEncode(_expiredRoomCache()),
+    if (expiredRoom)
+      'share_room_session': jsonEncode(_expiredRoomSession(code: expiredCode)),
+    if (expiredRoom)
+      'share_room_cache': jsonEncode(_expiredRoomCache(code: expiredCode)),
   });
 
   final storage = _MemoryStorage()
@@ -297,6 +300,17 @@ void main() {
     expect(find.text('2 人'), findsWidgets);
     expect(find.byKey(const ValueKey('share-free-grid')), findsOneWidget);
     expect(find.byKey(const ValueKey('share-room-refresh')), findsNothing);
+  });
+
+  testWidgets('360dp 窄屏下 8 位房间号保持单行，不从中间折行', (tester) async {
+    await _pumpPage(tester, expiredRoom: true, expiredCode: '12345678');
+
+    final codeRect = tester.getRect(
+      find.byKey(const ValueKey('share-room-code')),
+    );
+    expect(codeRect.height, lessThan(50));
+    expect(codeRect.width, lessThanOrEqualTo(360 - 32 - 36));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('时长筛选可重置，筛掉全部时段时显示清除筛选动作', (tester) async {

@@ -176,42 +176,53 @@ class AppDialog extends StatelessWidget {
       explicitChildNodes: true,
       label: semanticLabel ?? title,
       child: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minWidth: minWidth, maxWidth: maxWidth),
-            child: Padding(
-              // 上下留白：避免弹窗贴在状态栏或导航栏上。
-              padding: const EdgeInsets.symmetric(
-                horizontal: padding,
-                vertical: padding,
+        // 输入法弹出时把弹窗整体抬到键盘上方，避免输入框被遮住。
+        child: AnimatedPadding(
+          duration: MotionSpec.durationOf(context, MotionSpec.medium),
+          curve: MotionSpec.emphasizedDecelerate,
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.viewInsetsOf(context).bottom,
+          ),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minWidth: minWidth,
+                maxWidth: maxWidth,
               ),
-              child: Material(
-                color: colors.surfaceContainerHigh,
-                // MD3 用色调（surfaceTint）表达高度，阴影保留但很轻。
-                surfaceTintColor: colors.surfaceTint,
-                shadowColor: colors.shadow,
-                elevation: elevation,
-                clipBehavior: Clip.antiAlias,
-                shape: const RoundedRectangleBorder(
-                  borderRadius: BorderRadius.all(
-                    Radius.circular(AppDialog.cornerRadius),
-                  ),
+              child: Padding(
+                // 上下留白：避免弹窗贴在状态栏或导航栏上。
+                padding: const EdgeInsets.symmetric(
+                  horizontal: padding,
+                  vertical: padding,
                 ),
-                child: Padding(
-                  padding: const EdgeInsets.all(padding),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _buildHeader(context),
-                      const SizedBox(height: 16),
-                      // 内容可能很长：内部滚动，弹窗自身不超出屏幕。
-                      Flexible(child: SingleChildScrollView(child: content)),
-                      if (actions.isNotEmpty) ...[
-                        const SizedBox(height: 24),
-                        _buildActions(context),
+                child: Material(
+                  color: colors.surfaceContainerHigh,
+                  // MD3 用色调（surfaceTint）表达高度，阴影保留但很轻。
+                  surfaceTintColor: colors.surfaceTint,
+                  shadowColor: colors.shadow,
+                  elevation: elevation,
+                  clipBehavior: Clip.antiAlias,
+                  shape: const RoundedRectangleBorder(
+                    borderRadius: BorderRadius.all(
+                      Radius.circular(AppDialog.cornerRadius),
+                    ),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(padding),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _buildHeader(context),
+                        const SizedBox(height: 16),
+                        // 内容可能很长：内部滚动，弹窗自身不超出屏幕。
+                        Flexible(child: SingleChildScrollView(child: content)),
+                        if (actions.isNotEmpty) ...[
+                          const SizedBox(height: 24),
+                          _buildActions(context),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
               ),

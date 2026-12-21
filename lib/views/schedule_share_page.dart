@@ -2154,37 +2154,40 @@ class _RoomCodeTiles extends StatelessWidget {
         : code.split('').join(' ');
     return Semantics(
       label: '房间号 $display',
-      child: Wrap(
-        alignment: WrapAlignment.center,
-        spacing: 4,
-        runSpacing: 6,
-        children: [
-          for (var index = 0; index < code.length; index++) ...[
-            Container(
-              width: 32,
-              height: 44,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: enabled ? accent.withValues(alpha: 0.10) : soft,
-                borderRadius: BorderRadius.circular(AppRadius.medium),
-                border: Border.all(
-                  color: enabled
-                      ? accent.withValues(alpha: 0.22)
-                      : AppColors.divider(context).withValues(alpha: 0.6),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          key: const ValueKey('share-room-code'),
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var index = 0; index < code.length; index++) ...[
+              if (index > 0)
+                SizedBox(width: index == 4 && code.length == 8 ? 12 : 4),
+              Container(
+                width: 32,
+                height: 44,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: enabled ? accent.withValues(alpha: 0.10) : soft,
+                  borderRadius: BorderRadius.circular(AppRadius.medium),
+                  border: Border.all(
+                    color: enabled
+                        ? accent.withValues(alpha: 0.22)
+                        : AppColors.divider(context).withValues(alpha: 0.6),
+                  ),
+                ),
+                child: Text(
+                  code[index],
+                  style: AppType.number.copyWith(
+                    fontSize: 22,
+                    height: 1,
+                    color: enabled ? accent : secondary,
+                  ),
                 ),
               ),
-              child: Text(
-                code[index],
-                style: AppType.number.copyWith(
-                  fontSize: 22,
-                  height: 1,
-                  color: enabled ? accent : secondary,
-                ),
-              ),
-            ),
-            if (index == 3 && code.length == 8) const SizedBox(width: 8),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }

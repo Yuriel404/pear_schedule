@@ -206,4 +206,45 @@ void main() {
 
     expect(find.byIcon(Icons.warning_amber_rounded), findsOneWidget);
   });
+
+  testWidgets('输入法弹出时弹窗上移，输入框与操作按钮都不被遮挡', (tester) async {
+    tester.view.physicalSize = const Size(1080, 1920);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    await _open(
+      tester,
+      onOpen: (context) => showAppDialog<void>(
+        context: context,
+        title: '创建房间',
+        content: const TextField(
+          key: ValueKey('dialog-test-input'),
+          autofocus: true,
+          decoration: InputDecoration(labelText: '访问密码'),
+        ),
+        actions: [
+          AppDialogAction(label: '取消', onPressed: () {}),
+          AppDialogAction(
+            label: '创建',
+            variant: AppDialogActionVariant.primary,
+            onPressed: () {},
+          ),
+        ],
+      ),
+    );
+
+    // 360×640 逻辑像素，键盘占 300dp，键盘顶边在 y=340。
+    tester.view.viewInsets = const FakeViewPadding(bottom: 900);
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(
+      tester.getBottomLeft(find.byKey(const ValueKey('dialog-test-input'))).dy,
+      lessThanOrEqualTo(340),
+    );
+    expect(
+      tester.getBottomLeft(find.widgetWithText(FilledButton, '创建')).dy,
+      lessThanOrEqualTo(340),
+    );
+  });
 }
