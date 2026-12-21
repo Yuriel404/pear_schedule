@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="launch_background">#2A263D</color>
+    <!-- 冷启动第二阶段（原生覆盖层）的文字颜色（暗色）。 -->
+    <color name="splash_stage2_title">#FFF7F4FF</color>
+    <color name="splash_stage2_subtitle">#FFD2CBE8</color>
     <color name="widget_surface">#FF322E48</color>
     <color name="widget_surface_end">#FF2A263D</color>
     <color name="widget_soft">#FF3B3655</color>

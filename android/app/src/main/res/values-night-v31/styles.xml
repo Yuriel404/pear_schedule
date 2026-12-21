@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- 暗色下的 Android 12+ 系统冷启动画面（第一阶段），与亮色同构：
+         系统图标 + 同色背景；第二阶段由 LaunchSplashOverlay 负责。 -->
     <style name="LaunchTheme" parent="@android:style/Theme.Black.NoTitleBar">
         <item name="android:windowSplashScreenBackground">@color/launch_background</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/launch_logo</item>
