@@ -109,6 +109,8 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
+  # 测试里替换 UrlLauncherPlatform，验证 Web 端新标签页参数。
+  url_launcher_platform_interface: ^2.3.2
   flutter_launcher_icons: ^0.14.3
   # 仅 tool/web_server.dart（纯 Dart 运行）使用：静态资源服务与路径越界校验。
   shelf: ^1.4.2

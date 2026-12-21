@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../widgets/app_toast.dart';
 
 import '../app/app_colors.dart';
+import '../app/app_links.dart';
 import '../app/app_scope.dart';
 import '../widgets/bottom_safe_area.dart';
 
@@ -16,12 +17,15 @@ class FeedbackGroupPage extends StatelessWidget {
   const FeedbackGroupPage({super.key});
 
   /// 反馈页地址（内含最新的反馈群信息）。
-  static const feedbackUrl = 'https://m.njust.store/contact';
+  static const feedbackUrl = feedbackGroupUrl;
 
   Future<void> _open(BuildContext context) async {
     final dependencies = AppScope.of(context);
     dependencies.diagnostics.addAction('打开反馈群', detail: feedbackUrl);
-    final ok = await dependencies.links.open(feedbackUrl);
+    final ok = await dependencies.links.open(
+      feedbackUrl,
+      webOnlyWindowName: '_blank',
+    );
     if (!context.mounted || ok) return;
     dependencies.diagnostics.addAction(
       '打开反馈群  失败',

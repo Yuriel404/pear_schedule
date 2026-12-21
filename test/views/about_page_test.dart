@@ -4,6 +4,23 @@ import 'package:njust_schedule/app/app_scope.dart';
 import 'package:njust_schedule/services/preferences_service.dart';
 import 'package:njust_schedule/views/about_page.dart';
 import 'package:njust_schedule/views/changelog_page.dart';
+import 'package:url_launcher_platform_interface/link.dart';
+import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
+
+class _FakeUrlLauncher extends UrlLauncherPlatform {
+  String? launchedUrl;
+  String? windowName;
+
+  @override
+  LinkDelegate? get linkDelegate => null;
+
+  @override
+  Future<bool> launchUrl(String url, LaunchOptions options) async {
+    launchedUrl = url;
+    windowName = options.webOnlyWindowName;
+    return true;
+  }
+}
 
 /// 与 `test/views/agenda_page_test.dart` 同款的内存存档。
 class _MemoryStorage implements PreferencesService {
@@ -96,6 +113,22 @@ void main() {
     expect(find.text('排名不分先后'), findsNothing);
     expect(find.text('404 Not Found'), findsNothing);
     expect(find.textContaining('扫码请作者'), findsNothing);
+  });
+
+  testWidgets('点「反馈群」直接打开反馈页，Web 端用新标签页', (tester) async {
+    final previous = UrlLauncherPlatform.instance;
+    final launcher = _FakeUrlLauncher();
+    UrlLauncherPlatform.instance = launcher;
+    addTearDown(() => UrlLauncherPlatform.instance = previous);
+
+    await pumpPage(tester);
+    await tester.tap(find.text('反馈群'));
+    await tester.pump();
+
+    expect(find.byType(AboutPage), findsOneWidget);
+    expect(find.text('加入反馈群'), findsNothing);
+    expect(launcher.launchedUrl, 'https://m.njust.store/contact');
+    expect(launcher.windowName, '_blank');
   });
 
   testWidgets('点「更新日志」进入第二屏，默认折叠', (tester) async {

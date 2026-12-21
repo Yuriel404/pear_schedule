@@ -14,6 +14,8 @@
 /// 不访问网络、不读写任何用户数据。
 library;
 
+import '../app/app_links.dart';
+
 /// 代理失败的类别。
 enum WebProxyFailureKind {
   /// 不像代理问题（交给其它提示处理）。
@@ -38,10 +40,7 @@ class WebProxyFailureHint {
   ///
   /// 不再硬编码群号：群号会变，写进客户端就得发版才能更新，且容易被旧版本
   /// 长期带出错误信息。统一跳反馈页，联系方式由网页侧维护。
-  ///
-  /// 服务层不 import views，所以这里单独放一份常量；**改链接时两处都要改**
-  /// （另一处在 `lib/views/feedback_group_page.dart`）。
-  static const String feedbackUrl = 'https://m.njust.store/contact';
+  static const String feedbackUrl = feedbackGroupUrl;
 
   /// 「代理出口被学校拦了」的关键字。
   ///

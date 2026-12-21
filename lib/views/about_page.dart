@@ -4,18 +4,19 @@ import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../app/app_dimens.dart';
+import '../app/app_links.dart';
 import '../app/app_scope.dart';
 import '../app/deferred_navigation.dart';
 import '../viewmodels/about_view_model.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/bottom_safe_area.dart';
 import '../widgets/update_prompt.dart';
-// 更新日志、感谢名单、支持开发、诊断日志、网络诊断、凭据管理器、反馈群、可信资源
+// 更新日志、感谢名单、支持开发、诊断日志、网络诊断、凭据管理器、可信资源
 // 都只在点进去时用得到，统一延迟加载，首屏不为它们付体积（Web 端会被切到独立 chunk）。
 import 'changelog_page.dart' deferred as changelog_page;
 import 'credential_manager_page.dart' deferred as credential_manager_page;
 import 'credits_page.dart' deferred as credits_page;
 import 'diagnostic_page.dart' deferred as diagnostic_page;
-import 'feedback_group_page.dart' deferred as feedback_group_page;
 import 'network_diagnostic_page.dart' deferred as network_diagnostic_page;
 import 'sponsor_page.dart' deferred as sponsor_page;
 import 'trusted_resources_page.dart' deferred as trusted_resources_page;
@@ -164,16 +165,19 @@ class _AboutPageState extends State<AboutPage> {
     );
   }
 
-  void _openFeedbackGroup() {
-    _dependencies.diagnostics.addAction('打开反馈群');
-    unawaited(
-      pushDeferredPage(
-        context,
-        load: feedback_group_page.loadLibrary,
-        path: '/feedback-group',
-        builder: () => feedback_group_page.FeedbackGroupPage(),
-      ),
+  Future<void> _openFeedbackGroup() async {
+    _dependencies.diagnostics.addAction('打开反馈群', detail: feedbackGroupUrl);
+    final ok = await _dependencies.links.open(
+      feedbackGroupUrl,
+      webOnlyWindowName: '_blank',
     );
+    if (!mounted || ok) return;
+    _dependencies.diagnostics.addAction(
+      '打开反馈群  失败',
+      detail: feedbackGroupUrl,
+      isError: true,
+    );
+    AppToast.show(context, '链接打开失败，请检查是否可用浏览器', error: true);
   }
 
   void _openWebsite() {
