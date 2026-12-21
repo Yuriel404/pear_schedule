@@ -77,6 +77,41 @@ void main() {
     expect(find.text('搜索设置'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('输入法弹起时搜索弹层整体移到键盘上方', (tester) async {
+    tester.view.physicalSize = const Size(1080, 1920);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: FilledButton(
+                onPressed: () => showSettingsSearch(context, entries),
+                child: const Text('打开搜索'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('打开搜索'));
+    await tester.pumpAndSettle();
+
+    // 360×640 逻辑像素，键盘占 300dp，键盘顶边在 y=340。
+    tester.view.viewInsets = const FakeViewPadding(bottom: 900);
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(
+      tester.getRect(find.byType(DraggableScrollableSheet)).bottom,
+      lessThanOrEqualTo(340),
+    );
+    expect(find.text('网络通道'), findsOneWidget);
+  });
 }
 
 Widget _emptyBuilder(BuildContext context) => const SizedBox.shrink();
