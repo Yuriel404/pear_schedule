@@ -9,4 +9,8 @@
     <string name="widget_label_today_list">今日列表</string>
     <string name="widget_label_next">下一节</string>
     <string name="widget_label_week">本周课表</string>
+
+    <!-- 冷启动第二阶段（原生覆盖层，见 res/layout/splash_stage2.xml） -->
+    <string name="splash_stage2_title">梨课程</string>
+    <string name="splash_stage2_subtitle">南京理工大学课程表</string>
 </resources>

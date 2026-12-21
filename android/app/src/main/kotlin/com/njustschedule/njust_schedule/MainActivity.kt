@@ -6,6 +6,7 @@ import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Environment
 import android.provider.OpenableColumns
 import android.provider.MediaStore
@@ -39,6 +40,18 @@ class MainActivity : FlutterActivity() {
     private var pendingAccountOAuthUri: Uri? = null
     private var widgetRouteChannel: MethodChannel? = null
     private var pendingWidgetRoute: String? = null
+    private var launchSplashOverlay: LaunchSplashOverlay? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        // super.onCreate 会创建并启动 FlutterEngine（Dart 在后台线程开始执行），
+        // 同时把 FlutterView 设为内容视图。紧接着我们把原生阶段二画面盖在
+        // FlutterView 之上：引擎初始化在覆盖层下方继续，直到 Flutter 首帧就绪。
+        super.onCreate(savedInstanceState)
+        // 只在真正的冷启动时显示阶段二；进程恢复 / Activity 重建直接进 Flutter。
+        if (savedInstanceState == null) {
+            launchSplashOverlay = LaunchSplashOverlay(this).also { it.show() }
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -496,6 +509,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        launchSplashOverlay?.dispose()
+        launchSplashOverlay = null
         stopScreenCapture()
         super.onDestroy()
     }

@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 冷启动第二阶段（原生）：系统启动画面（应用图标）退场后、Flutter 首帧之前
+     由 LaunchSplashOverlay 显示在 FlutterView 之上。
+
+     自定义：
+     - 换图：改下面 ImageView 的 android:src（替换成自己的 drawable / 图片），
+       或直接替换 res/drawable-xxhdpi/splash_stage2_logo.png（透明底，和启动底色叠加）。
+     - 换字：改 res/values/strings.xml 里的 splash_stage2_title /
+       splash_stage2_subtitle。
+     - 只要图片：把 splash_stage2_title / splash_stage2_subtitle 的
+       android:visibility 设为 gone；只要文字：同理把 ImageView 设为 gone。
+     - 底色跟随系统深浅色（@color/launch_background 与 Flutter 主题同色），
+       不需要改这里。 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/splash_stage2"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/launch_background"
+    android:clickable="true"
+    android:focusable="true">
+
+    <LinearLayout
+        android:id="@+id/splash_stage2_content"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:gravity="center_horizontal"
+        android:orientation="vertical">
+
+        <ImageView
+            android:id="@+id/splash_stage2_image"
+            android:layout_width="208dp"
+            android:layout_height="208dp"
+            android:contentDescription="@null"
+            android:scaleType="fitCenter"
+            android:src="@drawable/splash_stage2_logo" />
+
+        <TextView
+            android:id="@+id/splash_stage2_title"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:fontFamily="sans-serif"
+            android:letterSpacing="0.08"
+            android:text="@string/splash_stage2_title"
+            android:textColor="@color/splash_stage2_title"
+            android:textSize="24sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/splash_stage2_subtitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:fontFamily="sans-serif"
+            android:letterSpacing="0.06"
+            android:text="@string/splash_stage2_subtitle"
+            android:textColor="@color/splash_stage2_subtitle"
+            android:textSize="13sp" />
+    </LinearLayout>
+</FrameLayout>

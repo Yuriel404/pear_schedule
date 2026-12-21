@@ -131,6 +131,28 @@
   顶部 host 小字、不可信主机警告条幅、浏览器打开 / 分享 / 全屏工具栏。
 - 完整说明与维护约定见 `docs/桌面端合并与移动端影响说明.md`。
 
+## Android 冷启动：系统图标 + 原生阶段二
+
+- 冷启动顺序：Android 12+ 系统启动画面（`launch_logo`，与桌面图标同一书本形象）
+  → `MainActivity` 上叠加原生覆盖层（`LaunchSplashOverlay`：`splash_stage2_logo` +
+  标题 / 副标题）→ Flutter 首帧回调后淡出。不新增 Activity、不缓存引擎，现有 OAuth
+  深链、备份打开、通知 / 小组件路由与返回栈保持原流程；仅在 `savedInstanceState == null`
+  时显示，进程恢复 / Activity 重建跳过。
+- 原生 `super.onCreate` 创建并启动 `FlutterEngine`，覆盖层显示期间 Dart / 框架初始化
+  与首帧构建继续在下方进行；用 `FlutterView.addOnFirstFrameRenderedListener` 等待
+  首帧，从覆盖层首绘起至少停留 `800ms` 再 `240ms` 淡出，`6000ms` 超时兜底，
+  `onDestroy` 释放监听与覆盖层。
+- 显示开关在 `android/app/src/main/assets/splash_config.json`：`enabled` / `showImage` /
+  `showText`，默认全开；缺失、读取失败或 JSON 非法回退全开；`enabled=false` 或图文
+  两个开关都关时跳过阶段二。文件打包进 APK，每次冷启动读取一次，修改后需重新构建；
+  系统启动画面不受该开关控制。
+- 自定义资源：`res/layout/splash_stage2.xml`、`res/drawable-xxhdpi/splash_stage2_logo.png`、
+  `values/strings.xml` 的 `splash_stage2_title` / `splash_stage2_subtitle`、
+  `values/colors.xml` 与 `values-night/colors.xml` 的 `splash_stage2_*`；时长常量在
+  `LaunchSplashOverlay.kt`。调试日志标签 `LaunchSplash`（`stage2 config`、`overlay drawn`、
+  `flutter first frame displayed`、`fade out` 等）。
+- 完整说明、配置表、验证步骤与后续扩展点见 `docs/冷启动画面与阶段二配置.md`。
+
 # v1.1.9（开发中）
 
 ## 课表纵向布局：午休 / 晚休格子
