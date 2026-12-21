@@ -2,23 +2,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/widgets/data_collection_consent.dart';
 
-/// 协议页要求读到底后「同意并继续」才可用；测试里用固定步长往下滑，
-/// 直到按钮真正可用，避免依赖具体字体高度。
-Future<void> _readToEnd(WidgetTester tester) async {
-  final scroll = find.byType(SingleChildScrollView);
-  for (var i = 0; i < 120; i++) {
-    final button = tester.widget<FilledButton>(
-      find.widgetWithText(FilledButton, '同意并继续'),
-    );
-    if (button.onPressed != null) return;
-    await tester.drag(scroll, const Offset(0, -800));
-    await tester.pumpAndSettle();
+/// 启动政策页等待 3 秒后解锁「同意并继续」，不需要滚动正文。
+Future<void> _waitForAccept(WidgetTester tester) async {
+  final accept = find.widgetWithText(FilledButton, '同意并继续');
+  if (tester.widget<FilledButton>(accept).onPressed != null) return;
+  await tester.pump(policyAcceptWait);
+  await tester.pumpAndSettle();
+  if (tester.widget<FilledButton>(accept).onPressed == null) {
+    fail('等待 ${policyAcceptWait.inSeconds} 秒后「同意并继续」仍不可用');
   }
-  fail('滚动 120 次后「同意并继续」仍不可用');
 }
 
 void main() {
-  testWidgets('完整阅读后点「同意并继续」返回 agreedWithoutData', (tester) async {
+  testWidgets('等待 3 秒后点「同意并继续」返回 agreedWithoutData，无需滚动到底', (tester) async {
     PolicyDecision? decision;
     await tester.pumpWidget(
       MaterialApp(
@@ -42,13 +38,25 @@ void main() {
       reason: '界面不解释正文来源，标题与正文本身应自明',
     );
     expect(find.byType(Dialog), findsNothing, reason: '应使用进入式路由页而不是弹窗');
+    expect(find.text('3 秒后可继续'), findsOneWidget);
 
-    // 还没读到底：按钮禁用，点它不会关闭页面。
+    // 不滚动正文：等待未满时按钮禁用，点击不会关闭页面。
     await tester.tap(find.text('同意并继续'));
-    await tester.pumpAndSettle();
-    expect(decision, isNull, reason: '未读到底时不应该能关闭协议页');
+    await tester.pump();
+    expect(decision, isNull, reason: '未满 3 秒时不应该能关闭协议页');
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('2 秒后可继续'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('1 秒后可继续'), findsOneWidget);
+    expect(_acceptButton(tester).onPressed, isNull, reason: '2 秒时仍不能同意');
 
-    await _readToEnd(tester);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(
+      _acceptButton(tester).onPressed,
+      isNotNull,
+      reason: '等待 3 秒后无需滚动即可同意',
+    );
     await tester.tap(find.text('同意并继续'));
     await tester.pumpAndSettle();
 
@@ -72,7 +80,7 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
 
-    await _readToEnd(tester);
+    await _waitForAccept(tester);
     await tester.tap(find.text('参加用户体验改进计划'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('同意并继续'));
@@ -127,7 +135,7 @@ void main() {
     expect(decision, PolicyDecision.deferred);
   });
 
-  testWidgets('小屏 + 200% 字号下仍能读到底并同意', (tester) async {
+  testWidgets('小屏 + 200% 字号下仍能等待 3 秒并同意', (tester) async {
     tester.view.physicalSize = const Size(320, 568);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -155,10 +163,16 @@ void main() {
     expect(find.text('服务条款与隐私政策'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
-    await _readToEnd(tester);
+    await _waitForAccept(tester);
     await tester.tap(find.text('同意并继续'));
     await tester.pumpAndSettle();
 
     expect(decision, PolicyDecision.agreedWithoutData);
   });
+}
+
+FilledButton _acceptButton(WidgetTester tester) {
+  return tester.widget<FilledButton>(
+    find.widgetWithText(FilledButton, '同意并继续'),
+  );
 }

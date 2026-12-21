@@ -32,10 +32,14 @@ enum PolicyDecision {
   agreedWithData,
 }
 
+/// 启动政策页「同意并继续」的解锁等待时长。
+const Duration policyAcceptWait = Duration(seconds: 3);
+
 /// 以「师生服务平台」同款进入式协议页展示《服务条款与隐私政策》。
 ///
 /// 交互与 [showConsentDocumentPage] 一致：
-/// - 服务条款与 Android 隐私政策两份正文都随包内置，必须滑到底才能同意；
+/// - 服务条款与 Android 隐私政策两份正文都随包内置，进入页面后等待 3 秒即可同意，
+///   不要求滚动到底；
 /// - 底部可勾选「参加用户体验改进计划」，默认不勾选；
 /// - 点「不同意并退出」返回 [PolicyDecision.declined]；
 /// - 点标题栏关闭或系统返回返回 [PolicyDecision.deferred]。
@@ -46,6 +50,7 @@ Future<PolicyDecision> showPolicyDialog(BuildContext context) async {
     appBarTitle: '服务条款与隐私政策',
     showHeader: false,
     content: '$legalTermsText\n\n\n$legalPrivacyText',
+    acceptWait: policyAcceptWait,
     acceptLabel: '同意并继续',
     declineLabel: '不同意并退出',
     allowDontRemind: true,

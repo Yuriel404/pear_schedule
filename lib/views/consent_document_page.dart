@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -16,10 +18,13 @@ class ConsentDocumentResult {
   final bool dontRemind;
 }
 
-/// 以全屏路由页展示一份必须阅读到底才能确认的长文本。
+/// 以全屏路由页展示一份长文本并确认。
 ///
-/// 适合免责声明、管理办法、隐私政策这类正文动辄上千字、要滚到底才能确认的
-/// 文档。**不要用 Dialog 承载**：全屏弹窗既拿不到标题栏与页面转场，系统返回
+/// 默认要求滚动到底才能同意；传入 [acceptWait] 时改为等待该时长后解锁，
+/// 等待期间正文仍可自由滚动阅读。适合免责声明、管理办法、隐私政策这类
+/// 正文动辄上千字的文档。
+///
+/// **不要用 Dialog 承载**：全屏弹窗既拿不到标题栏与页面转场，系统返回
 /// 键也容易被 `PopScope` 吞掉，用户按返回毫无反应。
 ///
 /// 语义仍是模态的——路由用 `fullscreenDialog: true` 推入，AppBar 显示关闭按钮，
@@ -28,6 +33,7 @@ Future<ConsentDocumentResult?> showConsentDocumentPage(
   BuildContext context, {
   required String title,
   required String content,
+  Duration? acceptWait,
   String? subtitle,
   String appBarTitle = '免责声明',
   String acceptLabel = '同意并继续',
@@ -48,6 +54,7 @@ Future<ConsentDocumentResult?> showConsentDocumentPage(
         subtitle: subtitle,
         appBarTitle: appBarTitle,
         content: content,
+        acceptWait: acceptWait,
         acceptLabel: acceptLabel,
         declineLabel: declineLabel,
         allowDontRemind: allowDontRemind,
@@ -67,6 +74,7 @@ class ConsentDocumentPage extends StatefulWidget {
     super.key,
     required this.title,
     required this.content,
+    this.acceptWait,
     this.subtitle,
     this.appBarTitle = '免责声明',
     this.acceptLabel = '同意并继续',
@@ -87,6 +95,9 @@ class ConsentDocumentPage extends StatefulWidget {
   /// 导航栏标题。
   final String appBarTitle;
   final String content;
+
+  /// 同意按钮解锁前的最短等待时长；为空时保持「滚动到底」的既有要求。
+  final Duration? acceptWait;
   final String acceptLabel;
   final String declineLabel;
   final bool allowDontRemind;
@@ -115,34 +126,78 @@ class ConsentDocumentPage extends StatefulWidget {
 
 class _ConsentDocumentPageState extends State<ConsentDocumentPage> {
   final ScrollController _scroll = ScrollController();
-  final ValueNotifier<bool> _readToEnd = ValueNotifier<bool>(false);
+  late final ValueNotifier<_AcceptGate> _acceptGate;
+  Timer? _acceptTimer;
+  Timer? _countdownTimer;
   bool _dontRemind = false;
 
   @override
   void initState() {
     super.initState();
-    _scroll.addListener(_updateReadingProgress);
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => _updateReadingProgress(),
+    final acceptWait = widget.acceptWait;
+    if (acceptWait == null) {
+      _acceptGate = ValueNotifier(const _AcceptGate.scroll(ready: false));
+      _scroll.addListener(_updateReadingProgress);
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _updateReadingProgress(),
+      );
+      return;
+    }
+
+    final immediate = acceptWait <= Duration.zero;
+    final totalSeconds = immediate ? 0 : _secondsRoundedUp(acceptWait);
+    _acceptGate = ValueNotifier(
+      _AcceptGate.timed(ready: immediate, remainingSeconds: totalSeconds),
     );
+    if (!immediate) _startAcceptCountdown(acceptWait, totalSeconds);
+  }
+
+  static int _secondsRoundedUp(Duration duration) =>
+      (duration.inMicroseconds / Duration.microsecondsPerSecond).ceil();
+
+  void _startAcceptCountdown(Duration wait, int totalSeconds) {
+    // 每秒只更新展示文案；解锁由独立的等待计时器在准确时长后完成。
+    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      final remaining = totalSeconds - timer.tick;
+      if (remaining <= 0) {
+        timer.cancel();
+        return;
+      }
+      _acceptGate.value = _AcceptGate.timed(
+        ready: false,
+        remainingSeconds: remaining,
+      );
+    });
+    _acceptTimer = Timer(wait, () {
+      _countdownTimer?.cancel();
+      _countdownTimer = null;
+      _acceptTimer = null;
+      _acceptGate.value = const _AcceptGate.timed(
+        ready: true,
+        remainingSeconds: 0,
+      );
+    });
   }
 
   void _updateReadingProgress() {
     if (!mounted || !_scroll.hasClients) return;
+    final gate = _acceptGate.value;
+    if (gate.timed || gate.ready) return;
     final position = _scroll.position;
     final maxExtent = position.maxScrollExtent;
 
     // 已经读到底后不再因为向上回看而重新禁用：用户完成了阅读，权限应保留。
-    if (!_readToEnd.value &&
-        (maxExtent <= 0 || position.pixels >= maxExtent - 12)) {
-      _readToEnd.value = true;
+    if (maxExtent <= 0 || position.pixels >= maxExtent - 12) {
+      _acceptGate.value = const _AcceptGate.scroll(ready: true);
     }
   }
 
   @override
   void dispose() {
+    _acceptTimer?.cancel();
+    _countdownTimer?.cancel();
     _scroll.dispose();
-    _readToEnd.dispose();
+    _acceptGate.dispose();
     super.dispose();
   }
 
@@ -231,7 +286,7 @@ class _ConsentDocumentPageState extends State<ConsentDocumentPage> {
             )
           else
             _Footer(
-              readToEnd: _readToEnd,
+              acceptGate: _acceptGate,
               allowDontRemind: widget.allowDontRemind,
               dontRemind: _dontRemind,
               dontRemindTitle: widget.dontRemindTitle,
@@ -250,6 +305,23 @@ class _ConsentDocumentPageState extends State<ConsentDocumentPage> {
       ),
     );
   }
+}
+
+/// 同意按钮的解锁状态。
+///
+/// [timed] 为 true 时按钮由等待时长解锁，[remainingSeconds] 是倒计时；
+/// 为 false 时沿用「滚动到底」规则。
+class _AcceptGate {
+  const _AcceptGate.scroll({required this.ready})
+    : timed = false,
+      remainingSeconds = 0;
+
+  const _AcceptGate.timed({required this.ready, required this.remainingSeconds})
+    : timed = true;
+
+  final bool ready;
+  final bool timed;
+  final int remainingSeconds;
 }
 
 class _Header extends StatelessWidget {
@@ -290,7 +362,7 @@ class _Header extends StatelessWidget {
 
 class _Footer extends StatelessWidget {
   const _Footer({
-    required this.readToEnd,
+    required this.acceptGate,
     required this.allowDontRemind,
     required this.dontRemind,
     required this.dontRemindTitle,
@@ -304,7 +376,7 @@ class _Footer extends StatelessWidget {
     required this.onAccept,
   });
 
-  final ValueListenable<bool> readToEnd;
+  final ValueListenable<_AcceptGate> acceptGate;
   final bool allowDontRemind;
   final bool dontRemind;
   final String dontRemindTitle;
@@ -330,17 +402,20 @@ class _Footer extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              ValueListenableBuilder<bool>(
-                valueListenable: readToEnd,
-                builder: (context, ready, _) {
+              ValueListenableBuilder<_AcceptGate>(
+                valueListenable: acceptGate,
+                builder: (context, gate, _) {
+                  final label = gate.timed
+                      ? (gate.ready ? '' : '${gate.remainingSeconds} 秒后可继续')
+                      : (gate.ready ? '已阅读完整内容' : '请向下滑动并阅读完整内容');
                   return Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      ready ? '已阅读完整内容' : '请向下滑动并阅读完整内容',
+                      label,
                       style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w600,
-                        color: ready
+                        color: gate.ready && !gate.timed
                             ? AppColors.accentDeep(context)
                             : AppColors.textSecondary(context),
                       ),
@@ -393,9 +468,9 @@ class _Footer extends StatelessWidget {
                 ),
               ],
               const SizedBox(height: 8),
-              ValueListenableBuilder<bool>(
-                valueListenable: readToEnd,
-                builder: (context, ready, _) {
+              ValueListenableBuilder<_AcceptGate>(
+                valueListenable: acceptGate,
+                builder: (context, gate, _) {
                   return Row(
                     children: [
                       Expanded(
@@ -418,7 +493,7 @@ class _Footer extends StatelessWidget {
                       Expanded(
                         flex: 5,
                         child: FilledButton(
-                          onPressed: ready ? onAccept : null,
+                          onPressed: gate.ready ? onAccept : null,
                           style: FilledButton.styleFrom(
                             minimumSize: const Size(0, 48),
                           ),
