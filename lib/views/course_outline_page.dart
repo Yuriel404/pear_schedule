@@ -285,167 +285,172 @@ class _OutlineBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final outline = data.outline;
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
-      children: [
-        _CourseHeader(data: data),
-        const SizedBox(height: 12),
-        if (outline == null)
-          const _NoOutlineNotice()
-        else ...[
-          _OutlineSnapshot(outline: outline),
+    return SelectionArea(
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+        children: [
+          _CourseHeader(data: data),
           const SizedBox(height: 12),
-          if (outline.intro.isNotEmpty)
-            _Section(
-              icon: Icons.menu_book_outlined,
-              title: '课程简介',
-              child: _Paragraph(outline.intro),
-            ),
-          if (outline.goals.isNotEmpty) ...[
+          if (outline == null)
+            const _NoOutlineNotice()
+          else ...[
+            _OutlineSnapshot(outline: outline),
             const SizedBox(height: 12),
-            _Section(
-              icon: Icons.flag_outlined,
-              title: '课程目标',
-              child: Column(
-                children: [
-                  for (var index = 0; index < outline.goals.length; index++)
-                    _NumberedParagraph(
-                      number: index + 1,
-                      text: outline.goals[index],
-                      showDivider: index < outline.goals.length - 1,
-                    ),
-                ],
+            if (outline.intro.isNotEmpty)
+              _Section(
+                icon: Icons.menu_book_outlined,
+                title: '课程简介',
+                child: _Paragraph(outline.intro),
               ),
-            ),
-          ],
-          if (outline.objectives.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            _Section(
-              icon: Icons.task_alt_rounded,
-              title: '教学目标',
-              child: _Paragraph(outline.objectives),
-            ),
-          ],
-          if (outline.contents.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            _Section(
-              icon: Icons.format_list_bulleted_rounded,
-              title: '教学内容',
-              child: _Paragraph(outline.contents),
-            ),
-          ],
-          if (data.chapters.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            _Section(
-              icon: Icons.view_agenda_outlined,
-              title: '章节与学时',
-              trailing: Text(
-                '${data.chapterCount} 章',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: AppColors.textSecondary(context),
+            if (outline.goals.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              _Section(
+                icon: Icons.flag_outlined,
+                title: '课程目标',
+                child: Column(
+                  children: [
+                    for (var index = 0; index < outline.goals.length; index++)
+                      _NumberedParagraph(
+                        number: index + 1,
+                        text: outline.goals[index],
+                        showDivider: index < outline.goals.length - 1,
+                      ),
+                  ],
                 ),
               ),
-              child: Column(
-                children: [
-                  for (var index = 0; index < data.chapters.length; index++)
-                    _ChapterRow(
-                      chapter: data.chapters[index],
-                      showDivider: index < data.chapters.length - 1,
-                    ),
-                ],
+            ],
+            if (outline.objectives.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              _Section(
+                icon: Icons.task_alt_rounded,
+                title: '教学目标',
+                child: _Paragraph(outline.objectives),
               ),
-            ),
-          ],
-          if (outline.ideology.isNotEmpty &&
-              !data.chapters.any((chapter) => chapter.ideology.isNotEmpty)) ...[
-            const SizedBox(height: 12),
-            _Section(
-              icon: Icons.lightbulb_outline_rounded,
-              title: '课程思政',
-              child: _Paragraph(outline.ideology),
-            ),
-          ],
-          if (data.books.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            _Section(
-              icon: Icons.auto_stories_outlined,
-              title: '教材与参考书',
-              child: Column(
-                children: [
-                  for (var index = 0; index < data.books.length; index++)
-                    _BookRow(
-                      book: data.books[index],
-                      showDivider: index < data.books.length - 1,
-                    ),
-                ],
+            ],
+            if (outline.contents.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              _Section(
+                icon: Icons.format_list_bulleted_rounded,
+                title: '教学内容',
+                child: _Paragraph(outline.contents),
               ),
-            ),
-          ],
-          if (data.labs.any((lab) => !lab.isEmpty)) ...[
-            const SizedBox(height: 12),
-            _Section(
-              icon: Icons.science_outlined,
-              title: '实验项目',
-              child: Column(
-                children: [
-                  for (var index = 0; index < data.labs.length; index++)
-                    if (!data.labs[index].isEmpty)
-                      _LabRow(
-                        lab: data.labs[index],
-                        showDivider: index < data.labs.length - 1,
+            ],
+            if (data.chapters.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              _Section(
+                icon: Icons.view_agenda_outlined,
+                title: '章节与学时',
+                trailing: Text(
+                  '${data.chapterCount} 章',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textSecondary(context),
+                  ),
+                ),
+                child: Column(
+                  children: [
+                    for (var index = 0; index < data.chapters.length; index++)
+                      _ChapterRow(
+                        chapter: data.chapters[index],
+                        showDivider: index < data.chapters.length - 1,
                       ),
-                ],
+                  ],
+                ),
               ),
-            ),
+            ],
+            if (outline.ideology.isNotEmpty &&
+                !data.chapters.any(
+                  (chapter) => chapter.ideology.isNotEmpty,
+                )) ...[
+              const SizedBox(height: 12),
+              _Section(
+                icon: Icons.lightbulb_outline_rounded,
+                title: '课程思政',
+                child: _Paragraph(outline.ideology),
+              ),
+            ],
+            if (data.books.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              _Section(
+                icon: Icons.auto_stories_outlined,
+                title: '教材与参考书',
+                child: Column(
+                  children: [
+                    for (var index = 0; index < data.books.length; index++)
+                      _BookRow(
+                        book: data.books[index],
+                        showDivider: index < data.books.length - 1,
+                      ),
+                  ],
+                ),
+              ),
+            ],
+            if (data.labs.any((lab) => !lab.isEmpty)) ...[
+              const SizedBox(height: 12),
+              _Section(
+                icon: Icons.science_outlined,
+                title: '实验项目',
+                child: Column(
+                  children: [
+                    for (var index = 0; index < data.labs.length; index++)
+                      if (!data.labs[index].isEmpty)
+                        _LabRow(
+                          lab: data.labs[index],
+                          showDivider: index < data.labs.length - 1,
+                        ),
+                  ],
+                ),
+              ),
+            ],
           ],
-        ],
-        const SizedBox(height: 14),
-        OutlinedButton.icon(
-          onPressed: openingBrowser ? null : onOpenBrowser,
-          icon: openingBrowser
-              ? const SizedBox(
-                  width: 17,
-                  height: 17,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.open_in_new_rounded, size: 18),
-          label: const Text('打开镜像完整页面'),
-        ),
-        const SizedBox(height: 12),
-        Text(
-          requestedSource == CourseOutlineDataSource.official &&
-                  !data.isOfficial
-              ? '官方完整大纲暂时不可用，当前已自动使用镜像内容。'
-              : data.isOfficial
-              ? '当前内容来自官方完整教学大纲；'
-                    '读取失败时会自动继续使用镜像内容。'
-              : '当前内容来自 kcdg.njust.store 镜像，也是默认数据源；'
-                    '如与学校系统存在差异，请以任课教师和教务要求为准。',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 11.5,
-            height: 1.5,
-            color: AppColors.textSecondary(context),
+          const SizedBox(height: 14),
+          OutlinedButton.icon(
+            onPressed: openingBrowser ? null : onOpenBrowser,
+            icon: openingBrowser
+                ? const SizedBox(
+                    width: 17,
+                    height: 17,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.open_in_new_rounded, size: 18),
+            label: const Text('打开镜像完整页面'),
           ),
-        ),
-        // 官方没取到就把原因写出来：光说「暂时不可用」，用户既不知道是自己
-        // 的登录态问题还是学校那边挂了，也没法反馈。
-        if (officialFailure != null && officialFailure!.trim().isNotEmpty) ...[
-          const SizedBox(height: 4),
+          const SizedBox(height: 12),
           Text(
-            '官方大纲没取到：${officialFailure!.trim()}',
+            requestedSource == CourseOutlineDataSource.official &&
+                    !data.isOfficial
+                ? '官方完整大纲暂时不可用，当前已自动使用镜像内容。'
+                : data.isOfficial
+                ? '当前内容来自官方完整教学大纲；'
+                      '读取失败时会自动继续使用镜像内容。'
+                : '当前内容来自 kcdg.njust.store 镜像，也是默认数据源；'
+                      '如与学校系统存在差异，请以任课教师和教务要求为准。',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 11.5,
               height: 1.5,
-              color: Theme.of(context).colorScheme.error,
+              color: AppColors.textSecondary(context),
             ),
           ),
+          // 官方没取到就把原因写出来：光说「暂时不可用」，用户既不知道是自己
+          // 的登录态问题还是学校那边挂了，也没法反馈。
+          if (officialFailure != null &&
+              officialFailure!.trim().isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              '官方大纲没取到：${officialFailure!.trim()}',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 11.5,
+                height: 1.5,
+                color: Theme.of(context).colorScheme.error,
+              ),
+            ),
+          ],
+          SizedBox(height: bottomSafePadding(context)),
         ],
-        SizedBox(height: bottomSafePadding(context)),
-      ],
+      ),
     );
   }
 }
@@ -666,7 +671,7 @@ class _Paragraph extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SelectableText(
+    return Text(
       text,
       style: TextStyle(
         fontSize: 13.5,

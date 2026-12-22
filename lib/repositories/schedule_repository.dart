@@ -1326,6 +1326,8 @@ class LocalScheduleRepository extends ScheduleRepository {
   /// 用户备注就丢。没有 [CourseBlockData.groupName] 的老数据会原样返回。
   @visibleForTesting
   static String courseSubject(CourseBlockData course) {
+    final base = course.baseName.trim();
+    if (base.isNotEmpty) return base;
     final title = course.title.trim();
     final group = course.groupName.trim();
     if (group.isEmpty) return title;

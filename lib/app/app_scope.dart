@@ -47,6 +47,7 @@ import '../viewmodels/credential_manager_view_model.dart';
 import '../viewmodels/pomodoro_view_model.dart';
 import '../services/credential_lifecycle.dart';
 import '../services/ecard_energy_service.dart';
+import '../services/evaluation_service.dart';
 import '../services/njust_jwc_service.dart';
 import '../services/preferences_service.dart';
 import '../services/account_center_controller.dart';
@@ -56,6 +57,7 @@ import '../services/image_picker_service.dart';
 import '../repositories/account_repository.dart';
 import '../repositories/schedule_repository.dart';
 import '../repositories/scores_repository.dart';
+import '../repositories/evaluation_completion_store.dart';
 import '../repositories/score_simulation_repository.dart';
 import '../repositories/exams_repository.dart';
 import '../repositories/settings_repository.dart';
@@ -82,6 +84,7 @@ import '../viewmodels/lost_found_view_model.dart';
 import '../viewmodels/zxzx_consult_view_model.dart';
 import '../viewmodels/agenda_view_model.dart';
 import '../viewmodels/scores_view_model.dart';
+import '../viewmodels/evaluation_view_model.dart';
 import '../viewmodels/exams_view_model.dart';
 import '../viewmodels/custom_courses_view_model.dart';
 import '../viewmodels/settings_view_model.dart';
@@ -106,6 +109,12 @@ class AppDependencies {
     PreferencesService? storage,
     NjustJwcService? api,
     ImagePickerService? images,
+    // 测试用：注入内存评教接口，避免页面测试访问真实教务。
+    EvaluationGateway? evaluationGateway,
+    // 测试用：跳过提交后等待教务回显的延时。
+    Future<void> Function(Duration)? evaluationDelay,
+    // 测试用：可在评教全部完成后替换默认的成绩刷新。
+    Future<void> Function()? evaluationCompletedAction,
     // 测试用：传一个内存库，避免测试进程去碰真实数据库文件。
     AgendaDatabase? agendaDatabase,
   }) {
@@ -209,6 +218,10 @@ class AppDependencies {
       preferences,
       demoSession: demoSession,
     );
+    // 已评教课程按学号分档：评教完成后成绩列仍可能返回“请评教”，成绩页
+    // 靠这份记录显示“已评教，成绩待公布”，换号后互不影响。
+    evaluationCompletions = EvaluationCompletionStore(preferences);
+    unawaited(evaluationCompletions.restore());
     // 模拟成绩是独立存档：只在用户点「保存」时落盘，与真实成绩完全分开。
     scoreSimulationRepository = LocalScoreSimulationRepository(
       preferences,
@@ -432,6 +445,17 @@ class AppDependencies {
       settingsRepository,
       scheduleRepository,
       scoreSimulationRepository,
+      evaluationCompletions,
+    );
+    evaluation = EvaluationViewModel(
+      evaluationGateway ?? _api,
+      storage: preferences,
+      accountKeyProvider: () => account.lastLoginStudentId,
+      isLoggedInProvider: () => account.isLoggedIn,
+      delay: evaluationDelay,
+      completionStore: evaluationCompletions,
+      onEvaluationCompleted:
+          evaluationCompletedAction ?? scores.refreshAfterEvaluation,
     );
     // 选课情况汇总：成绩复用 scoresRepository 的缓存与请求通路，这里只多一个
     // 「课程号/课程名 → 选修类别」的远端分类表。
@@ -851,6 +875,7 @@ class AppDependencies {
   late final AccountCenterController accountCenter;
   late final ScheduleRepository scheduleRepository;
   late final ScoresRepository scoresRepository;
+  late final EvaluationCompletionStore evaluationCompletions;
   late final ExamsRepository examsRepository;
   late final SessionActions session;
   late final SettingsRepository settingsRepository;
@@ -889,6 +914,9 @@ class AppDependencies {
   late final LoginViewModel login;
   late final ScheduleViewModel schedule;
   late final ScoresViewModel scores;
+
+  /// 教学评价页状态：分类、任务、表单、草稿与提交。
+  late final EvaluationViewModel evaluation;
 
   /// 成绩学分页的模拟成绩存档（与真实成绩完全独立）。
   late final ScoreSimulationRepository scoreSimulationRepository;
@@ -1060,6 +1088,7 @@ class AppDependencies {
     login.dispose();
     schedule.dispose();
     scores.dispose();
+    evaluation.dispose();
     courseSelection.dispose();
     exams.dispose();
     customCourses.dispose();

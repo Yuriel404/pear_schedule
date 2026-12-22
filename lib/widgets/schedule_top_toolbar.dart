@@ -15,6 +15,7 @@ class ScheduleTopToolbar extends StatelessWidget {
   const ScheduleTopToolbar({
     super.key,
     required this.title,
+    this.titleLeading,
     required this.studentLine,
     this.studentIdentity,
     required this.weekSelector,
@@ -25,8 +26,11 @@ class ScheduleTopToolbar extends StatelessWidget {
     this.height = LayoutMetrics.topBarHeight,
   });
 
-  /// 主标题：学期名（或「本地自定义课表」「xxx（缓存）」）。
+  /// 主标题：学期名（或「本地自定义课表」「xxx（缓存）」「同步中…」）。
   final String title;
+
+  /// 标题前的状态指示（登录同步中的小进度圈）；为空时只显示标题。
+  final Widget? titleLeading;
 
   /// 标题右侧的次要信息（学生姓名、缓存提示）。为空时只显示标题。
   final String? studentLine;
@@ -68,6 +72,10 @@ class ScheduleTopToolbar extends StatelessWidget {
                 padding: const EdgeInsets.only(left: 4),
                 child: Row(
                   children: [
+                    if (titleLeading != null) ...[
+                      titleLeading!,
+                      const SizedBox(width: 6),
+                    ],
                     Flexible(
                       child: Text(
                         title,

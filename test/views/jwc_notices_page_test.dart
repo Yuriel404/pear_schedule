@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/models/jwc_notice.dart';
 import 'package:njust_schedule/repositories/jwc_notices_repository.dart';
@@ -49,9 +52,15 @@ class _MemoryStorage implements PreferencesService {
 }
 
 class _FakeService extends JwcNoticesService {
-  _FakeService(this.items);
+  _FakeService(
+    this.items, {
+    this.detailContentHtml = '<p>正文内容</p>',
+    this.detailContentText = '正文内容',
+  });
 
   final List<JwcNoticeSummary> items;
+  final String detailContentHtml;
+  final String detailContentText;
   final List<String> requestedGroups = [];
 
   @override
@@ -99,8 +108,8 @@ class _FakeService extends JwcNoticesService {
       groupKey: 'teacher',
       categories: const ['teacher'],
       summary: '摘要内容',
-      contentText: '正文内容',
-      contentHtml: '<p>正文内容</p>',
+      contentText: detailContentText,
+      contentHtml: detailContentHtml,
       meta: const {'发布者': '教务处'},
       attachments: const [],
       hasDetail: true,
@@ -151,6 +160,19 @@ class _PendingDetailService extends _FakeService {
   Future<JwcNoticeDetail> fetchDetail(String id, {String version = ''}) {
     return pending.future;
   }
+}
+
+RenderParagraph _paragraphOf(WidgetTester tester, String text) {
+  return tester.renderObject<RenderParagraph>(
+    find.descendant(of: find.text(text), matching: find.byType(RichText)),
+  );
+}
+
+Offset _textOffsetToPosition(RenderParagraph paragraph, int offset) {
+  final localOffset =
+      paragraph.getOffsetForCaret(TextPosition(offset: offset), Rect.zero) +
+      Offset(0, paragraph.preferredLineHeight);
+  return paragraph.localToGlobal(localOffset) + const Offset(0, -2);
 }
 
 void main() {
@@ -288,5 +310,73 @@ void main() {
     expect(find.text('附件（0）'), findsNothing);
     expect(find.text('发布信息'), findsNothing);
     expect(find.text('发布者：教务处'), findsOneWidget);
+  });
+
+  testWidgets('通知详情支持跨段落拖选复制', (tester) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final clipboard = <String, dynamic>{'text': null};
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        clipboard['text'] = (call.arguments as Map)['text'];
+      } else if (call.method == 'Clipboard.getData') {
+        return clipboard;
+      } else if (call.method == 'Clipboard.hasStrings') {
+        return <String, bool>{
+          'value': ((clipboard['text'] as String?) ?? '').isNotEmpty,
+        };
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+
+    final repository = JwcNoticesRepository(
+      preferences: _MemoryStorage(),
+      service: _FakeService(
+        [_notice('new', '多段通知')],
+        detailContentHtml: '<p>第一段内容</p><p>第二段内容</p><p>第三段内容</p>',
+        detailContentText: '第一段内容\n\n第二段内容\n\n第三段内容',
+      ),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: JwcNoticeDetailPage(
+          repository: repository,
+          summary: _notice('new', '多段通知'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SelectableText), findsNothing);
+    final first = _paragraphOf(tester, '第一段内容');
+    final last = _paragraphOf(tester, '第三段内容');
+    final start = _textOffsetToPosition(first, 0);
+    final end = _textOffsetToPosition(last, last.text.toPlainText().length);
+
+    final gesture = await tester.startGesture(
+      start,
+      kind: PointerDeviceKind.mouse,
+    );
+    addTearDown(gesture.removePointer);
+    await tester.pump();
+    await gesture.moveTo(end);
+    await tester.pump();
+    await gesture.up();
+    await tester.pump();
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
+
+    expect(clipboard['text'], '第一段内容第二段内容第三段内容');
   });
 }

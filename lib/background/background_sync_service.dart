@@ -549,6 +549,7 @@ class BackgroundSyncService {
       );
     }
 
+    latest = carryRetainedScores(latest, previous);
     _fetchedScores = latest.length;
     await _writeScores(latest);
 

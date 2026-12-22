@@ -113,7 +113,10 @@ void main() {
     });
 
     test('highestScoreEntry 全折算不出来时取第一条', () {
-      final best = highestScoreEntry([_entry(score: '缺考'), _entry(score: '缓考')]);
+      final best = highestScoreEntry([
+        _entry(score: '缺考'),
+        _entry(score: '缓考'),
+      ]);
       expect(best.score, '缺考');
     });
   });
@@ -214,7 +217,10 @@ void main() {
   group('compareSemesterNames', () {
     test('本科学期按数值比较，负数表示更晚', () {
       expect(compareSemesterNames('2025-2026-1', '2024-2025-2'), lessThan(0));
-      expect(compareSemesterNames('2024-2025-1', '2024-2025-2'), greaterThan(0));
+      expect(
+        compareSemesterNames('2024-2025-1', '2024-2025-2'),
+        greaterThan(0),
+      );
       expect(compareSemesterNames('2024-2025-1', '2024-2025-1'), 0);
     });
 
@@ -245,6 +251,24 @@ void main() {
       expect(simulated.recordCount, 2);
       // 折算用于统计的绩点跟着模拟分数走。
       expect(parseScoreNumber(simulated.score), 88);
+    });
+  });
+
+  group('请评教占位与原始成绩', () {
+    test('原始值保留请评教，展示值回退到本地最后成绩', () {
+      final placeholder = _entry(score: '成绩请评教').withRetainedScore('93');
+      expect(placeholder.score, '成绩请评教');
+      expect(placeholder.retainedScore, '93');
+      expect(placeholder.displayScore, '93');
+      expect(parseScoreNumber(placeholder.displayScore), 93);
+    });
+
+    test('原始成绩随成绩存档序列化并恢复', () {
+      final placeholder = _entry(score: '成绩请评教').withRetainedScore('93');
+      final restored = ScoreEntry.fromJson(placeholder.toJson());
+      expect(restored.score, '成绩请评教');
+      expect(restored.retainedScore, '93');
+      expect(restored.displayScore, '93');
     });
   });
 }

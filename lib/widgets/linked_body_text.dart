@@ -67,7 +67,8 @@ List<BodyTextBlock> parseBodyTextBlocks(String source) {
 
 /// 正文渲染：保留分段，段落内保留换行，正文里的 `http`/`https` 地址可点击。
 ///
-/// 文字放在 [SelectionArea] 里，可以跨段落选中复制；链接用行内
+/// 正文本身不创建选区边界；调用方用 [SelectionArea] 包住整篇内容，
+/// 让正文与标题、小节以及其他字段可以连续选中。链接仍用行内
 /// [TapGestureRecognizer] 响应点击，不引入网页视图。
 class LinkedBodyText extends StatefulWidget {
   const LinkedBodyText(
@@ -128,19 +129,17 @@ class _LinkedBodyTextState extends State<LinkedBodyText> {
       decoration: TextDecoration.underline,
       decorationColor: AppColors.accentDeep(context),
     );
-    return SelectionArea(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (var index = 0; index < blocks.length; index++)
-            Padding(
-              padding: EdgeInsets.only(
-                top: index == 0 ? 0 : _gapBefore(blocks[index]),
-              ),
-              child: _buildBlock(blocks[index], base, heading, linkStyle),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (var index = 0; index < blocks.length; index++)
+          Padding(
+            padding: EdgeInsets.only(
+              top: index == 0 ? 0 : _gapBefore(blocks[index]),
             ),
-        ],
-      ),
+            child: _buildBlock(blocks[index], base, heading, linkStyle),
+          ),
+      ],
     );
   }
 

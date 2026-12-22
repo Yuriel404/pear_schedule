@@ -159,6 +159,29 @@ class NjustSession {
     bool redactRequestBody = false,
     Duration? timeout,
   }) {
+    return postFormEntries(
+      uri,
+      headers: headers,
+      fields: fields.entries,
+      followRedirects: followRedirects,
+      label: label,
+      redactResponse: redactResponse,
+      redactRequestBody: redactRequestBody,
+      timeout: timeout,
+    );
+  }
+
+  /// 与 [postForm] 相同，但允许同名键重复出现（评教表单的每题 `pj06xh`）。
+  Future<http.Response> postFormEntries(
+    Uri uri, {
+    Map<String, String> headers = const {},
+    required Iterable<MapEntry<String, String>> fields,
+    bool followRedirects = true,
+    String label = '',
+    bool redactResponse = false,
+    bool redactRequestBody = false,
+    Duration? timeout,
+  }) {
     return _send(
       'POST',
       uri,
@@ -166,7 +189,7 @@ class NjustSession {
         ...headers,
         'Content-Type': 'application/x-www-form-urlencoded',
       },
-      bodyBytes: utf8.encode(encodeFormFields(fields)),
+      bodyBytes: utf8.encode(encodeFormEntries(fields)),
       followRedirects: followRedirects,
       label: label,
       redactResponse: redactResponse,
@@ -271,37 +294,36 @@ class NjustSession {
     final stopwatch = Stopwatch()..start();
     final http.Response result;
     try {
-      result = await runWithNetworkRetry(
-        () => _sendFollowing(
-          method,
-          uri,
-          headers: headers,
-          bodyBytes: bodyBytes,
-          followRedirects: followRedirects,
-          label: label,
-          redactResponse: redactResponse,
-          redactRequestBody: redactRequestBody,
-          timeout: effectiveTimeout,
-          bypassChannel: bypassChannel,
-        ),
-        attempts: canAutoRetry ? defaultNetworkAttempts : 1,
-        shouldRetry: isTransientNetworkError,
-        onRetry: (error, attempt, delay) {
-          attempts = attempt + 1;
-          _diagnostics?.add(
-            step: '网络请求重试',
-            detail:
-                '$method ${uri.toString()}  第 ${attempt + 1} 次尝试'
-                '（${delay.inMilliseconds}ms 后）：$error',
+      result =
+          await runWithNetworkRetry(
+            () => _sendFollowing(
+              method,
+              uri,
+              headers: headers,
+              bodyBytes: bodyBytes,
+              followRedirects: followRedirects,
+              label: label,
+              redactResponse: redactResponse,
+              redactRequestBody: redactRequestBody,
+              timeout: effectiveTimeout,
+              bypassChannel: bypassChannel,
+            ),
+            attempts: canAutoRetry ? defaultNetworkAttempts : 1,
+            shouldRetry: isTransientNetworkError,
+            onRetry: (error, attempt, delay) {
+              attempts = attempt + 1;
+              _diagnostics?.add(
+                step: '网络请求重试',
+                detail:
+                    '$method ${uri.toString()}  第 ${attempt + 1} 次尝试'
+                    '（${delay.inMilliseconds}ms 后）：$error',
+              );
+            },
+          ).timeout(
+            effectiveTimeout,
+            onTimeout: () =>
+                throw TimeoutException('等待响应超时：${uri.host}', effectiveTimeout),
           );
-        },
-      ).timeout(
-        effectiveTimeout,
-        onTimeout: () => throw TimeoutException(
-          '等待响应超时：${uri.host}',
-          effectiveTimeout,
-        ),
-      );
     } catch (error) {
       // 与原生端一致：失败也留一条记录，否则"页面一直转圈"在日志里查无此事。
       _diagnostics?.addHttp(

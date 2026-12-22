@@ -35,6 +35,7 @@ import '../models/free_classroom_entry.dart';
 import '../models/schedule_result.dart';
 import '../models/schedule_xls_models.dart';
 import '../models/score_entry.dart';
+import '../models/evaluation.dart';
 import '../models/credential_models.dart';
 import 'credential_lifecycle.dart';
 import 'app_user_agent.dart';
@@ -42,6 +43,7 @@ import 'diagnostic/diagnostic_level.dart';
 import 'diagnostic_http_client.dart';
 import 'diagnostic_log.dart';
 import 'demo_data.dart';
+import 'evaluation_service.dart';
 import 'demo_session.dart';
 import 'graduate_login_page.dart';
 import 'ids_single_session.dart';
@@ -84,7 +86,7 @@ class _ServiceTicketIssue {
   final bool receivedResponse;
 }
 
-class NjustJwcService {
+class NjustJwcService implements EvaluationGateway {
   NjustJwcService({
     NjustSession Function()? sessionFactory,
     DiagnosticLog? diagnostics,
@@ -960,6 +962,271 @@ class NjustJwcService {
     return entries;
   }
 
+  // ---- 教学评价 ----
+  //
+  // 评教页面是强智的 HTML 表单流程：分类 → 列表 → 编辑表单 → POST 保存/提交。
+  // 所有请求沿用当前教务会话，解析细节集中在 evaluation_service.dart，便于离线测试。
+
+  @override
+  Future<List<EvaluationCategory>> fetchEvaluationCategories() {
+    if (isGraduatePortal || isDemoSession) {
+      return Future.value(const <EvaluationCategory>[]);
+    }
+    return _withSessionRecovery(_fetchEvaluationCategories, label: '教学评价分类');
+  }
+
+  Future<List<EvaluationCategory>> _fetchEvaluationCategories() async {
+    final uri = Uri.parse(EvaluationEndpoints.findUrl);
+    final response = await _get(
+      uri
+          .replace(
+            queryParameters: {
+              ...uri.queryParameters,
+              '_ts': '${DateTime.now().millisecondsSinceEpoch}',
+            },
+          )
+          .toString(),
+      label: '教学评价分类',
+      headers: const {'Cache-Control': 'no-cache', 'Pragma': 'no-cache'},
+    );
+    final body = _decodeResponseBody(response.bodyBytes);
+    _ensureEvaluationResponse(response, body, label: '教学评价分类');
+    final pageUri =
+        response.request?.url ?? Uri.parse(EvaluationEndpoints.findUrl);
+    return parseEvaluationCategories(body, pageUri);
+  }
+
+  @override
+  Future<EvaluationListPage> fetchEvaluationTasks(EvaluationCategory category) {
+    if (isGraduatePortal || isDemoSession) {
+      return Future.value(
+        const EvaluationListPage(
+          tasks: <EvaluationTask>[],
+          totalCount: 0,
+          totalPages: 1,
+          currentPage: 1,
+        ),
+      );
+    }
+    _ensureEvaluationUri(category.listUri, EvaluationEndpoints.listPath);
+    return _withSessionRecovery(
+      () => _fetchEvaluationTasks(category),
+      label: '教学评价列表',
+    );
+  }
+
+  Future<EvaluationListPage> _fetchEvaluationTasks(
+    EvaluationCategory category,
+  ) async {
+    final first = await _fetchEvaluationListPage(
+      category.listUri,
+      page: 1,
+      guide: null,
+      preferPost: false,
+      categoryLabel: category.label,
+    );
+    final tasks = <EvaluationTask>[...first.page.tasks];
+    final seen = <String>{for (final task in tasks) task.id};
+    var totalCount = first.page.totalCount;
+    var totalPages = first.page.totalPages;
+
+    // 分页逐页读取，不能假定第一页就是全部任务。
+    for (var page = 2; page <= totalPages && page <= 200; page++) {
+      var parsed = await _fetchEvaluationListPage(
+        category.listUri,
+        page: page,
+        guide: first,
+        preferPost: true,
+        categoryLabel: category.label,
+      );
+      if (parsed.page.tasks.every((task) => seen.contains(task.id))) {
+        // 有的教务页面只接受 GET pageIndex，有的只接受分页表单 POST。
+        final fallback = await _fetchEvaluationListPage(
+          category.listUri,
+          page: page,
+          guide: first,
+          preferPost: false,
+          categoryLabel: category.label,
+        );
+        if (fallback.page.tasks.every((task) => seen.contains(task.id))) {
+          throw const EvaluationException('教学评价列表分页读取失败');
+        }
+        parsed = fallback;
+      }
+      var added = 0;
+      for (final task in parsed.page.tasks) {
+        if (seen.add(task.id)) {
+          tasks.add(task);
+          added++;
+        }
+      }
+      if (added == 0) {
+        throw const EvaluationException('教学评价列表分页读取失败');
+      }
+      if (parsed.page.totalCount > totalCount) {
+        totalCount = parsed.page.totalCount;
+      }
+      if (parsed.page.totalPages > totalPages) {
+        totalPages = parsed.page.totalPages;
+      }
+    }
+
+    if (totalCount < tasks.length) totalCount = tasks.length;
+    return EvaluationListPage(
+      tasks: tasks,
+      totalCount: totalCount,
+      totalPages: totalPages,
+      currentPage: 1,
+    );
+  }
+
+  Future<ParsedEvaluationList> _fetchEvaluationListPage(
+    Uri listUri, {
+    required int page,
+    required ParsedEvaluationList? guide,
+    required bool preferPost,
+    required String categoryLabel,
+  }) async {
+    final paginationAction = guide?.paginationActionUri;
+    final canPost =
+        guide != null &&
+        paginationAction != null &&
+        guide.paginationFields.containsKey('pageIndex');
+    http.Response response;
+    if (preferPost && canPost) {
+      final fields = <String, String>{
+        ...guide.paginationFields,
+        'pageIndex': '$page',
+      };
+      response = await _postForm(
+        paginationAction.toString(),
+        referer: listUri.toString(),
+        fields: fields,
+        label: '教学评价列表',
+      );
+    } else {
+      final query = <String, String>{
+        ...listUri.queryParameters,
+        'pageIndex': '$page',
+        '_ts': '${DateTime.now().millisecondsSinceEpoch}',
+      };
+      response = await _get(
+        listUri.replace(queryParameters: query).toString(),
+        referer: listUri.toString(),
+        label: '教学评价列表',
+        headers: const {'Cache-Control': 'no-cache', 'Pragma': 'no-cache'},
+      );
+    }
+    final body = _decodeResponseBody(response.bodyBytes);
+    _ensureEvaluationResponse(response, body, label: '教学评价列表');
+    final pageUri = response.request?.url ?? listUri;
+    return parseEvaluationListHtml(body, pageUri, categoryLabel: categoryLabel);
+  }
+
+  @override
+  Future<EvaluationForm> fetchEvaluationForm(Uri editUri) {
+    if (isDemoSession) {
+      throw const EvaluationException('演示模式不提供教学评价');
+    }
+    if (isGraduatePortal) {
+      throw const EvaluationException('研究生教务暂未接入教学评价');
+    }
+    _ensureEvaluationUri(editUri, EvaluationEndpoints.editPath);
+    return _withSessionRecovery(
+      () => _fetchEvaluationForm(editUri),
+      label: '教学评价表单',
+    );
+  }
+
+  Future<EvaluationForm> _fetchEvaluationForm(Uri editUri) async {
+    final response = await _get(
+      editUri.toString(),
+      referer: EvaluationEndpoints.findUrl,
+      label: '教学评价表单',
+    );
+    final body = _decodeResponseBody(response.bodyBytes);
+    _ensureEvaluationResponse(response, body, label: '教学评价表单');
+    final pageUri = response.request?.url ?? editUri;
+    return parseEvaluationFormHtml(body, pageUri);
+  }
+
+  @override
+  Future<EvaluationSubmitResult> submitEvaluation(
+    EvaluationForm form,
+    Map<String, String> answers, {
+    required bool finalSubmit,
+  }) {
+    if (isDemoSession) {
+      throw const EvaluationException('演示模式不提供教学评价');
+    }
+    if (isGraduatePortal) {
+      throw const EvaluationException('研究生教务暂未接入教学评价');
+    }
+    _ensureEvaluationUri(form.actionUri, EvaluationEndpoints.savePath);
+    if (!isEvaluationComplete(form, answers)) {
+      throw const EvaluationException('还有题目未选');
+    }
+    if (isEvaluationUniform(form, answers)) {
+      throw const EvaluationException('至少调整 1 题');
+    }
+    return _withSessionRecovery(
+      () => _submitEvaluation(form, answers, finalSubmit: finalSubmit),
+      label: finalSubmit ? '提交教学评价' : '保存教学评价',
+    );
+  }
+
+  Future<EvaluationSubmitResult> _submitEvaluation(
+    EvaluationForm form,
+    Map<String, String> answers, {
+    required bool finalSubmit,
+  }) async {
+    final fields = buildEvaluationSubmitFields(
+      form,
+      answers,
+      finalSubmit: finalSubmit,
+    );
+    final response = await _requireSession().postFormEntries(
+      form.actionUri,
+      headers: _buildHeaders(referer: EvaluationEndpoints.findUrl),
+      fields: fields,
+      label: finalSubmit ? '提交教学评价' : '保存教学评价',
+      redactRequestBody: true,
+    );
+    final body = _decodeResponseBody(response.bodyBytes);
+    _ensureLoggedIn(body, response: response);
+    return parseEvaluationSubmitResult(
+      statusCode: response.statusCode,
+      body: body,
+      finalSubmit: finalSubmit,
+    );
+  }
+
+  void _ensureEvaluationUri(Uri uri, String path) {
+    if (uri.scheme != 'https' ||
+        uri.host != 'bkjw.njust.edu.cn' ||
+        !uri.path.startsWith('/njlgdx/xspj/') ||
+        !uri.path.endsWith(path)) {
+      throw const EvaluationException('教学评价页面地址异常');
+    }
+  }
+
+  void _ensureEvaluationResponse(
+    http.Response response,
+    String body, {
+    required String label,
+  }) {
+    _ensureLoggedIn(body, response: response);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw EvaluationException('$label请求失败（HTTP ${response.statusCode}）');
+    }
+    if (body.contains('出错啦') ||
+        body.contains('非法访问') ||
+        body.contains('系统异常') ||
+        body.contains('页面找不到')) {
+      throw EvaluationException('$label返回异常页面');
+    }
+  }
+
   Future<CetScoreEntry?> fetchBestCetScore({bool jitter = false}) {
     if (isDemoSession) {
       return Future.value(DemoData.cetScore);
@@ -1417,10 +1684,14 @@ class NjustJwcService {
         // （`.kbcontent` 里的 `<font title='分组名'>`）才有：打印导出与明细列表
         // 都只给课程名。主数据源换成打印导出后曾直接取 `courseName`，分班后缀
         // 因此整片消失——学生看不出自己上的是 A 班还是 B 班。
+        // 基础课名单独保留：成绩表只有它（不带分组后缀），分组名本身
+        // 包住课名时（高等数学A）也只靠这份原始课名才能对上。
+        final baseName = (lessons.isNotEmpty
+                ? lessons.first.courseName
+                : (gridItem?.name ?? name))
+            .trim();
         final title = composeCourseTitle(
-          name: lessons.isNotEmpty
-              ? lessons.first.courseName
-              : (gridItem?.name ?? name),
+          name: baseName,
           groupName: gridItem?.groupName ?? '',
         );
         // 分班名单独留一份：备注 / 课程覆盖的稳定键要用「去掉分班后缀的课名
@@ -1438,6 +1709,7 @@ class NjustJwcService {
           blocks.add(
             CourseBlockData(
               title: title,
+              baseName: baseName,
               note: '',
               location: variant.classroom.isEmpty ? '未知' : variant.classroom,
               teacher: variant.teacher.isEmpty ? '未知' : variant.teacher,
@@ -3853,10 +4125,13 @@ class NjustJwcService {
     String url, {
     String? referer,
     String label = '',
+    Map<String, String>? headers,
   }) async {
+    final requestHeaders = _buildHeaders(referer: referer);
+    if (headers != null) requestHeaders.addAll(headers);
     return _requireSession().get(
       Uri.parse(url),
-      headers: _buildHeaders(referer: referer),
+      headers: requestHeaders,
       label: label,
     );
   }

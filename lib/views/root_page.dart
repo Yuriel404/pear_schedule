@@ -7,6 +7,7 @@ import '../app/account_navigation.dart';
 import '../app/app_colors.dart';
 import '../app/app_scope.dart';
 import '../app/deferred_navigation.dart';
+import '../app/evaluation_navigation.dart';
 import '../app/feature_entries.dart';
 import '../app/feature_launcher.dart';
 import '../app/runtime_support.dart';
@@ -268,6 +269,8 @@ class _RootPageState extends State<RootPage> with WidgetsBindingObserver {
             builder: () => scores_page.ScoresPage(),
           ),
         );
+      case AppNotificationService.evaluationPayload:
+        unawaited(openEvaluationOverview(context));
       case AppNotificationService.examPayload:
         unawaited(
           pushDeferredPage(
@@ -484,6 +487,7 @@ class _RootPageState extends State<RootPage> with WidgetsBindingObserver {
     final scores = dependencies.scores.scores;
     _alertPromptVisible = true;
     var notified = const <ScoreChange>[];
+    var openEvaluation = false;
     try {
       if (dependencies.settings.scoreAlertNotificationEnabled) {
         notified = await dependencies.alerts.pendingScoreChanges(
@@ -496,7 +500,7 @@ class _RootPageState extends State<RootPage> with WidgetsBindingObserver {
         }
       }
       if (!mounted) return;
-      await showScoreAlertDialog(context, changes);
+      openEvaluation = await showScoreAlertDialog(context, changes);
     } finally {
       _alertPromptVisible = false;
     }
@@ -511,6 +515,9 @@ class _RootPageState extends State<RootPage> with WidgetsBindingObserver {
         slot: ScoreAlertSlot.notification,
         studentId: studentId,
       );
+    }
+    if (openEvaluation && mounted) {
+      unawaited(openEvaluationOverview(context));
     }
   }
 

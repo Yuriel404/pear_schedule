@@ -110,6 +110,14 @@ class LoginViewModel extends ViewModel {
   /// 正在从本机保存的账号切换到另一个账号。
   bool get switchingAccount => _session.switchingAccount;
 
+  /// 正在登录的目标学号；未登录且登录链正在跑时才有值。
+  ///
+  /// 账号列表页用它把「已经点了登录」与「停在列表上」区分开：列表仍在，
+  /// 但顶部的进度状态要指出在登录哪个账号。已登录后账号页改为资料面板，
+  /// 不再需要这个值。
+  String? get signingInStudentId =>
+      isLoading && !isLoggedIn ? _account.resumableUsername : null;
+
   List<ScoreEntry> get scores => _scores.scores;
   Future<void> Function(String) get selectSemester => _session.selectSemester;
   String? get semesterName => _schedule.semesterName;

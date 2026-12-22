@@ -813,19 +813,15 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
     final scope = AppScope.of(context);
     final settings = scope.settings;
     final onHero = AppColors.heroOnSurface(context);
-    final semesterLabel = viewModel.semesterName ?? '未知学期';
-    final title = viewModel.isLoggedIn
-        ? semesterLabel
-        : hasCachedOnlineSchedule
-        ? '$semesterLabel（缓存）'
-        : '本地自定义课表';
+    final title = viewModel.headerTitle;
+    final signingIn = viewModel.isSigningIn;
     final studentName = viewModel.studentName;
     final showIdentity =
         studentName != null && settings.showStudentNameInSchedule;
     final hidden =
         !settings.showStudentNameInSchedule || viewModel.hideStudentName;
     String? subtitle;
-    if (!showIdentity && studentName == null) {
+    if (!showIdentity && studentName == null && !signingIn) {
       if (showLoginHint) {
         subtitle = '未登录';
       } else if (hasCachedOnlineSchedule) {
@@ -849,16 +845,35 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: onHero,
-                    fontSize: compact ? 14 : 15,
-                    fontWeight: FontWeight.w700,
-                    height: 1.2,
-                  ),
+                Row(
+                  children: [
+                    if (signingIn) ...[
+                      ExcludeSemantics(
+                        child: SizedBox(
+                          width: compact ? 12 : 14,
+                          height: compact ? 12 : 14,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: onHero,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                    Flexible(
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: onHero,
+                          fontSize: compact ? 14 : 15,
+                          fontWeight: FontWeight.w700,
+                          height: 1.2,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 if (showIdentity || subtitle != null) ...[
                   const SizedBox(height: 1),
@@ -950,19 +965,14 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
   }) {
     final scope = AppScope.of(context);
     final settings = scope.settings;
-    final semesterLabel = viewModel.semesterName ?? '未知学期';
-    final title = viewModel.isLoggedIn
-        ? semesterLabel
-        : hasCachedOnlineSchedule
-        ? '$semesterLabel（缓存）'
-        : '本地自定义课表';
+    final title = viewModel.headerTitle;
     final studentName = viewModel.studentName;
     final showIdentity =
         studentName != null && settings.showStudentNameInSchedule;
     final hidden =
         !settings.showStudentNameInSchedule || viewModel.hideStudentName;
     String? studentLine;
-    if (!showIdentity && studentName == null) {
+    if (!showIdentity && studentName == null && !viewModel.isSigningIn) {
       if (showLoginHint) {
         studentLine = '未登录，可在应用中添加自定义课程';
       } else if (hasCachedOnlineSchedule) {
@@ -979,6 +989,18 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
         currentWeek != viewModel.selectedWeek;
     return ScheduleTopToolbar(
       title: title,
+      titleLeading: viewModel.isSigningIn
+          ? ExcludeSemantics(
+              child: SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: AppColors.accentDeep(context),
+                ),
+              ),
+            )
+          : null,
       studentLine: studentLine,
       studentIdentity: showIdentity
           ? _StudentIdentityButton(
@@ -1835,10 +1857,14 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
         ];
         final visibleCourses = viewModel.visibleCourses(allCourses);
         final scheduleBackgroundBytes = viewModel.scheduleBackgroundBytes;
+        final signingIn = viewModel.isSigningIn;
         final hasCachedOnlineSchedule =
             !viewModel.isLoggedIn && viewModel.hasLiveData;
-        final showLoginHint = !viewModel.isLoggedIn && allCourses.isEmpty;
-        final showEmptyHint = allCourses.isEmpty && !showLoginHint;
+        final showLoginHint =
+            !viewModel.isLoggedIn && allCourses.isEmpty && !signingIn;
+        final showSyncingHint = signingIn && allCourses.isEmpty;
+        final showEmptyHint =
+            allCourses.isEmpty && !showLoginHint && !showSyncingHint;
         return LayoutBuilder(
           builder: (context, constraints) {
             final compact = constraints.maxWidth < 420;
@@ -2012,7 +2038,12 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                       ),
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(cardRadius),
-                        child: showLoginHint
+                        child: showSyncingHint
+                            ? _ScheduleSyncingPlaceholder(
+                                backgroundOverlay:
+                                    scheduleBackgroundBytes != null,
+                              )
+                            : showLoginHint
                             ? _SchedulePlaceholder(
                                 icon: Icons.lock_outline_rounded,
                                 title: '请先登录教务系统',
@@ -2327,6 +2358,47 @@ class _ScheduleShareOptions {
 
   /// 是否在图上印姓名学号。
   final bool withIdentity;
+}
+
+/// 未登录且登录 / 同步正在跑、本地又没有任何课程时的课表占位。
+///
+/// 抬头已经写明「同步中…」，这里只放进度指示，不再重复一句说明；
+/// 仍用撑满高度的可滚动容器占位，避免同步结束前后布局跳一下。
+class _ScheduleSyncingPlaceholder extends StatelessWidget {
+  const _ScheduleSyncingPlaceholder({required this.backgroundOverlay});
+
+  final bool backgroundOverlay;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: backgroundOverlay ? AppColors.scheduleOverlay(context) : null,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          return SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: constraints.maxHeight),
+              child: Center(
+                child: Semantics(
+                  liveRegion: true,
+                  label: '正在同步课表',
+                  child: SizedBox(
+                    width: 32,
+                    height: 32,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.8,
+                      color: AppColors.accentDeep(context),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
 }
 
 class _SchedulePlaceholder extends StatelessWidget {

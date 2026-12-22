@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/models/employment_info.dart';
 import 'package:njust_schedule/repositories/employment_repository.dart';
@@ -95,6 +96,13 @@ class _PendingEmploymentRepository extends EmploymentRepository {
   }
 }
 
+Offset _textOffsetToPosition(RenderParagraph paragraph, int offset) {
+  final localOffset =
+      paragraph.getOffsetForCaret(TextPosition(offset: offset), Rect.zero) +
+      Offset(0, paragraph.preferredLineHeight);
+  return paragraph.localToGlobal(localOffset) + const Offset(0, -2);
+}
+
 void main() {
   testWidgets('左右滑动切换栏目并同步统一栏目标签', (tester) async {
     tester.view.physicalSize = const Size(800, 1200);
@@ -178,6 +186,50 @@ void main() {
     );
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  testWidgets(
+    '就业信息详情标题与正文共用选区并支持长按选中',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: EmploymentDetailPage(
+            repository: _FakeEmploymentRepository(),
+            column: EmploymentColumn.jobs,
+            id: 'job-1',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final bodyFinder = find.textContaining('负责服务端开发与维护。', findRichText: true);
+      expect(find.byType(SelectionArea), findsOneWidget);
+      expect(find.byType(SelectableText), findsNothing);
+      expect(
+        find.ancestor(
+          of: find.text('后端开发工程师'),
+          matching: find.byType(SelectionArea),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.ancestor(of: bodyFinder, matching: find.byType(SelectionArea)),
+        findsOneWidget,
+      );
+
+      final body = tester.renderObject<RenderParagraph>(bodyFinder);
+      await tester.longPressAt(_textOffsetToPosition(body, 2));
+      await tester.pumpAndSettle();
+
+      expect(body.selections, isNotEmpty);
+    },
+    variant: const TargetPlatformVariant(<TargetPlatform>{
+      TargetPlatform.android,
+    }),
+  );
 
   testWidgets('就业信息列表与栏目切换使用统一的卡片和筛选样式', (tester) async {
     final repository = _FakeEmploymentRepository();

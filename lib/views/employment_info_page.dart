@@ -313,115 +313,119 @@ class _EmploymentDetailPageState extends State<EmploymentDetailPage> {
     ].whereType<String>().where((value) => value.trim().isNotEmpty).toList();
     return KeyedSubtree(
       key: ValueKey('employment-detail-content-${widget.id}'),
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.fromLTRB(
-          16,
-          12,
-          16,
-          96 + bottomSafePadding(context),
-        ),
-        children: [
-          Text(
-            detail.title,
-            style: AppType.section.copyWith(
-              height: 1.35,
-              color: AppColors.textPrimary(context),
-              fontSize: 20,
-              fontWeight: FontWeight.w700,
-            ),
+      child: SelectionArea(
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.fromLTRB(
+            16,
+            12,
+            16,
+            96 + bottomSafePadding(context),
           ),
-          if (meta.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [for (final value in meta) _buildMeta(context, value)],
+          children: [
+            Text(
+              detail.title,
+              style: AppType.section.copyWith(
+                height: 1.35,
+                color: AppColors.textPrimary(context),
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+              ),
             ),
-          ],
-          if (detail.sections.isNotEmpty || detail.imageUrls.isNotEmpty) ...[
-            const SizedBox(height: 14),
-            AppSectionCard(
-              padding: const EdgeInsets.all(16),
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+            if (meta.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
                 children: [
-                  for (
-                    var index = 0;
-                    index < detail.sections.length;
-                    index++
-                  ) ...[
-                    if (detail.sections[index].title case final title?)
-                      Padding(
-                        padding: EdgeInsets.only(
-                          top: index == 0 ? 0 : 18,
-                          bottom: 6,
-                        ),
-                        child: Text(
-                          title,
-                          style: AppType.section.copyWith(
-                            color: AppColors.textPrimary(context),
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
+                  for (final value in meta) _buildMeta(context, value),
+                ],
+              ),
+            ],
+            if (detail.sections.isNotEmpty || detail.imageUrls.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              AppSectionCard(
+                padding: const EdgeInsets.all(16),
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (
+                      var index = 0;
+                      index < detail.sections.length;
+                      index++
+                    ) ...[
+                      if (detail.sections[index].title case final title?)
+                        Padding(
+                          padding: EdgeInsets.only(
+                            top: index == 0 ? 0 : 18,
+                            bottom: 6,
+                          ),
+                          child: Text(
+                            title,
+                            style: AppType.section.copyWith(
+                              color: AppColors.textPrimary(context),
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
-                      ),
-                    if (detail.sections[index].body.isNotEmpty)
-                      LinkedBodyText(
-                        detail.sections[index].body,
-                        style: AppType.body.copyWith(
-                          height: 1.7,
-                          color: AppColors.textPrimary(context),
+                      if (detail.sections[index].body.isNotEmpty)
+                        LinkedBodyText(
+                          detail.sections[index].body,
+                          style: AppType.body.copyWith(
+                            height: 1.7,
+                            color: AppColors.textPrimary(context),
+                          ),
+                          onLinkTap: (uri) => _openLink(context, uri),
                         ),
-                        onLinkTap: (uri) => _openLink(context, uri),
-                      ),
-                  ],
-                  for (final url in detail.imageUrls) ...[
-                    const SizedBox(height: 12),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(AppRadius.medium),
-                      child: GestureDetector(
-                        onTap: () => showImagePreview(
-                          context,
-                          url: url,
-                          title: detail.title,
-                        ),
-                        child: CachedNetworkImage(
-                          url: url,
-                          fit: BoxFit.contain,
-                          errorBuilder: (context, _) => Container(
-                            padding: const EdgeInsets.all(12),
-                            color: AppColors.cardSoft(context),
-                            child: Text(
-                              '图片加载失败，请查看原文',
-                              style: AppType.caption.copyWith(
-                                color: AppColors.textSecondary(context),
+                    ],
+                    for (final url in detail.imageUrls) ...[
+                      const SizedBox(height: 12),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(AppRadius.medium),
+                        child: GestureDetector(
+                          onTap: () => showImagePreview(
+                            context,
+                            url: url,
+                            title: detail.title,
+                          ),
+                          child: CachedNetworkImage(
+                            url: url,
+                            fit: BoxFit.contain,
+                            errorBuilder: (context, _) => Container(
+                              padding: const EdgeInsets.all(12),
+                              color: AppColors.cardSoft(context),
+                              child: Text(
+                                '图片加载失败，请查看原文',
+                                style: AppType.caption.copyWith(
+                                  color: AppColors.textSecondary(context),
+                                ),
                               ),
                             ),
                           ),
                         ),
                       ),
-                    ),
+                    ],
                   ],
-                ],
+                ),
               ),
-            ),
-          ],
-          if (detail.attachments.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            AppSectionCard(
-              title: '附件',
-              density: AppSectionDensity.compact,
-              child: Column(
-                children: [
-                  for (final attachment in detail.attachments)
-                    _buildAttachment(context, attachment),
-                ],
+            ],
+            if (detail.attachments.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              AppSectionCard(
+                title: '附件',
+                density: AppSectionDensity.compact,
+                child: Column(
+                  children: [
+                    for (final attachment in detail.attachments)
+                      _buildAttachment(context, attachment),
+                  ],
+                ),
               ),
-            ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }

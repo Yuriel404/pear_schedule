@@ -9,7 +9,7 @@
     "1.1.8-preview": 10117,
     "1.2.0": 10118,
     "1.2.1": 10122,
-    "1.2.2": 10141
+    "1.2.2": 10152
   },
   "history": [
     {
@@ -944,6 +944,140 @@
       "bytes": 37532812,
       "verified": "ok",
       "sha256": "7e62702cf0b139b8168ee41da6a1d725168fa2c840ef5c65c76cd25e8a19f7e1"
+    },
+    {
+      "versionName": "1.2.2",
+      "versionCode": 10142,
+      "action": "当前值 +1",
+      "at": "2026-12-22T14:32:55.492920",
+      "commit": "36f9d67d"
+    },
+    {
+      "versionName": "1.2.2",
+      "versionCode": 10142,
+      "action": "保持当前编号",
+      "at": "2026-12-22T14:34:12.653939",
+      "commit": "36f9d67d",
+      "format": "apk",
+      "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+      "bytes": 69875223,
+      "verified": "ok",
+      "sha256": "9fc69314b07b304de846121da8c505b4481c4ea9cb3d4551e52f87a0881834df"
+    },
+    {
+      "versionName": "1.2.2",
+      "versionCode": 10143,
+      "action": "当前值 +1",
+      "at": "2026-12-22T15:51:34.386987",
+      "commit": "36f9d67d",
+      "format": "apk",
+      "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+      "bytes": 69924555,
+      "verified": "ok",
+      "sha256": "689be73cdddcaa17c6c810a45d852253d3ff1d96c381529c450156c7ae9a737e"
+    },
+    {
+      "versionName": "1.2.2",
+      "versionCode": 10144,
+      "action": "当前值 +1",
+      "at": "2026-12-22T16:24:01.782434",
+      "commit": "36f9d67d",
+      "format": "apk",
+      "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+      "bytes": 69924555,
+      "verified": "ok",
+      "sha256": "bf09ae9bc7a5489cdc34a17f7bdc3840edca1693e5863889d7f2c8f1145a3793"
+    },
+    {
+      "versionName": "1.2.2",
+      "versionCode": 10145,
+      "action": "当前值 +1",
+      "at": "2026-12-22T17:30:02.729213",
+      "commit": "36f9d67d",
+      "format": "apk",
+      "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+      "bytes": 37926368,
+      "verified": "ok",
+      "sha256": "35831ef3cced20a3de3a6528b8ec154484136d488b893c7b4a1b4920ccf9a158"
+    },
+    {
+      "versionName": "1.2.2",
+      "versionCode": 10146,
+      "action": "当前值 +1",
+      "at": "2026-12-22T17:58:18.115565",
+      "commit": "36f9d67d",
+      "format": "apk",
+      "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+      "bytes": 37926368,
+      "verified": "ok",
+      "sha256": "04849e97262f35343e82991a95ae5b33fe9d14811a97d4b393dc8e8b0267b0ba"
+    },
+    {
+      "versionName": "1.2.2",
+      "versionCode": 10147,
+      "action": "当前值 +1",
+      "at": "2026-12-22T18:14:21.489399",
+      "commit": "36f9d67d",
+      "format": "apk",
+      "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+      "bytes": 37926368,
+      "verified": "ok",
+      "sha256": "58ba06e9650ef9732283be0b9ef350aae7817c8f496ddfc2dee0a0cc688f628e"
+    },
+    {
+      "versionName": "1.2.2",
+      "versionCode": 10148,
+      "action": "当前值 +1",
+      "at": "2026-12-22T18:36:59.899761",
+      "commit": "36f9d67d",
+      "format": "apk",
+      "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+      "bytes": 37926364,
+      "verified": "ok",
+      "sha256": "5615445540a9ab691253636cee7097aaa74c58dec7b7791e3734e96df58ce144"
+    },
+    {
+      "versionName": "1.2.2",
+      "versionCode": 10149,
+      "action": "当前值 +1",
+      "at": "2026-12-22T18:56:57.438435",
+      "commit": "36f9d67d",
+      "format": "apk",
+      "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+      "bytes": 37926364,
+      "verified": "ok",
+      "sha256": "2f9258380e4eef2e93b4e2730a44b46b8ec0904c4ca859ec0f5b8ff66f5f7ef4"
+    },
+    {
+      "versionName": "1.2.2",
+      "versionCode": 10150,
+      "action": "当前值 +1",
+      "at": "2026-12-22T19:22:42.885483",
+      "commit": "36f9d67d",
+      "format": "apk",
+      "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+      "bytes": 37926364,
+      "verified": "ok",
+      "sha256": "33591a364c62db39aaa06b3f53d830a0c7d31e991b8d728ffd2ed28c5c3d7ac5"
+    },
+    {
+      "versionName": "1.2.2",
+      "versionCode": 10151,
+      "action": "当前值 +1",
+      "at": "2026-12-22T20:11:38.446480",
+      "commit": "36f9d67d"
+    },
+    {
+      "versionName": "1.2.2",
+      "versionCode": 10152,
+      "action": "当前值 +1",
+      "at": "2026-12-23T00:19:46.359112",
+      "commit": "36f9d67d",
+      "format": "apk",
+      "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+      "bytes": 37926364,
+      "verified": "ok",
+      "sha256": "3cd1639867e73be3a58b7b5f93241667d34595825511e49cf47767ee4d3e4214"
     }
   ]
 }

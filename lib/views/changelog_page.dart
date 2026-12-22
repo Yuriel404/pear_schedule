@@ -257,7 +257,7 @@ class _ReleaseCard extends StatelessWidget {
         const SizedBox(height: AppSpacing.md),
         Divider(height: 1, color: AppColors.divider(context)),
         const SizedBox(height: AppSpacing.md),
-        MarkdownLite(entry.body, baseSize: 13),
+        SelectionArea(child: MarkdownLite(entry.body, baseSize: 13)),
       ],
     );
   }
@@ -279,7 +279,10 @@ class _CurrentBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: 3),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.sm,
+        vertical: 3,
+      ),
       decoration: BoxDecoration(
         color: AppColors.accentTint(context),
         borderRadius: BorderRadius.circular(AppRadius.pill),

@@ -66,6 +66,16 @@ class AppNotificationService {
   static const String examPayload = 'exams';
   static const String scorePayload = 'scores';
 
+  /// 成绩通知里出现“成绩请评教”等字样时，点通知直接进入评教页。
+  static const String evaluationPayload = 'evaluation';
+
+  /// 选出一次成绩变动通知点击后的目标。
+  static String payloadForScoreChanges(Iterable<ScoreChange> changes) {
+    return scoreChangesHaveEvaluationPrompt(changes)
+        ? evaluationPayload
+        : scorePayload;
+  }
+
   /// 点开「下周课表变化」通知要去的页面（周次变化提醒设置页，含完整清单）。
   static const String weekChangePayload = 'week_change';
 
@@ -229,18 +239,21 @@ class AppNotificationService {
     final title = changes.length == 1
         ? '梨课程-$label'
         : '梨课程-$label（${changes.length} 门）';
-    final body = _scoreChangeBody(
+    var body = _scoreChangeBody(
       first: first,
       added: added,
       removedCount: removedCount,
       groupCount: changes.length,
     );
+    if (scoreChangesHaveEvaluationPrompt(changes) && !body.contains('评教')) {
+      body = '$body，请评教';
+    }
     return _show(
       id: hasAdded ? scoreNotificationId : scoreUpdateNotificationId,
       channel: _scoreChannel,
       title: title,
       body: body,
-      payload: scorePayload,
+      payload: payloadForScoreChanges(changes),
       step: '发送成绩变动通知',
     );
   }
@@ -258,9 +271,11 @@ class AppNotificationService {
     if (added.isEmpty) {
       return '${first.title}  $removedCount 条成绩记录已移除';
     }
+    final firstScore = added.first.score.trim();
     final parts = <String>[
       first.title,
-      if (added.first.score.isNotEmpty) '${added.first.score} 分',
+      if (firstScore.isNotEmpty)
+        hasEvaluationMarker(firstScore) ? firstScore : '$firstScore 分',
     ];
     var body = _joinParts(parts);
     if (removedCount > 0) {

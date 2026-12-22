@@ -739,70 +739,84 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
     final attachments = detail.attachments;
     final sourceUrl = detail.url.trim();
 
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: EdgeInsets.fromLTRB(16, 12, 16, 96 + bottomSafePadding(context)),
-      children: [
-        Text(
-          detail.title,
-          style: AppType.section.copyWith(
-            height: 1.35,
-            color: AppColors.textPrimary(context),
-            fontSize: 20,
-            fontWeight: FontWeight.w700,
-          ),
+    return SelectionArea(
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          12,
+          16,
+          96 + bottomSafePadding(context),
         ),
-        if (metaEntries.isNotEmpty) ...[
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              for (final entry in metaEntries)
-                _JwcMetaPill(label: entry.key, value: entry.value),
-            ],
+        children: [
+          Text(
+            detail.title,
+            style: AppType.section.copyWith(
+              height: 1.35,
+              color: AppColors.textPrimary(context),
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+            ),
           ),
-        ],
-        const SizedBox(height: 14),
-        AppSectionCard(
-          padding: const EdgeInsets.all(16),
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          child: _buildContentBody(context, detail, contentBlocks, contentText),
-        ),
-        if (attachments.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          AppSectionCard(
-            title: '附件',
-            density: AppSectionDensity.compact,
-            child: Column(
+          if (metaEntries.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
               children: [
-                for (final attachment in attachments)
-                  Builder(
-                    builder: (context) {
-                      final url = widget.repository.attachmentUrl(attachment);
-                      return _JwcAttachmentTile(
-                        name: attachment.name.isEmpty ? '附件' : attachment.name,
-                        busy: _openingAttachment == url,
-                        onTap: () => unawaited(_openAttachment(attachment)),
-                      );
-                    },
-                  ),
+                for (final entry in metaEntries)
+                  _JwcMetaPill(label: entry.key, value: entry.value),
               ],
+            ),
+          ],
+          const SizedBox(height: 14),
+          AppSectionCard(
+            padding: const EdgeInsets.all(16),
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            child: _buildContentBody(
+              context,
+              detail,
+              contentBlocks,
+              contentText,
+            ),
+          ),
+          if (attachments.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            AppSectionCard(
+              title: '附件',
+              density: AppSectionDensity.compact,
+              child: Column(
+                children: [
+                  for (final attachment in attachments)
+                    Builder(
+                      builder: (context) {
+                        final url = widget.repository.attachmentUrl(attachment);
+                        return _JwcAttachmentTile(
+                          name: attachment.name.isEmpty
+                              ? '附件'
+                              : attachment.name,
+                          busy: _openingAttachment == url,
+                          onTap: () => unawaited(_openAttachment(attachment)),
+                        );
+                      },
+                    ),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: sourceUrl.isEmpty
+                  ? null
+                  : () => unawaited(_openOriginal(sourceUrl)),
+              icon: const Icon(Icons.open_in_new_rounded, size: 18),
+              label: const Text('查看原文'),
             ),
           ),
         ],
-        const SizedBox(height: 16),
-        SizedBox(
-          width: double.infinity,
-          child: OutlinedButton.icon(
-            onPressed: sourceUrl.isEmpty
-                ? null
-                : () => unawaited(_openOriginal(sourceUrl)),
-            icon: const Icon(Icons.open_in_new_rounded, size: 18),
-            label: const Text('查看原文'),
-          ),
-        ),
-      ],
+      ),
     );
   }
 
@@ -814,7 +828,7 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
   ) {
     if (blocks.isEmpty) {
       if (contentText.isNotEmpty) {
-        return SelectableText(
+        return Text(
           contentText,
           style: AppType.body.copyWith(
             height: 1.8,
@@ -903,12 +917,12 @@ class _JwcNoticeDetailPageState extends State<JwcNoticeDetailPage> {
         .toList(growable: false);
     if (paragraphs.isEmpty) return const SizedBox.shrink();
     if (paragraphs.length == 1) {
-      return SelectableText(paragraphs.first, style: style);
+      return Text(paragraphs.first, style: style);
     }
     final children = <Widget>[];
     for (var index = 0; index < paragraphs.length; index++) {
       if (index > 0) children.add(const SizedBox(height: AppSpacing.lg));
-      children.add(SelectableText(paragraphs[index], style: style));
+      children.add(Text(paragraphs[index], style: style));
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

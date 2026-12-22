@@ -27,6 +27,7 @@ abstract class ScoresRepository extends Repository {
     bool jitter = false,
     Duration? spacing,
     bool includeCet = true,
+    bool waitForInFlight = false,
   });
   Future<void> clearRemoteState();
 }
@@ -63,6 +64,7 @@ class LocalScoresRepository extends ScoresRepository {
 
   /// 远程请求代次；清缓存（换号）时递增，丢弃在途的旧账号结果。
   int _remoteEpoch = 0;
+  Future<void>? _refreshFuture;
   @override
   bool get hasScoresCache => _scores.isNotEmpty;
   @override
@@ -85,8 +87,36 @@ class LocalScoresRepository extends ScoresRepository {
     bool jitter = false,
     Duration? spacing,
     bool includeCet = true,
+    bool waitForInFlight = false,
   }) async {
-    if (_isRefreshing) return;
+    while (true) {
+      final inFlight = _refreshFuture;
+      if (inFlight == null) break;
+      // 普通调用复用正在进行的请求；评教完成后的回查要等它结束再拉一次，
+      // 否则会拿到评教前就发出的旧结果。
+      if (!waitForInFlight) return inFlight;
+      await inFlight;
+    }
+    final future = _runRefresh(
+      isGraduateAccount: isGraduateAccount,
+      jitter: jitter,
+      spacing: spacing,
+      includeCet: includeCet,
+    );
+    _refreshFuture = future;
+    try {
+      await future;
+    } finally {
+      if (identical(_refreshFuture, future)) _refreshFuture = null;
+    }
+  }
+
+  Future<void> _runRefresh({
+    required bool isGraduateAccount,
+    required bool jitter,
+    required Duration? spacing,
+    required bool includeCet,
+  }) async {
     _isRefreshing = true;
     _lastError = null;
     final epoch = _remoteEpoch;
@@ -113,7 +143,8 @@ class LocalScoresRepository extends ScoresRepository {
             : await _service.fetchBestCetScore(jitter: jitter);
         if (epoch != _remoteEpoch) return;
       }
-      _scores = latest;
+      final carriedLatest = carryRetainedScores(latest, _scores);
+      _scores = carriedLatest;
       if (includeCet) _cetScore = cet;
       await _persist();
     } catch (error) {
@@ -130,6 +161,7 @@ class LocalScoresRepository extends ScoresRepository {
   @override
   Future<void> clearRemoteState() async {
     _remoteEpoch++;
+    _refreshFuture = null;
     _isRefreshing = false;
     _scores = const [];
     _cetScore = null;

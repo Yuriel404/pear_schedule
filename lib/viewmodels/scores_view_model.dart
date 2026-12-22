@@ -1,5 +1,7 @@
-import '../models/course_block_data.dart';
+import 'dart:async';
+
 import '../repositories/course_teacher_repository.dart';
+import '../repositories/evaluation_completion_store.dart';
 import '../repositories/schedule_repository.dart';
 import '../repositories/score_simulation_repository.dart';
 import '../repositories/scores_repository.dart';
@@ -8,6 +10,7 @@ import 'session_actions.dart';
 import '../models/cet_score_entry.dart';
 import '../models/score_entry.dart';
 import '../models/score_selection.dart';
+import '../models/semester_score_merge.dart';
 import 'view_model.dart';
 import '../repositories/account_repository.dart';
 
@@ -22,6 +25,7 @@ class ScoresViewModel extends ViewModel {
   final SettingsRepository _settings;
   final ScheduleRepository _schedule;
   final ScoreSimulationRepository _simulations;
+  final EvaluationCompletionStore _evaluationCompletions;
   ScoresViewModel(
     this._account,
     this._scores,
@@ -30,6 +34,7 @@ class ScoresViewModel extends ViewModel {
     this._settings,
     this._schedule,
     this._simulations,
+    this._evaluationCompletions,
   ) : super([
         _session,
         _account,
@@ -38,8 +43,10 @@ class ScoresViewModel extends ViewModel {
         _settings,
         _schedule,
         _simulations,
+        _evaluationCompletions,
       ]) {
     _syncSelectedEntries(notify: false);
+    unawaited(_evaluationCompletions.restore());
   }
   final AccountRepository _account;
 
@@ -51,6 +58,111 @@ class ScoresViewModel extends ViewModel {
   String? teacherOf(ScoreEntry entry) {
     if (entry.teacher.isNotEmpty) return entry.teacher;
     return _courseTeachers.teacherOf(entry.semester, entry.courseCode);
+  }
+
+  static const List<Duration> _evaluationScoreRecheckDelays = [
+    Duration(seconds: 1),
+    Duration(seconds: 3),
+    Duration(seconds: 5),
+    Duration(seconds: 10),
+    Duration(seconds: 15),
+    Duration(seconds: 20),
+  ];
+
+  bool _evaluationRefreshRunning = false;
+  DateTime? _lastEvaluationPageRefreshAt;
+
+  Future<void> refreshScores() async {
+    await _refreshScores();
+    await _pruneResolvedEvaluations();
+  }
+
+  Future<void> _refreshScores({bool waitForInFlight = false}) =>
+      _scores.refresh(
+        isGraduateAccount: isGraduateAccount,
+        includeCet: false,
+        waitForInFlight: waitForInFlight,
+      );
+
+  /// 课程是否已由教务确认评教完成；成绩页据此把占位行显示为待出分。
+  bool isEvaluationCompleted(ScoreEntry entry) {
+    final accountKey = _account.lastLoginStudentId ?? '';
+    if (accountKey.isEmpty) return false;
+    return _evaluationCompletions.isCompleted(
+      accountKey,
+      EvaluationCompletionStore.courseKeyFor(
+        courseCode: entry.courseCode,
+        courseName: entry.courseName,
+      ),
+    );
+  }
+
+  /// 成绩列是否仍是“请评教”占位；“已评教”这类已解除占位的文本不算。
+  bool isEvaluationPlaceholder(ScoreEntry entry) =>
+      entry.score.contains('请评教') || entry.scoreFlag.contains('请评教');
+
+  /// 是否还有“已确认评教、成绩列仍是请评教占位”的课程。
+  bool get hasCompletedEvaluationPlaceholder {
+    final accountKey = _account.lastLoginStudentId ?? '';
+    if (accountKey.isEmpty) return false;
+    return _scores.scores.any(
+      (entry) =>
+          isEvaluationPlaceholder(entry) && isEvaluationCompleted(entry),
+    );
+  }
+
+  /// 评教完成后按 1、3、5、10、15、20 秒回查成绩，占位消失即停止。
+  Future<void> refreshAfterEvaluation() async {
+    if (_evaluationRefreshRunning) return;
+    if (!isLoggedIn || !hasCompletedEvaluationPlaceholder) return;
+    _evaluationRefreshRunning = true;
+    try {
+      for (final delay in _evaluationScoreRecheckDelays) {
+        await Future<void>.delayed(delay);
+        if (isDisposed || !isLoggedIn) return;
+        await _refreshScores(waitForInFlight: true);
+        await _pruneResolvedEvaluations();
+        if (!hasCompletedEvaluationPlaceholder) return;
+      }
+    } finally {
+      _evaluationRefreshRunning = false;
+    }
+  }
+
+  /// 进入成绩页时静默补一次；30 秒内不重复触发。
+  Future<void> refreshEvaluationPlaceholderIfNeeded() async {
+    if (!isLoggedIn || !hasCompletedEvaluationPlaceholder) return;
+    final now = DateTime.now();
+    final last = _lastEvaluationPageRefreshAt;
+    if (last != null &&
+        now.difference(last) < const Duration(seconds: 30)) {
+      return;
+    }
+    _lastEvaluationPageRefreshAt = now;
+    await refreshScores();
+  }
+
+  /// 真实成绩回来（或占位行消失）后，清掉对应课程的“已评教”记录。
+  Future<void> _pruneResolvedEvaluations() async {
+    final accountKey = _account.lastLoginStudentId ?? '';
+    if (accountKey.isEmpty || lastError != null || _scores.scores.isEmpty) {
+      return;
+    }
+    final stillPlaceholder = <String>{
+      for (final entry in _scores.scores)
+        if (isEvaluationPlaceholder(entry))
+          EvaluationCompletionStore.courseKeyFor(
+            courseCode: entry.courseCode,
+            courseName: entry.courseName,
+          ),
+    };
+    final resolved = [
+      for (final key in _evaluationCompletions.completedKeys(accountKey))
+        if (!stillPlaceholder.contains(key)) key,
+    ];
+    if (resolved.isNotEmpty) {
+      await _evaluationCompletions.clearCompleted(accountKey, resolved);
+    }
   }
 
   /// 用户主动重新抓**当前学期**的课表并更新教师对照；结果由调用方回显。
@@ -122,7 +234,7 @@ class ScoresViewModel extends ViewModel {
     }
     return [
       for (final entry in rows)
-        switch (_simulations.scoreFor(entry.groupKey)) {
+        switch (_simulatedScoreFor(entry)) {
           null => entry,
           final value => entry.withSimulatedScore(value),
         },
@@ -163,72 +275,65 @@ class ScoresViewModel extends ViewModel {
     _officialCache = null;
   }
 
-  /// 当前学期的课程身份集合：课程号优先，缺失时退回课程名。
-  String _courseIdentity(String code, String name) {
-    final trimmed = code.trim();
-    return trimmed.isNotEmpty ? 'code:$trimmed' : 'name:${name.trim()}';
-  }
-
   /// 把当前学期课表里尚未出分的课程补成占位成绩条目。
   ///
   /// 只取教务来源的课程（自定义课程 / 考试本来就进不了成绩系统）；同一门课
-  /// 在一周里有多个时段，按课程身份去重。已有成绩的课程不重复添加。
-  List<ScoreEntry> _mergeCurrentSemesterCourses(List<ScoreEntry> scores) {
-    final semester = _schedule.semesterName?.trim() ?? '';
-    if (semester.isEmpty) return scores;
-    final courses = _schedule.scheduleCourses;
-    if (courses.isEmpty) return scores;
-
-    final seen = <String>{};
-    for (final entry in scores) {
-      if (entry.semester.trim() == semester) {
-        seen.add(_courseIdentity(entry.courseCode, entry.courseName));
-      }
-    }
-
-    final additions = <ScoreEntry>[];
-    for (final course in courses) {
-      if (course.source != CourseDataSource.remote) continue;
-      final identity = _courseIdentity(course.courseCode, course.title);
-      if (seen.contains(identity)) continue;
-      seen.add(identity);
-      additions.add(
-        ScoreEntry(
-          semester: semester,
-          courseCode: course.courseCode.trim(),
-          courseName: course.title.trim(),
-          score: '',
-          scoreFlag: '',
-          credit: course.credit.trim(),
-          totalHours: '',
-          assessmentMethod: '',
-          courseAttribute: '',
-          courseNature: '',
-          teacher: course.teacher.trim(),
-        ),
+  /// 在一周里有多个时段，按课程号 / 归一化基础课名去重。已有成绩的课程
+  /// （包括成绩列暂时显示「成绩请评教」或「已评教」的行）不重复添加。
+  List<ScoreEntry> _mergeCurrentSemesterCourses(List<ScoreEntry> scores) =>
+      mergeCurrentSemesterCourses(
+        scores: scores,
+        courses: _schedule.scheduleCourses,
+        semesterName: _schedule.semesterName,
       );
-    }
-    if (additions.isEmpty) return scores;
-    return [...scores, ...additions];
-  }
 
   // ---- 模拟成绩（仅供测试「如果这门课考了 X 分」）----
 
+  List<String> _simulationKeysFor(ScoreEntry entry) => simulationKeysForEntry(
+    entry,
+    scheduleCourses: _schedule.scheduleCourses,
+    scheduleSemesterName: _schedule.semesterName,
+    otherScores: _scores.scores,
+  );
+
+  /// 取某行生效的模拟成绩，兼容旧版本按带分组名标题写下的键。
+  ///
+  /// 规范键上的未保存编辑（含撤销墓碑）优先级最高；旧键只作回退读取。
+  String? _simulatedScoreFor(ScoreEntry entry) {
+    final keys = _simulationKeysFor(entry);
+    if (keys.isEmpty) return null;
+    final primary = keys.first;
+    if (_simulations.isPending(primary)) {
+      return _simulations.scoreFor(primary);
+    }
+    final direct = _simulations.scoreFor(primary);
+    if (direct != null) return direct;
+    for (final key in keys.skip(1)) {
+      final pending = _simulations.isPending(key);
+      final value = _simulations.scoreFor(key);
+      if (pending) {
+        if (value != null) return value;
+        continue;
+      }
+      if (value != null) return value;
+    }
+    return null;
+  }
+
   /// 当前显示的分数：模拟显示开启且有模拟就用模拟值，否则用教务原值（无成绩时为空串）。
   String scoreOf(ScoreEntry entry) {
-    if (!_simulations.simulationVisible) return entry.score;
-    return _simulations.scoreFor(entry.groupKey) ?? entry.score;
+    if (!_simulations.simulationVisible) return entry.displayScore;
+    return _simulatedScoreFor(entry) ?? entry.displayScore;
   }
 
   /// 模拟层是否正在套用到展示与统计（仅本次启动有效，不落盘）。
   bool get simulationVisible => _simulations.simulationVisible;
   set simulationVisible(bool value) => _simulations.simulationVisible = value;
 
-  bool hasSimulatedScore(ScoreEntry entry) =>
-      _simulations.scoreFor(entry.groupKey) != null;
+  bool hasSimulatedScore(ScoreEntry entry) => _simulatedScoreFor(entry) != null;
 
   bool isSimulationPending(ScoreEntry entry) =>
-      _simulations.isPending(entry.groupKey);
+      _simulationKeysFor(entry).any(_simulations.isPending);
 
   bool get hasPendingSimulations => _simulations.hasPending;
   bool get hasAnySimulation => _simulations.hasAnySimulation;
@@ -236,11 +341,66 @@ class ScoresViewModel extends ViewModel {
   void setSimulatedScore(ScoreEntry entry, String value) =>
       _simulations.setScore(entry.groupKey, value);
 
-  void clearSimulatedScore(ScoreEntry entry) =>
-      _simulations.removeScore(entry.groupKey);
+  void clearSimulatedScore(ScoreEntry entry) {
+    for (final key in _simulationKeysFor(entry)) {
+      _simulations.removeScore(key);
+    }
+  }
 
-  Future<void> saveSimulations() => _simulations.save();
+  Future<void> saveSimulations() async {
+    await _simulations.save();
+    await _runSimulationKeyMigration();
+  }
+
   Future<void> clearAllSimulations() => _simulations.clearAll();
+
+  bool _simulationMigrationScheduled = false;
+  bool _simulationMigrationRunning = false;
+
+  void _scheduleSimulationKeyMigration() {
+    if (isDisposed ||
+        _simulationMigrationScheduled ||
+        _simulationMigrationRunning) {
+      return;
+    }
+    _simulationMigrationScheduled = true;
+    unawaited(
+      Future<void>.microtask(() async {
+        _simulationMigrationScheduled = false;
+        if (isDisposed) return;
+        await _runSimulationKeyMigration();
+      }),
+    );
+  }
+
+  Future<void> _runSimulationKeyMigration() async {
+    if (_simulationMigrationRunning || isDisposed) return;
+    final rows = _indexedRows;
+    final canonicalKeys = {for (final entry in rows) entry.groupKey};
+    final ownersByAlias = <String, Set<String>>{};
+    for (final entry in rows) {
+      for (final alias in _simulationKeysFor(entry)) {
+        if (alias == entry.groupKey || canonicalKeys.contains(alias)) continue;
+        ownersByAlias.putIfAbsent(alias, () => <String>{}).add(entry.groupKey);
+      }
+    }
+    final aliasesByCanonical = <String, List<String>>{};
+    for (final item in ownersByAlias.entries) {
+      if (item.value.length != 1) continue;
+      aliasesByCanonical
+          .putIfAbsent(item.value.single, () => <String>[])
+          .add(item.key);
+    }
+    if (aliasesByCanonical.isEmpty) return;
+    _simulationMigrationRunning = true;
+    try {
+      await _simulations.migrateLegacyKeys(aliasesByCanonical);
+    } catch (_) {
+      // 旧键仍可被别名回退读取，下次数据变化时再试迁移。
+    } finally {
+      _simulationMigrationRunning = false;
+    }
+  }
 
   bool get isLoading => _account.isLoading || _session.running;
 
@@ -325,7 +485,7 @@ class ScoresViewModel extends ViewModel {
       if (!countedCourses.add(entry.courseKey)) {
         continue;
       }
-      final score = parseScoreNumber(entry.score);
+      final score = parseScoreNumber(entry.displayScore);
       final credit = _parseCredit(entry.credit);
       if (score == null) {
         continue;
@@ -386,6 +546,7 @@ class ScoresViewModel extends ViewModel {
     _invalidateScores();
     _syncSelectedEntries();
     super.onDataChanged();
+    _scheduleSimulationKeyMigration();
   }
 }
 

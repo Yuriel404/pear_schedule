@@ -154,6 +154,29 @@ class NjustSession {
     bool redactRequestBody = false,
     Duration? timeout,
   }) {
+    return postFormEntries(
+      uri,
+      headers: headers,
+      fields: fields.entries,
+      followRedirects: followRedirects,
+      label: label,
+      redactResponse: redactResponse,
+      redactRequestBody: redactRequestBody,
+      timeout: timeout,
+    );
+  }
+
+  /// 与 [postForm] 相同，但允许同名键重复出现（评教表单的每题 `pj06xh`）。
+  Future<http.Response> postFormEntries(
+    Uri uri, {
+    Map<String, String> headers = const {},
+    required Iterable<MapEntry<String, String>> fields,
+    bool followRedirects = true,
+    String label = '',
+    bool redactResponse = false,
+    bool redactRequestBody = false,
+    Duration? timeout,
+  }) {
     final requestHeaders = <String, String>{
       ...headers,
       HttpHeaders.contentTypeHeader: 'application/x-www-form-urlencoded',
@@ -163,7 +186,7 @@ class NjustSession {
       'POST',
       uri,
       headers: requestHeaders,
-      bodyBytes: utf8.encode(encodeFormFields(fields)),
+      bodyBytes: utf8.encode(encodeFormEntries(fields)),
       followRedirects: followRedirects,
       label: label,
       redactResponse: redactResponse,
@@ -347,45 +370,46 @@ class NjustSession {
     int? ttfbMs;
     final HttpClientResponse response;
     try {
-      response = await runWithNetworkRetry(
-        () async {
-          // 分阶段计时都按"本次尝试"算：重试过的话，累计耗时里含退避等待，
-          // 拿它当连接耗时会误判成"网很慢"，实际是上一次尝试已经失败了。
-          final attemptWatch = Stopwatch()..start();
-          final pending = _openResponse(
-            method,
-            wireUri,
-            headers: wireHeaders,
-            bodyBytes: bodyBytes,
-            onConnected: (elapsed) => connectMs = elapsed,
-          );
-          final result = await pending.timeout(
+      response =
+          await runWithNetworkRetry(
+            () async {
+              // 分阶段计时都按"本次尝试"算：重试过的话，累计耗时里含退避等待，
+              // 拿它当连接耗时会误判成"网很慢"，实际是上一次尝试已经失败了。
+              final attemptWatch = Stopwatch()..start();
+              final pending = _openResponse(
+                method,
+                wireUri,
+                headers: wireHeaders,
+                bodyBytes: bodyBytes,
+                onConnected: (elapsed) => connectMs = elapsed,
+              );
+              final result = await pending.timeout(
+                effectiveTimeout,
+                onTimeout: () => throw TimeoutException(
+                  '等待响应超时：${wireUri.host}',
+                  effectiveTimeout,
+                ),
+              );
+              ttfbMs = attemptWatch.elapsedMilliseconds;
+              return result;
+            },
+            shouldRetry: isTransientNetworkError,
+            onRetry: (error, attempt, delay) {
+              attempts = attempt + 1;
+              _diagnostics?.add(
+                step: '网络请求重试',
+                detail:
+                    '$method ${uri.toString()}  第 ${attempt + 1} 次尝试'
+                    '（${delay.inMilliseconds}ms 后）：$error',
+              );
+            },
+          ).timeout(
             effectiveTimeout,
             onTimeout: () => throw TimeoutException(
               '等待响应超时：${wireUri.host}',
               effectiveTimeout,
             ),
           );
-          ttfbMs = attemptWatch.elapsedMilliseconds;
-          return result;
-        },
-        shouldRetry: isTransientNetworkError,
-        onRetry: (error, attempt, delay) {
-          attempts = attempt + 1;
-          _diagnostics?.add(
-            step: '网络请求重试',
-            detail:
-                '$method ${uri.toString()}  第 ${attempt + 1} 次尝试'
-                '（${delay.inMilliseconds}ms 后）：$error',
-          );
-        },
-      ).timeout(
-        effectiveTimeout,
-        onTimeout: () => throw TimeoutException(
-          '等待响应超时：${wireUri.host}',
-          effectiveTimeout,
-        ),
-      );
     } catch (error) {
       // 失败也要留一条完整记录：哪一步断的、花了多久、试了几次。
       // 之前这里直接冒泡，导致"页面一直转圈"在日志里查无此事。

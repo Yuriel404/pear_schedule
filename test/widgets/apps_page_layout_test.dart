@@ -106,6 +106,22 @@ void main() {
     expect(find.text('成绩学分'), findsOneWidget);
   });
 
+  testWidgets('教学评价卡片显示真实副标题，不落到占位文案', (tester) async {
+    await pumpApps(tester);
+
+    final card = find.ancestor(
+      of: find.text('教学评价'),
+      matching: find.byType(InkWell),
+    );
+    expect(card, findsOneWidget);
+    expect(
+      find.descendant(of: card, matching: find.text('登录后可用')),
+      findsOneWidget,
+    );
+    expect(find.text('功能入口预留'), findsNothing);
+    await _flushWidgetSync(tester);
+  });
+
   testWidgets('桌面宽窗搜索收进标题行，页面不溢出', (tester) async {
     await pumpApps(tester, logicalSize: const Size(1280, 800));
 

@@ -222,43 +222,45 @@ class _MentorProfilePageState extends State<MentorProfilePage> {
       ),
       body: AppRefreshView(
         onRefresh: _refresh,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: EdgeInsets.fromLTRB(
-            16,
-            8,
-            16,
-            24 + bottomSafePadding(context),
-          ),
-          children: [
-            if (profile != null) _buildHero(profile),
-            if (_error != null) ...[
-              const SizedBox(height: 12),
-              _buildErrorCard(hasCache: profile != null),
-            ],
-            const SizedBox(height: 14),
-            if (profile == null && !_booted)
-              const ListSkeleton(itemCount: 5)
-            else if (profile == null)
-              _buildEmptyHint()
-            else
-              for (final section in profile.sections)
-                if (_hasVisibleContent(section))
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: _SectionCard(
-                      caption: section.caption,
-                      fields: _rowsOf(section),
-                      items: section.items,
+        child: SelectionArea(
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              8,
+              16,
+              24 + bottomSafePadding(context),
+            ),
+            children: [
+              if (profile != null) _buildHero(profile),
+              if (_error != null) ...[
+                const SizedBox(height: 12),
+                _buildErrorCard(hasCache: profile != null),
+              ],
+              const SizedBox(height: 14),
+              if (profile == null && !_booted)
+                const ListSkeleton(itemCount: 5)
+              else if (profile == null)
+                _buildEmptyHint()
+              else
+                for (final section in profile.sections)
+                  if (_hasVisibleContent(section))
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: _SectionCard(
+                        caption: section.caption,
+                        fields: _rowsOf(section),
+                        items: section.items,
+                      ),
                     ),
-                  ),
-            if (profile != null &&
-                (canOpenSource || profile.updatedAt.isNotEmpty))
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: _buildSourceNote(profile),
-              ),
-          ],
+              if (profile != null &&
+                  (canOpenSource || profile.updatedAt.isNotEmpty))
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: _buildSourceNote(profile),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -538,7 +540,7 @@ class _SectionCard extends StatelessWidget {
                       ),
                       const SizedBox(width: 10),
                       Expanded(
-                        child: SelectableText(
+                        child: Text(
                           fields[i].value,
                           style: TextStyle(
                             fontSize: 13,
@@ -575,7 +577,7 @@ class _SectionCard extends StatelessWidget {
         for (var i = 0; i < items.length; i++)
           Padding(
             padding: EdgeInsets.only(top: i == 0 ? 0 : 8),
-            child: SelectableText(
+            child: Text(
               items[i].text,
               style: TextStyle(
                 fontSize: 13,
@@ -609,7 +611,7 @@ class _SectionCard extends StatelessWidget {
                   Expanded(
                     // 首列是题目或名称，给一倍权重；其余列更窄，按列数均分。
                     flex: c == 0 ? 3 : 2,
-                    child: SelectableText(
+                    child: Text(
                       items[i].cells[c],
                       style: TextStyle(
                         fontSize: 12.5,

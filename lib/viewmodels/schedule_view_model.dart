@@ -44,6 +44,20 @@ class ScheduleViewModel extends ViewModel {
   /// 让用户知道看到的不是最终结果。
   bool get isSyncing => _account.isLoading || _schedule.isRefreshing;
 
+  /// 未登录且正在登录 / 同步：此时课表页显示「同步中」而不是本地课表。
+  bool get isSigningIn => isSyncing && !isLoggedIn;
+
+  /// 课表页抬头标题。
+  ///
+  /// 自动登录期间不能显示「本地自定义课表」：本地课程仍可展示，但抬头必须
+  /// 明确处在同步中，避免看起来像登录已经结束。
+  String get headerTitle {
+    if (isLoggedIn) return semesterName ?? '未知学期';
+    if (isSigningIn) return '同步中…';
+    if (hasLiveData) return '${semesterName ?? '未知学期'}（缓存）';
+    return '本地自定义课表';
+  }
+
   bool get hasSemesterStartDate => _settings.hasSemesterStartDate;
   bool get showSectionStartTime => _settings.showSectionStartTime;
   bool get showSectionEndTime => _settings.showSectionEndTime;

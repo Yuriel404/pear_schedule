@@ -7,6 +7,7 @@ class CourseBlockData {
     this.id = '',
     this.source = CourseDataSource.remote,
     required this.title,
+    this.baseName = '',
     this.note = '',
     this.weekNotes = const {},
     required this.location,
@@ -30,6 +31,13 @@ class CourseBlockData {
   final String id;
   final CourseDataSource source;
   final String title;
+
+  /// 不带分班 / 分组后缀的课程名主体，来自教务课表原始课名。
+  ///
+  /// [title] 可能拼成 `高等数学（Ⅰ）-B`，甚至分组名本身包住课名时只剩
+  /// `高等数学A`；只靠 [groupName] 反推会丢失主体。成绩表只给基础课名，
+  /// 所以这里在解析时原样留一份，供本学期占位成绩与模拟成绩身份对齐。
+  final String baseName;
 
   /// 全部周次共用的备注（老数据保留在此；自定义课程编辑的也是它）。
   final String note;
@@ -159,6 +167,7 @@ class CourseBlockData {
     String? id,
     CourseDataSource? source,
     String? title,
+    String? baseName,
     String? note,
     Map<int, String>? weekNotes,
     String? location,
@@ -183,6 +192,7 @@ class CourseBlockData {
       id: id ?? this.id,
       source: source ?? this.source,
       title: title ?? this.title,
+      baseName: baseName ?? this.baseName,
       note: note ?? this.note,
       weekNotes: weekNotes ?? this.weekNotes,
       location: location ?? this.location,
@@ -216,6 +226,7 @@ class CourseBlockData {
       'id': id,
       'source': source.name,
       'title': title,
+      if (baseName.isNotEmpty) 'baseName': baseName,
       'note': note,
       if (weekNotes.isNotEmpty)
         'weekNotes': {
@@ -249,6 +260,7 @@ class CourseBlockData {
         orElse: () => CourseDataSource.remote,
       ),
       title: json['title']?.toString() ?? '',
+      baseName: json['baseName']?.toString() ?? '',
       note: json['note']?.toString() ?? '',
       weekNotes: _decodeWeekNotes(json['weekNotes']),
       location: json['location']?.toString() ?? '',

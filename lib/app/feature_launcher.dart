@@ -15,6 +15,7 @@ import '../widgets/dorm_energy_consent.dart';
 import 'account_navigation.dart';
 import 'app_scope.dart';
 import 'deferred_navigation.dart';
+import 'evaluation_navigation.dart';
 import 'feature_entries.dart';
 import '../views/background_settings_page.dart'
     deferred as background_settings_page;
@@ -91,6 +92,23 @@ void openFeatureEntry(BuildContext context, FeatureEntry entry) {
         builder: () => scores_page.ScoresPage(),
       ),
     );
+    return;
+  }
+
+  if (label == '教学评价') {
+    // 评教走本科强智教务会话，没有可离线展示的缓存，必须已登录。
+    if (!viewModel.isLoggedIn) {
+      blocked('未登录，已提示先登录');
+      _showLoginRequired(context);
+      return;
+    }
+    if (viewModel.isGraduateAccount) {
+      blocked('研究生账号暂未接入');
+      AppToast.show(context, '研究生系统暂未接入教学评价');
+      return;
+    }
+    opened();
+    unawaited(openEvaluationOverview(context, diagnostics: diagnostics));
     return;
   }
 

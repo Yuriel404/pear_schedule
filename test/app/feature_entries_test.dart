@@ -40,6 +40,17 @@ void main() {
     });
   });
 
+  group('教学评价入口', () {
+    test('应用中心入口只对本科账号显示', () {
+      final evaluation = featureEntries.firstWhere(
+        (entry) => entry.id == 'evaluation',
+      );
+      expect(evaluation.kind, FeatureEntryKind.undergraduateOnly);
+      expect(isFeatureVisible(evaluation, isGraduate: false), isTrue);
+      expect(isFeatureVisible(evaluation, isGraduate: true), isFalse);
+    });
+  });
+
   group('研究生考试入口', () {
     test('考试安排对研究生可见（研究生门户已接入学期考试信息查询）', () {
       final exams = featureEntries.firstWhere((entry) => entry.id == 'exams');

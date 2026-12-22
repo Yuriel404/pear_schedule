@@ -891,6 +891,8 @@ class _AppsPageState extends State<AppsPage> {
             : viewModel.isLoggedIn
             ? '已同步 ${viewModel.scores.length} 条'
             : '缓存 ${viewModel.scores.length} 条';
+      case '教学评价':
+        return viewModel.isLoggedIn ? '查看评教任务与一键评教' : '登录后可用';
       case '选课情况汇总':
         return viewModel.isLoggedIn ? '按课程性质汇总已修课程' : '登录后可用';
       case '课表背景':

@@ -176,13 +176,10 @@ void main() {
       );
 
       expect(blocks, hasLength(2));
-      expect(
-        blocks.map((block) => block.activeWeeks).toList(),
-        [
-          [13],
-          [14, 15, 16, 17, 18, 19],
-        ],
-      );
+      expect(blocks.map((block) => block.activeWeeks).toList(), [
+        [13],
+        [14, 15, 16, 17, 18, 19],
+      ]);
       // 位置与字段都照旧，补出来的那段不是无主课块。
       expect(blocks.every((block) => block.dayIndex == 5), isTrue);
       expect(blocks.every((block) => block.startSection == 10), isTrue);
@@ -241,13 +238,10 @@ void main() {
       );
 
       expect(blocks, hasLength(2));
-      expect(
-        blocks.map((block) => block.activeWeeks).toList(),
-        [
-          [13],
-          [10],
-        ],
-      );
+      expect(blocks.map((block) => block.activeWeeks).toList(), [
+        [13],
+        [10],
+      ]);
     });
 
     test('罗马数字与拉丁字母写法不一致：仍合并成一块，课程号照拿', () {
@@ -259,9 +253,7 @@ void main() {
         sectionRangesByKey: {
           '高等数学(I)|星期一|第一大节': [(1, 2)],
         },
-        courseInfoByName: {
-          '高等数学(I)': (courseCode: '11210001', credit: '5'),
-        },
+        courseInfoByName: {'高等数学(I)': (courseCode: '11210001', credit: '5')},
       );
 
       expect(blocks, hasLength(1));
@@ -444,6 +436,7 @@ void main() {
       );
 
       expect(blocks.single.title, '高等数学（Ⅰ）-B');
+      expect(blocks.single.baseName, '高等数学（Ⅰ）');
     });
 
     test('分组名是完整课程名时不重复拼：不出现「高等数学-高等数学A」', () {
@@ -463,16 +456,14 @@ void main() {
       );
 
       expect(blocks.single.title, '高等数学A');
+      expect(blocks.single.baseName, '高等数学');
     });
 
     test('课程名已带分组后缀时原样保留，不拼成两遍', () {
       // 这一条只验拼接规则本身：打印导出与网格的课程名不一致时两源本来就会
       // 各出一块（键按名字对齐），那是另一个问题，不该由拼接函数背。
       expect(
-        NjustJwcService.composeCourseTitle(
-          name: '体育（Ⅲ）-橄榄球',
-          groupName: '橄榄球',
-        ),
+        NjustJwcService.composeCourseTitle(name: '体育（Ⅲ）-橄榄球', groupName: '橄榄球'),
         '体育（Ⅲ）-橄榄球',
       );
       expect(

@@ -2,6 +2,16 @@
 cmake_minimum_required(VERSION 3.14)
 project(njust_schedule LANGUAGES CXX)
 
+# Windows 插件在配置阶段会调用 NuGet 安装 CppWinRT。NuGet 6 的跨进程锁
+# 建在 %TEMP%\NuGetScratch\lock 下；如果外部 TEMP 指向受限目录，配置会失败。
+# 统一固定到构建目录内的短路径临时目录，避免依赖启动构建时的 shell 环境。
+if(WIN32)
+  set(NUGET_TEMP_DIR "${CMAKE_BINARY_DIR}/nuget_temp")
+  file(MAKE_DIRECTORY "${NUGET_TEMP_DIR}")
+  set(ENV{TEMP} "${NUGET_TEMP_DIR}")
+  set(ENV{TMP} "${NUGET_TEMP_DIR}")
+endif()
+
 # The name of the executable created for the application. Change this to change
 # the on-disk name of your application.
 set(BINARY_NAME "njust_schedule")

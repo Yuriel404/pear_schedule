@@ -50,12 +50,12 @@ Future<void> showExamAlertDialog(
 ///
 /// 不再按学期过滤，也不区分正考 / 补考 / 重修：新增记录、分数变化、
 /// 记录消失都按“成绩有变动”呈现。
-Future<void> showScoreAlertDialog(
+Future<bool> showScoreAlertDialog(
   BuildContext context,
   List<ScoreChange> changes,
 ) async {
   if (changes.isEmpty) {
-    return;
+    return false;
   }
   final visible = changes.take(_maxVisibleItems).toList();
   final hidden = changes.length - visible.length;
@@ -72,7 +72,7 @@ Future<void> showScoreAlertDialog(
       : addedCount > 0
       ? '教务成绩有以下变动：'
       : '以下成绩记录不再返回：';
-  await showDialog<void>(
+  final openEvaluation = await showDialog<bool>(
     context: context,
     builder: (dialogContext) => _AlertDialog(
       title: changes.length == 1
@@ -80,6 +80,7 @@ Future<void> showScoreAlertDialog(
           : '梨课程-成绩有变动（${changes.length} 门）',
       icon: Icons.school_rounded,
       subtitle: subtitle,
+      offerEvaluation: scoreChangesHaveEvaluationPrompt(changes),
       children: [
         for (final change in visible)
           _AlertItem(
@@ -87,19 +88,42 @@ Future<void> showScoreAlertDialog(
             courseCode: change.courseCode,
             courseName: change.title,
             lines: [
-              if (change.added.isNotEmpty)
-                '成绩 ${change.added.map((entry) => entry.score.isEmpty ? '—' : entry.score).join(' / ')}',
+              if (change.added.isNotEmpty) _scoreEntriesLabel(change.added),
               if (change.removed.isNotEmpty)
                 '已移除 ${change.removed.length} 条记录'
                     '${_removedScoresOf(change)}',
               if (change.semester.isNotEmpty) '学期 ${change.semester}',
             ],
-            highlight: change.added.isEmpty ? null : change.added.last.score,
+            highlight: _scoreHighlight(change),
           ),
         if (hidden > 0) _MoreHint(text: '其余 $hidden 门变动可在「成绩」页查看'),
       ],
     ),
   );
+  return openEvaluation ?? false;
+}
+
+/// 新增成绩行的文案。
+///
+/// “成绩请评教”本身已经是完整状态，不能再拼成“成绩 成绩请评教”。
+String _scoreEntriesLabel(List<ScoreEntry> entries) {
+  return entries
+      .map((entry) {
+        final score = entry.score.trim();
+        if (score.isEmpty) return '成绩 —';
+        if (hasEvaluationMarker(score)) return score;
+        return '成绩 $score';
+      })
+      .join(' / ');
+}
+
+String? _scoreHighlight(ScoreChange change) {
+  for (final entry in change.added.reversed) {
+    final score = entry.score.trim();
+    if (score.isEmpty) continue;
+    return hasEvaluationMarker(score) ? null : score;
+  }
+  return null;
 }
 
 String _removedScoresOf(ScoreChange change) {
@@ -116,12 +140,14 @@ class _AlertDialog extends StatelessWidget {
     required this.icon,
     required this.subtitle,
     required this.children,
+    this.offerEvaluation = false,
   });
 
   final String title;
   final IconData icon;
   final String subtitle;
   final List<Widget> children;
+  final bool offerEvaluation;
 
   @override
   Widget build(BuildContext context) {
@@ -160,10 +186,20 @@ class _AlertDialog extends StatelessWidget {
         ),
       ),
       actions: [
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('知道了'),
-        ),
+        if (offerEvaluation) ...[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('关闭'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('去评教'),
+          ),
+        ] else
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('知道了'),
+          ),
       ],
     );
   }

@@ -70,6 +70,11 @@ const featureEntries = <FeatureEntry>[
     data: QuickEntryData('成绩学分', Icons.query_stats_rounded),
   ),
   FeatureEntry(
+    id: 'evaluation',
+    data: QuickEntryData('教学评价', Icons.rate_review_outlined),
+    kind: FeatureEntryKind.undergraduateOnly,
+  ),
+  FeatureEntry(
     id: 'course-selection',
     data: QuickEntryData('选课情况汇总', Icons.checklist_rounded),
     kind: FeatureEntryKind.undergraduateOnly,

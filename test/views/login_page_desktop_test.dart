@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/app/app_scope.dart';
@@ -6,10 +8,27 @@ import 'package:njust_schedule/models/saved_account.dart';
 import 'package:njust_schedule/services/account_vault.dart';
 import 'package:njust_schedule/services/account_vault_store.dart';
 import 'package:njust_schedule/services/credential_obfuscation.dart';
+import 'package:njust_schedule/services/njust_jwc_service.dart';
 import 'package:njust_schedule/services/preferences_service.dart';
 import 'package:njust_schedule/views/login_page.dart';
+import 'package:njust_schedule/widgets/account_login_status.dart';
 import 'package:njust_schedule/widgets/desktop/desktop_panel.dart';
 import 'package:drift/native.dart';
+
+/// 登录请求停在这里不返回，用来观察登录进行中的界面状态。
+class _BlockingLoginService extends NjustJwcService {
+  final Completer<bool> gate = Completer<bool>();
+
+  @override
+  Future<bool> login({
+    required String username,
+    required String password,
+    String captcha = '',
+    required bool isGraduateAccount,
+    bool continueSingleSession = false,
+    bool forceFreshAuth = false,
+  }) => gate.future;
+}
 
 class _MemoryStorage implements PreferencesService {
   final Map<String, Object?> values = {};
@@ -117,6 +136,101 @@ void main() {
     final left = tester.getRect(find.text('账号信息'));
     final right = tester.getRect(find.text('校园数据与同步'));
     expect(left.left, lessThan(right.left));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('登录进行中：已保存账号列表上方显示进度与目标账号', (tester) async {
+    tester.view.physicalSize = const Size(390, 844) * 3;
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    const studentId = '923106840101';
+    final storage = _MemoryStorage()
+      ..values['saved_username'] = studentId
+      ..values['saved_password'] = obfuscateCredential('pw');
+    var vault = const AccountVaultState();
+    vault = vault.upsert(
+      SavedAccount(
+        studentId: studentId,
+        passwordToken: obfuscateCredential('pw'),
+        isGraduateAccount: false,
+        savedAt: DateTime(2026, 1, 1),
+        name: '张三',
+      ),
+    );
+    vault = vault.upsert(
+      SavedAccount(
+        studentId: '923106840102',
+        passwordToken: obfuscateCredential('pw2'),
+        isGraduateAccount: false,
+        savedAt: DateTime(2026, 1, 2),
+        name: '李四',
+      ),
+    );
+    storage.values[AccountVaultStore.storageKey] = vault.encode();
+
+    final api = _BlockingLoginService();
+    final dependencies = AppDependencies(
+      storage: storage,
+      api: api,
+      agendaDatabase: AgendaDatabase(NativeDatabase.memory()),
+    );
+    addTearDown(dependencies.dispose);
+    await dependencies.account.restore();
+    await dependencies.settingsRepository.restore();
+    await dependencies.settingsRepository.acceptCurrentPolicy(
+      dataCollection: false,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AppScope(dependencies: dependencies, child: const LoginPage()),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final pending = dependencies.account.login(
+      username: studentId,
+      password: 'pw',
+      isGraduateAccount: false,
+    );
+    for (
+      var i = 0;
+      i < 10 && find.byType(AccountLoginStatus).evaluate().isEmpty;
+      i++
+    ) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    final status = find.byType(AccountLoginStatus);
+    expect(status, findsOneWidget);
+    expect(find.text('已保存账号'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: status,
+        matching: find.byType(CircularProgressIndicator),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: status,
+        matching: find.textContaining('正在登录', findRichText: true),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: status, matching: find.text('张三  $studentId')),
+      findsOneWidget,
+    );
+
+    api.gate.complete(false);
+    await pending;
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(find.byType(AccountLoginStatus), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

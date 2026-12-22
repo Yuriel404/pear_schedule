@@ -13,6 +13,7 @@ class ScoreEntry {
     this.teacher = '',
     this.recordCount = 1,
     this.recordId = '',
+    this.retainedScore = '',
   });
 
   final String semester;
@@ -45,7 +46,19 @@ class ScoreEntry {
   /// 「这门课最终选了哪一次成绩」。
   final String recordId;
 
+  /// 成绩列被教务替换为“请评教”前，本地最后看到的原始成绩。
+  ///
+  /// 只用于展示与统计兜底；当前教务原始值仍保存在 [score] 中，成绩变动提醒
+  /// 继续以 [score] 判断，所以“换成请评教”仍会被识别为一次成绩变动。
+  final String retainedScore;
+
   String get title => courseName.isEmpty ? '未命名课程' : courseName;
+
+  /// 成绩页面用于展示的成绩：评教提示占位时保留最后一次原始成绩。
+  String get displayScore =>
+      hasEvaluationMarker(score) && retainedScore.trim().isNotEmpty
+      ? retainedScore
+      : score;
 
   /// 课程身份：学期 + 课程号（课程号缺失时退回课程名）。
   ///
@@ -87,6 +100,7 @@ class ScoreEntry {
       teacher: teacher,
       recordCount: count,
       recordId: recordId,
+      retainedScore: retainedScore,
     );
   }
 
@@ -106,6 +120,27 @@ class ScoreEntry {
       teacher: teacher,
       recordCount: recordCount,
       recordId: id,
+      retainedScore: retainedScore,
+    );
+  }
+
+  /// 保留最后一次非评教成绩，供成绩页在“成绩请评教”期间继续显示。
+  ScoreEntry withRetainedScore(String value) {
+    return ScoreEntry(
+      semester: semester,
+      courseCode: courseCode,
+      courseName: courseName,
+      score: score,
+      scoreFlag: scoreFlag,
+      credit: credit,
+      totalHours: totalHours,
+      assessmentMethod: assessmentMethod,
+      courseAttribute: courseAttribute,
+      courseNature: courseNature,
+      teacher: teacher,
+      recordCount: recordCount,
+      recordId: recordId,
+      retainedScore: value,
     );
   }
 
@@ -131,6 +166,7 @@ class ScoreEntry {
       teacher: teacher,
       recordCount: recordCount,
       recordId: recordId,
+      retainedScore: retainedScore,
     );
   }
 
@@ -147,6 +183,7 @@ class ScoreEntry {
       'courseAttribute': courseAttribute,
       'courseNature': courseNature,
       'teacher': teacher,
+      if (retainedScore.isNotEmpty) 'retainedScore': retainedScore,
     };
   }
 
@@ -163,13 +200,14 @@ class ScoreEntry {
       courseAttribute: json['courseAttribute']?.toString() ?? '',
       courseNature: json['courseNature']?.toString() ?? '',
       teacher: json['teacher']?.toString() ?? '',
+      retainedScore: json['retainedScore']?.toString() ?? '',
     );
   }
 
   String get subtitle {
     final parts = <String>[
       if (courseCode.isNotEmpty) courseCode,
-      if (score.isNotEmpty) score,
+      if (displayScore.isNotEmpty) displayScore,
     ];
     return parts.join('  |  ');
   }
@@ -255,6 +293,66 @@ class ScoreChange {
   bool get isRemovalOnly => added.isEmpty;
 
   String get title => courseName.isEmpty ? '未命名课程' : courseName;
+}
+
+/// 成绩文本里是否出现教务的评教提示字样。
+///
+/// 本科教务在需要评教时会用“成绩请评教”这类文本占住成绩列；已评后
+/// 也可能出现“已评教”。只认这组字样，普通分数与缺考等状态不会命中。
+bool hasEvaluationMarker(String value) => value.contains('评教');
+
+/// 这次成绩变动是否带出了新的评教提示。
+///
+/// 只检查新增记录：记录被移除可能只是评教完成后换回了正式成绩，不能
+/// 仅凭“旧记录条目里曾出现评教字样”就把用户带到评教页。
+bool scoreChangeHasEvaluationPrompt(ScoreChange change) {
+  return change.added.any(
+    (entry) =>
+        hasEvaluationMarker(entry.score) ||
+        hasEvaluationMarker(entry.scoreFlag),
+  );
+}
+
+bool scoreChangesHaveEvaluationPrompt(Iterable<ScoreChange> changes) {
+  return changes.any(scoreChangeHasEvaluationPrompt);
+}
+
+/// 把上一次的原始成绩带到新的“请评教”占位记录上。
+///
+/// 只改展示用的 [ScoreEntry.retainedScore]；新记录恢复为正式成绩时原样返回。
+List<ScoreEntry> carryRetainedScores(
+  Iterable<ScoreEntry> latest,
+  Iterable<ScoreEntry> previous,
+) {
+  final byGroup = <String, List<ScoreEntry>>{};
+  for (final entry in previous) {
+    byGroup.putIfAbsent(entry.groupKey, () => <ScoreEntry>[]).add(entry);
+  }
+  return [
+    for (final entry in latest)
+      _carryRetainedScore(entry, byGroup[entry.groupKey] ?? const []),
+  ];
+}
+
+ScoreEntry _carryRetainedScore(ScoreEntry entry, List<ScoreEntry> previous) {
+  if (!hasEvaluationMarker(entry.score)) return entry;
+  var retained = '';
+  double? retainedNumber;
+  for (final old in previous) {
+    final text = old.displayScore.trim();
+    if (text.isEmpty || hasEvaluationMarker(text)) continue;
+    final value = parseScoreNumber(text);
+    if (value != null) {
+      if (retainedNumber == null || value > retainedNumber) {
+        retainedNumber = value;
+        retained = text;
+      }
+    } else if (retained.isEmpty) {
+      retained = text;
+    }
+  }
+  if (retained.isEmpty) return entry;
+  return entry.withRetainedScore(retained);
 }
 
 /// 把同一学期、同一课程的多条成绩记录合并成一条展示用条目。

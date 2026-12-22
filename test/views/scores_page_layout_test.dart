@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/app/app_scope.dart';
 import 'package:njust_schedule/models/cet_score_entry.dart';
 import 'package:njust_schedule/models/score_entry.dart';
+import 'package:njust_schedule/repositories/evaluation_completion_store.dart';
 import 'package:njust_schedule/repositories/scores_repository.dart';
 import 'package:njust_schedule/services/preferences_service.dart';
 import 'package:njust_schedule/views/scores_page.dart';
@@ -74,9 +75,7 @@ void main() {
     expect(find.textContaining('平均分'), findsNWidgets(2));
     expect(find.textContaining('GPA'), findsNWidgets(2));
 
-    final panelTopBefore = tester
-        .getTopLeft(find.text('已勾选课程统计'))
-        .dy;
+    final panelTopBefore = tester.getTopLeft(find.text('已勾选课程统计')).dy;
     final cetTopBefore = tester.getTopLeft(find.text('四六级成绩')).dy;
     expect(cetTopBefore, greaterThan(panelTopBefore));
 
@@ -93,6 +92,139 @@ void main() {
       // 滚出视口同样说明它随内容滚动。
       expect(cetFinder, findsNothing);
     }
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    dependencies.dispose();
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('成绩显示评教字样时只在该课程行给出评教入口', (tester) async {
+    tester.view.physicalSize = const Size(390, 844) * 2;
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+
+    final entries = [
+      const ScoreEntry(
+        semester: '2026-2027-1',
+        courseCode: '06039901',
+        courseName: 'Python程序设计',
+        score: '成绩请评教',
+        scoreFlag: '',
+        credit: '2',
+        totalHours: '32',
+        assessmentMethod: '',
+        courseAttribute: '',
+        courseNature: '',
+        retainedScore: '93',
+      ),
+      const ScoreEntry(
+        semester: '2026-2027-1',
+        courseCode: '36100002',
+        courseName: '形势与政策(1)',
+        score: '99',
+        scoreFlag: '',
+        credit: '1',
+        totalHours: '16',
+        assessmentMethod: '',
+        courseAttribute: '',
+        courseNature: '',
+      ),
+    ];
+    final storage = _MemoryStorage();
+    await storage.setString(
+      LocalScoresRepository.storageKey,
+      jsonEncode(entries.map((entry) => entry.toJson()).toList()),
+    );
+    await storage.setBool('scores_disclaimer_accepted_v1', true);
+    final dependencies = AppDependencies(storage: storage);
+    await dependencies.scoresRepository.restore();
+
+    await tester.pumpWidget(
+      AppScope(
+        dependencies: dependencies,
+        child: const MaterialApp(home: ScoresPage()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.tap(find.text('2026-2027-1'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('教务处要求每学期结课后，学生必须完成评教评课才可查看成绩'), findsOneWidget);
+    expect(find.text('成绩请评教'), findsNothing);
+    expect(find.text('93'), findsOneWidget);
+    expect(find.textContaining('请评教'), findsWidgets);
+    expect(find.text('去评教'), findsNWidgets(2));
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    dependencies.dispose();
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('已确认评教的占位课程显示待公布并隐藏去评教', (tester) async {
+    tester.view.physicalSize = const Size(390, 844) * 2;
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+
+    final entries = [
+      const ScoreEntry(
+        semester: '2026-2027-1',
+        courseCode: '06039901',
+        courseName: 'Python程序设计',
+        score: '成绩请评教',
+        scoreFlag: '',
+        credit: '2',
+        totalHours: '32',
+        assessmentMethod: '',
+        courseAttribute: '',
+        courseNature: '',
+        retainedScore: '93',
+      ),
+      const ScoreEntry(
+        semester: '2026-2027-1',
+        courseCode: '36100002',
+        courseName: '形势与政策(1)',
+        score: '99',
+        scoreFlag: '',
+        credit: '1',
+        totalHours: '16',
+        assessmentMethod: '',
+        courseAttribute: '',
+        courseNature: '',
+      ),
+    ];
+    final storage = _MemoryStorage();
+    await storage.setString(
+      LocalScoresRepository.storageKey,
+      jsonEncode(entries.map((entry) => entry.toJson()).toList()),
+    );
+    await storage.setString('last_login_student_id', '2024001');
+    await storage.setString(
+      EvaluationCompletionStore.storageKey,
+      jsonEncode({
+        '2024001': ['code:06039901'],
+      }),
+    );
+    await storage.setBool('scores_disclaimer_accepted_v1', true);
+    final dependencies = AppDependencies(storage: storage);
+    await dependencies.account.restore();
+    await dependencies.scoresRepository.restore();
+
+    await tester.pumpWidget(
+      AppScope(
+        dependencies: dependencies,
+        child: const MaterialApp(home: ScoresPage()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.tap(find.text('2026-2027-1'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('已评教，成绩待公布'), findsOneWidget);
+    expect(find.textContaining('请评教'), findsNothing);
+    expect(find.text('去评教'), findsNothing);
+    expect(find.text('93'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
     dependencies.dispose();

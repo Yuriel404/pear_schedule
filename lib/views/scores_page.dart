@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../app/app_colors.dart';
 import '../app/app_dimens.dart';
 import '../app/app_scope.dart';
+import '../app/evaluation_navigation.dart';
 import '../widgets/app_refresh_view.dart';
 import '../data/exam_score_disclaimer.dart';
 import '../widgets/app_page_body.dart';
@@ -55,6 +56,7 @@ class _ScoresPageState extends State<ScoresPage> {
         ),
       );
       unawaited(_backfillPastSemesterTeachers());
+      unawaited(viewModel.refreshEvaluationPlaceholderIfNeeded());
     });
   }
 
@@ -345,6 +347,14 @@ class _ScoresPageState extends State<ScoresPage> {
             ),
           ),
         ],
+        if (viewModel.displayScores.any(
+          (entry) =>
+              viewModel.isEvaluationPlaceholder(entry) &&
+              !viewModel.isEvaluationCompleted(entry),
+        )) ...[
+          const _EvaluationRequirementNotice(),
+          const SizedBox(height: 14),
+        ],
         if (!viewModel.isGraduateAccount) ...[
           // 只固定「已勾选课程统计」；四六级成绩放在下面的滚动列表顶部，
           // 跟随学期卡片一起滚动。
@@ -576,7 +586,17 @@ class _ScoreRow extends StatelessWidget {
     // 反过来，新学期的及格那条也要说明它是重修来的：它出现的学期往往不是
     // 这门课正常排课的学期。
     final isRetake = viewModel.isRetakeEntry(entry);
+    final hasEvaluationScoreMarker = hasEvaluationMarker(entry.score);
+    final hasEvaluationEntry =
+        hasEvaluationScoreMarker || hasEvaluationMarker(entry.scoreFlag);
+    final evaluationCompleted =
+        viewModel.isEvaluationPlaceholder(entry) &&
+        viewModel.isEvaluationCompleted(entry);
+    final retainedOriginal =
+        hasEvaluationScoreMarker && entry.retainedScore.trim().isNotEmpty;
+    final evaluationLabel = entry.score.contains('已评教') ? '查看评教' : '去评教';
     final metaItems = <String>[
+      if (evaluationCompleted) '已评教，成绩待公布' else if (retainedOriginal) '请评教',
       if (hasSimulation) (isPending ? '模拟·未保存' : '模拟·已保存'),
       if (retakePass != null)
         '已重修通过 ${retakePass.semester}（${retakePass.score}）',
@@ -666,6 +686,31 @@ class _ScoreRow extends StatelessWidget {
                   ),
                 ),
               ],
+              if (hasEvaluationEntry && !evaluationCompleted) ...[
+                const SizedBox(height: 2),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    onPressed: () => unawaited(openEvaluationOverview(context)),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(0, 44),
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      foregroundColor: AppColors.accentDeep(context),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.rate_review_outlined, size: 16),
+                        const SizedBox(width: 4),
+                        Text(evaluationLabel),
+                        const SizedBox(width: 2),
+                        const Icon(Icons.chevron_right_rounded, size: 16),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -706,6 +751,55 @@ class _ScoreRow extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+}
+
+class _EvaluationRequirementNotice extends StatelessWidget {
+  const _EvaluationRequirementNotice();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
+      decoration: BoxDecoration(
+        color: AppColors.cardSoft(context),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.divider(context)),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.info_outline_rounded,
+            size: 18,
+            color: AppColors.accentDeep(context),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              '教务处要求每学期结课后，学生必须完成评教评课才可查看成绩',
+              style: TextStyle(
+                fontSize: 13,
+                height: 1.4,
+                fontWeight: FontWeight.w500,
+                color: AppColors.textSecondary(context),
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          TextButton(
+            onPressed: () => unawaited(openEvaluationOverview(context)),
+            style: TextButton.styleFrom(
+              minimumSize: const Size(0, 44),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              foregroundColor: AppColors.accentDeep(context),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: const Text('去评教'),
+          ),
+        ],
+      ),
     );
   }
 }

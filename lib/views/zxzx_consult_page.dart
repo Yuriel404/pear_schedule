@@ -1027,40 +1027,46 @@ class _ZxzxConsultDetailPageState extends State<ZxzxConsultDetailPage> {
               message: _error!,
               action: TextButton(onPressed: _load, child: const Text('重试')),
             )
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-              children: [
-                ConsultMetaHeader(item: _detail!.item, compact: false),
-                const SizedBox(height: 10),
-                Text(
-                  _detail!.item.displayTitle,
-                  style: TextStyle(
-                    fontSize: 19,
-                    fontWeight: FontWeight.w700,
-                    color: titleColor,
-                    height: 1.35,
+          : SelectionArea(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+                children: [
+                  ConsultMetaHeader(item: _detail!.item, compact: false),
+                  const SizedBox(height: 10),
+                  Text(
+                    _detail!.item.displayTitle,
+                    style: TextStyle(
+                      fontSize: 19,
+                      fontWeight: FontWeight.w700,
+                      color: titleColor,
+                      height: 1.35,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 12),
-                _QuestionCard(
-                  detail: _detail!,
-                  imageFuture: kIsWeb
-                      ? Future.value(const <Uint8List?>[])
-                      : _viewModel.originalImagesOf(_detail!.item.imageToken),
-                  imageUrlsFuture: kIsWeb
-                      ? _viewModel.directImageUrlsOf(_detail!.item.imageToken)
-                      : null,
-                ),
-                for (var index = 0; index < _detail!.replies.length; index += 1)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: _ReplyCard(reply: _detail!.replies[index]),
-                  ),
-                if (_detail!.replies.isEmpty) ...[
                   const SizedBox(height: 12),
-                  _buildEmptyReplySection(context),
+                  _QuestionCard(
+                    detail: _detail!,
+                    imageFuture: kIsWeb
+                        ? Future.value(const <Uint8List?>[])
+                        : _viewModel.originalImagesOf(_detail!.item.imageToken),
+                    imageUrlsFuture: kIsWeb
+                        ? _viewModel.directImageUrlsOf(_detail!.item.imageToken)
+                        : null,
+                  ),
+                  for (
+                    var index = 0;
+                    index < _detail!.replies.length;
+                    index += 1
+                  )
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: _ReplyCard(reply: _detail!.replies[index]),
+                    ),
+                  if (_detail!.replies.isEmpty) ...[
+                    const SizedBox(height: 12),
+                    _buildEmptyReplySection(context),
+                  ],
                 ],
-              ],
+              ),
             ),
     );
   }
@@ -1190,7 +1196,7 @@ class _QuestionCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 8),
-          SelectableText(
+          Text(
             detail.item.content.isEmpty ? '（没有正文）' : detail.item.content,
             style: TextStyle(fontSize: 14, height: 1.65, color: titleColor),
           ),
@@ -1358,7 +1364,7 @@ class _ReplyCard extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 8),
-          SelectableText(
+          Text(
             reply.content,
             style: TextStyle(fontSize: 14, height: 1.65, color: titleColor),
           ),

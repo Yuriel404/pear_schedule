@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/repositories/score_simulation_repository.dart';
 import 'package:njust_schedule/services/preferences_service.dart';
@@ -149,6 +151,68 @@ void main() {
     final fresh = LocalScoreSimulationRepository(prefs);
     await fresh.restore();
     expect(fresh.hasAnySimulation, isFalse);
+  });
+
+  test('旧版本模拟键迁移到规范键并清理旧键', () async {
+    const legacy = '2026-2027-1|name:体育（Ⅲ）-橄榄球';
+    const canonical = '2026-2027-1|name:体育（Ⅲ）';
+    await prefs.setString(
+      ScoreSimulationRepository.storageKey,
+      jsonEncode({legacy: '95'}),
+    );
+    await repo.restore();
+    await repo.migrateLegacyKeys({
+      canonical: [legacy],
+    });
+    expect(repo.scoreFor(canonical), '95');
+    expect(repo.scoreFor(legacy), isNull);
+
+    final fresh = LocalScoreSimulationRepository(prefs);
+    await fresh.restore();
+    expect(fresh.scoreFor(canonical), '95');
+    expect(fresh.scoreFor(legacy), isNull);
+    expect(
+      prefs.getString(ScoreSimulationRepository.storageKey),
+      isNot(contains('橄榄球')),
+    );
+  });
+
+  test('迁移时规范键已有值则保留规范键', () async {
+    const legacy = '2026-2027-1|name:体育（Ⅲ）-橄榄球';
+    const canonical = '2026-2027-1|code:PE01';
+    await prefs.setString(
+      ScoreSimulationRepository.storageKey,
+      jsonEncode({canonical: '80', legacy: '95'}),
+    );
+    await repo.restore();
+    await repo.migrateLegacyKeys({
+      canonical: [legacy],
+    });
+    expect(repo.scoreFor(canonical), '80');
+    expect(repo.scoreFor(legacy), isNull);
+  });
+
+  test('规范键有未保存编辑时先跳过迁移，保存后再收敛', () async {
+    const legacy = '2026-2027-1|name:体育（Ⅲ）-橄榄球';
+    const canonical = '2026-2027-1|code:PE01';
+    await prefs.setString(
+      ScoreSimulationRepository.storageKey,
+      jsonEncode({legacy: '95'}),
+    );
+    await repo.restore();
+    repo.setScore(canonical, '99');
+    await repo.migrateLegacyKeys({
+      canonical: [legacy],
+    });
+    expect(repo.scoreFor(canonical), '99');
+    expect(repo.scoreFor(legacy), '95');
+
+    await repo.save();
+    await repo.migrateLegacyKeys({
+      canonical: [legacy],
+    });
+    expect(repo.scoreFor(canonical), '99');
+    expect(repo.scoreFor(legacy), isNull);
   });
 
   test('空串视为撤销', () async {

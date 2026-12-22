@@ -30,6 +30,7 @@ import '../services/oauth_navigation.dart';
 import '../services/web_proxy_failure_hint.dart';
 import '../viewmodels/login_view_model.dart';
 import '../viewmodels/notice_view_model.dart';
+import '../widgets/account_login_status.dart';
 import '../widgets/account_switcher_sheet.dart';
 import '../widgets/animated_ellipsis.dart';
 import '../widgets/app_confirm_dialog.dart';
@@ -357,6 +358,10 @@ class _LoginCardState extends State<LoginCard> {
       return;
     }
     final wasLoggedIn = viewModel.isLoggedIn;
+    // 切换账号与从账号列表直接登录都会走同一条「退出当前会话再登录」链路：
+    // 前者整页提示正在切换，后者是第一次登录，提示文案要跟着身份状态走。
+    _switchingAccountTitle = wasLoggedIn ? '正在切换账号' : '正在登录';
+    _switchingAccountTarget = account;
     final ok = await viewModel.switchAccount(account.studentId);
     if (!mounted) return;
     AppToast.show(
@@ -417,6 +422,10 @@ class _LoginCardState extends State<LoginCard> {
   /// 账号」或点中无密码账号时才展开完整表单。
   bool _showLoginForm = false;
   bool _wasLoggedIn = false;
+
+  /// 切换账号 / 从账号列表登录时整页进度提示的文案与目标账号。
+  String _switchingAccountTitle = '正在登录';
+  SavedAccount? _switchingAccountTarget;
 
   bool _didRestoreInputs = false;
   String? _restoredIdentity;
@@ -792,6 +801,16 @@ class _LoginCardState extends State<LoginCard> {
     );
   }
 
+  /// 正在自动登录的账号记录：列表里找不到（例如只剩会话没有保存记录）时为空。
+  SavedAccount? _signingInAccount() {
+    final studentId = viewModel.signingInStudentId;
+    if (studentId == null) return null;
+    for (final account in viewModel.savedAccounts) {
+      if (account.studentId == studentId) return account;
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -806,7 +825,10 @@ class _LoginCardState extends State<LoginCard> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (viewModel.switchingAccount)
-              const _SwitchingAccountNotice()
+              _SwitchingAccountNotice(
+                title: _switchingAccountTitle,
+                account: _switchingAccountTarget,
+              )
             else if (viewModel.isLoggedIn)
               _LoggedInPanel(
                 username: viewModel.savedUsername ?? '',
@@ -837,6 +859,12 @@ class _LoginCardState extends State<LoginCard> {
                 children: [
                   if (viewModel.savedAccounts.isNotEmpty &&
                       !_showLoginForm) ...[
+                    // 自动登录（冷启动续期、静默重登）期间列表仍在，但必须在
+                    // 最上方给出可见的登录进度，否则界面看起来像停在选账号。
+                    if (viewModel.isLoading) ...[
+                      AccountLoginStatus(account: _signingInAccount()),
+                      const SizedBox(height: 12),
+                    ],
                     _SavedAccountsInline(
                       accounts: viewModel.savedAccounts,
                       busy: viewModel.isLoading,
@@ -1173,29 +1201,50 @@ class _LoginCardState extends State<LoginCard> {
 /// 切换本质上是「退出当前会话 → 用保存的凭据重新登录」，期间登录态会短暂
 /// 变成未登录；这里用进度提示占住页面，避免闪回登录表单。
 class _SwitchingAccountNotice extends StatelessWidget {
-  const _SwitchingAccountNotice();
+  const _SwitchingAccountNotice({required this.title, required this.account});
+
+  final String title;
+  final SavedAccount? account;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 56),
-      child: Column(
-        children: [
-          const SizedBox(
-            width: 28,
-            height: 28,
-            child: CircularProgressIndicator(strokeWidth: 2.5),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            '正在切换账号…',
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-              color: AppColors.textPrimary(context),
+    final identity = AccountLoginStatus.identityOf(account);
+    final textPrimary = AppColors.textPrimary(context);
+    return Semantics(
+      liveRegion: true,
+      container: true,
+      label: identity.isEmpty ? title : '$title $identity',
+      excludeSemantics: true,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 56),
+        child: Column(
+          children: [
+            const SizedBox(
+              width: 28,
+              height: 28,
+              child: CircularProgressIndicator(strokeWidth: 2.5),
             ),
-          ),
-        ],
+            const SizedBox(height: 16),
+            AnimatedEllipsis(
+              text: title,
+              style: AppType.body.copyWith(
+                fontWeight: FontWeight.w600,
+                color: textPrimary,
+              ),
+            ),
+            if (identity.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                identity,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppType.secondary.copyWith(
+                  color: AppColors.textSecondary(context),
+                ),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }

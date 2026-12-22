@@ -51,6 +51,14 @@ abstract class ScoreSimulationRepository extends Repository {
   /// 清空全部模拟（含已保存的），并落盘。
   Future<void> clearAll();
 
+  /// 把旧版本留下的模拟键并入规范键，并清理旧键。
+  ///
+  /// [aliasKeysByCanonical] 的 value 按优先级排列。规范键已有值时保留规范键；
+  /// 本次运行里规范键有未保存编辑（含撤销墓碑）时跳过，等保存流程处理。
+  Future<void> migrateLegacyKeys(
+    Map<String, List<String>> aliasKeysByCanonical,
+  );
+
   /// 启动时读取已保存层。
   Future<void> restore();
 }
@@ -162,6 +170,46 @@ class LocalScoreSimulationRepository extends ScoreSimulationRepository {
   }
 
   @override
+  Future<void> migrateLegacyKeys(
+    Map<String, List<String>> aliasKeysByCanonical,
+  ) async {
+    if (aliasKeysByCanonical.isEmpty || _saved.isEmpty) return;
+    final next = Map<String, String>.of(_saved);
+    var changed = false;
+    for (final group in aliasKeysByCanonical.entries) {
+      final canonical = group.key;
+      if (canonical.isEmpty || _pending.containsKey(canonical)) continue;
+      final aliases = group.value
+          .where(
+            (alias) =>
+                alias.isNotEmpty &&
+                alias != canonical &&
+                !_pending.containsKey(alias) &&
+                _saved.containsKey(alias),
+          )
+          .toList(growable: false);
+      if (aliases.isEmpty) continue;
+      if (!next.containsKey(canonical)) {
+        for (final alias in aliases) {
+          final value = next[alias];
+          if (value == null) continue;
+          next[canonical] = value;
+          break;
+        }
+      }
+      for (final alias in aliases) {
+        if (next.remove(alias) != null) changed = true;
+      }
+    }
+    if (!changed) return;
+    await _persistSaved(next);
+    _saved
+      ..clear()
+      ..addAll(next);
+    notifyListeners();
+  }
+
+  @override
   Future<void> restore() async {
     _pending.clear();
     _saved
@@ -170,14 +218,16 @@ class LocalScoreSimulationRepository extends ScoreSimulationRepository {
     notifyListeners();
   }
 
-  Future<void> _persist() async {
+  Future<void> _persist() => _persistSaved(_saved);
+
+  Future<void> _persistSaved(Map<String, String> saved) async {
     if (_demoSession?.active ?? false) return;
     final prefs = await _storage.open();
     final key = _storageKey;
-    if (_saved.isEmpty) {
+    if (saved.isEmpty) {
       await prefs.remove(key);
     } else {
-      await prefs.setString(key, jsonEncode(_saved));
+      await prefs.setString(key, jsonEncode(saved));
     }
   }
 

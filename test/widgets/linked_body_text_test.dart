@@ -29,9 +29,11 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: LinkedBodyText(
-            '报名见 https://njust.91job.org.cn/sub-station/detail 查看',
-            onLinkTap: (uri) => opened = uri,
+          body: SelectionArea(
+            child: LinkedBodyText(
+              '报名见 https://njust.91job.org.cn/sub-station/detail 查看',
+              onLinkTap: (uri) => opened = uri,
+            ),
           ),
         ),
       ),

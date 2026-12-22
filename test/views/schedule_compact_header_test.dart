@@ -1,10 +1,29 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/app/app_scope.dart';
 import 'package:njust_schedule/data/agenda_database.dart';
+import 'package:njust_schedule/services/njust_jwc_service.dart';
 import 'package:njust_schedule/services/preferences_service.dart';
 import 'package:njust_schedule/views/schedule_page.dart';
+
+/// 登录请求停在这里不返回，用来观察登录进行中的课表抬头。
+class _BlockingLoginService extends NjustJwcService {
+  final Completer<bool> gate = Completer<bool>();
+
+  @override
+  Future<bool> login({
+    required String username,
+    required String password,
+    String captcha = '',
+    required bool isGraduateAccount,
+    bool continueSingleSession = false,
+    bool forceFreshAuth = false,
+  }) => gate.future;
+}
 
 class _MemoryStorage implements PreferencesService {
   final Map<String, Object?> values = {};
@@ -91,6 +110,70 @@ void main() {
     final buttonRect = tester.getRect(button);
     expect(buttonRect.left, closeTo(heroRect.left, 0.6));
     expect(buttonRect.right, closeTo(heroRect.right, 0.6));
+  });
+
+  testWidgets('自动登录期间抬头显示同步中，不显示本地自定义课表', (tester) async {
+    tester.view.physicalSize = const Size(360, 800) * 3;
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    const studentId = '923106840101';
+    final storage = _MemoryStorage()
+      ..values['saved_username'] = studentId
+      ..values['custom_courses'] = jsonEncode([
+        {
+          'id': 'custom-test-1',
+          'source': 'custom',
+          'title': '测试课程',
+          'location': '教一',
+          'teacher': '',
+          'dayIndex': 0,
+          'startSection': 0,
+          'sectionCount': 2,
+          'color': 0xFF9A8AE6,
+          'activeWeeks': [for (var week = 1; week <= 25; week++) week],
+        },
+      ]);
+    final api = _BlockingLoginService();
+    final dependencies = AppDependencies(
+      storage: storage,
+      api: api,
+      agendaDatabase: AgendaDatabase(NativeDatabase.memory()),
+    );
+    addTearDown(dependencies.dispose);
+    await dependencies.settingsRepository.restore();
+    await dependencies.scheduleRepository.restore();
+    await dependencies.agenda.ready;
+    await tester.pumpWidget(
+      AppScope(
+        dependencies: dependencies,
+        child: const MaterialApp(home: Scaffold(body: SchedulePage())),
+      ),
+    );
+    await tester.pump();
+
+    final pending = dependencies.account.login(
+      username: studentId,
+      password: 'pw',
+      isGraduateAccount: false,
+    );
+    for (var i = 0; i < 20 && find.text('同步中…').evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    expect(find.text('同步中…'), findsOneWidget);
+    expect(find.text('本地自定义课表'), findsNothing);
+
+    // 登录未完成时，自定义课程仍然保留在本地，只是抬头不再宣称当前是本地课表。
+    expect(find.text('测试课程'), findsWidgets);
+
+    api.gate.complete(false);
+    await pending;
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(find.text('本地自定义课表'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('学期与姓名左对齐，姓名学号整块可点', (tester) async {
