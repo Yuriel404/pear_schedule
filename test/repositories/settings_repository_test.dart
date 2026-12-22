@@ -121,6 +121,21 @@ void main() {
     expect(storage.values['show_student_name_in_schedule'], isFalse);
   });
 
+  test('极简课表抬头默认关闭，开启后可持久化', () async {
+    final storage = _MemoryStorage();
+    final settings = LocalSettingsRepository(storage, ImagePickerService());
+    await settings.restore();
+
+    expect(settings.scheduleMinimalHeaderEnabled, isFalse);
+    await settings.setScheduleMinimalHeaderEnabled(true);
+    expect(settings.scheduleMinimalHeaderEnabled, isTrue);
+
+    final reopened = LocalSettingsRepository(storage, ImagePickerService());
+    await reopened.restore();
+    expect(reopened.scheduleMinimalHeaderEnabled, isTrue);
+    expect(storage.values['schedule_minimal_header_enabled'], isTrue);
+  });
+
   test('全新安装：数据收集默认关闭，且需要展示政策弹窗', () async {
     final settings = LocalSettingsRepository(
       _MemoryStorage(),

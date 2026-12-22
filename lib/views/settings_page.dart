@@ -680,6 +680,18 @@ class _SettingsPageState extends State<SettingsPage> {
                                 },
                               ),
                               const SizedBox(height: 16),
+                              _buildSwitchCard(
+                                context,
+                                title: '极简课表抬头',
+                                description: '周次作主标题，学期作辅助；隐藏同步状态和今天按钮',
+                                value: AppScope.of(
+                                  context,
+                                ).settings.scheduleMinimalHeaderEnabled,
+                                onChanged: AppScope.of(
+                                  context,
+                                ).settings.setScheduleMinimalHeaderEnabled,
+                              ),
+                              const SizedBox(height: 16),
                               _buildNavCard(
                                 context,
                                 title: '课表同步',

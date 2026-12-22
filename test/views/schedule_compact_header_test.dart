@@ -90,6 +90,51 @@ Future<AppDependencies> _pumpSchedule(
 }
 
 void main() {
+  testWidgets('极简课表抬头默认关闭，开启后换成无卡片抬头', (tester) async {
+    final dependencies = await _pumpSchedule(
+      tester,
+      const Size(360, 800),
+      seed: {
+        'schedule_minimal_header_enabled': true,
+        'semester_name': '2026-2027-1',
+        'student_name': '张三（2021123456）',
+      },
+    );
+
+    expect(find.byKey(const ValueKey('schedule-compact-hero')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('schedule-minimal-header')),
+      findsOneWidget,
+    );
+    expect(find.text('第 ${dependencies.schedule.selectedWeek} 周'), findsOneWidget);
+    expect(find.text('2026-2027-1'), findsOneWidget);
+    expect(find.text('张三（2021123456）'), findsOneWidget);
+    expect(find.text('今天'), findsNothing);
+    expect(find.text('已同步'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('极简课表抬头的宽屏版本保留视图切换但不显示今天', (tester) async {
+    await _pumpSchedule(
+      tester,
+      const Size(1000, 800),
+      seed: {'schedule_minimal_header_enabled': true},
+    );
+
+    expect(
+      find.byKey(const ValueKey('schedule-minimal-wide-header')),
+      findsOneWidget,
+    );
+    expect(find.text('周'), findsOneWidget);
+    expect(find.text('单日'), findsOneWidget);
+    expect(find.text('整学期'), findsOneWidget);
+    expect(find.text('今天'), findsNothing);
+    expect(find.text('已同步'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('窄屏顶部信息条压到一行，不再占近一屏', (tester) async {
     await _pumpSchedule(tester, const Size(360, 800));
 

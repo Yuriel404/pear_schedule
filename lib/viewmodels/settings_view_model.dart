@@ -96,6 +96,10 @@ class SettingsViewModel extends ViewModel {
   bool get showStudentNameInSchedule => _settings.showStudentNameInSchedule;
   Future<void> Function(bool) get setShowStudentNameInSchedule =>
       _settings.setShowStudentNameInSchedule;
+  bool get scheduleMinimalHeaderEnabled =>
+      _settings.scheduleMinimalHeaderEnabled;
+  Future<void> Function(bool) get setScheduleMinimalHeaderEnabled =>
+      _settings.setScheduleMinimalHeaderEnabled;
   bool get showBuildingHintInDetail => _settings.showBuildingHintInDetail;
 
   /// 重叠课程详情面板的上下顺序存档（组合指纹 → 课程身份键顺序）。

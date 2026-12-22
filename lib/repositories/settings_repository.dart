@@ -389,6 +389,12 @@ abstract class SettingsRepository extends Repository {
   /// 可在设置 → 课表显示中重新打开。
   bool get showStudentNameInSchedule;
 
+  /// 课表页是否使用无卡片极简抬头。
+  ///
+  /// 默认关闭。开启后周次作为主标题、学期作为辅助信息，并隐藏同步状态与
+  /// 「今天」按钮；旧抬头保留给默认设置。
+  bool get scheduleMinimalHeaderEnabled;
+
   /// 校内服务使用哪条网络通道。
   ///
   /// 默认直连。学校把某些系统限制为仅校园网可达时，用户可切到「仅 WebVPN」，
@@ -441,6 +447,7 @@ abstract class SettingsRepository extends Repository {
   Future<void> setShowAllScoreRecords(bool value);
   Future<void> setHideJiangyinInSchedule(bool value);
   Future<void> setShowStudentNameInSchedule(bool value);
+  Future<void> setScheduleMinimalHeaderEnabled(bool value);
   Future<void> setShowBuildingHintInDetail(bool value);
   Future<void> setHalfWidthBracketsInSchedule(bool value);
   Future<void> setUseCourseAbbreviations(bool value);
@@ -784,6 +791,9 @@ class LocalSettingsRepository extends SettingsRepository {
   bool get showStudentNameInSchedule => _showStudentNameInSchedule;
 
   @override
+  bool get scheduleMinimalHeaderEnabled => _scheduleMinimalHeaderEnabled;
+
+  @override
   NetworkChannel get networkChannel => _networkChannel;
 
   @override
@@ -921,6 +931,7 @@ class LocalSettingsRepository extends SettingsRepository {
   bool _showAllScoreRecords = false;
   bool _hideJiangyinInSchedule = false;
   bool _showStudentNameInSchedule = true;
+  bool _scheduleMinimalHeaderEnabled = false;
   NetworkChannel _networkChannel = NetworkChannel.direct;
   bool _showBuildingHintInDetail = true;
   bool _halfWidthBracketsInSchedule = false;
@@ -1100,6 +1111,8 @@ class LocalSettingsRepository extends SettingsRepository {
         prefs.getBool(_hideJiangyinInScheduleKey) ?? false;
     _showStudentNameInSchedule =
         prefs.getBool(_showStudentNameInScheduleKey) ?? true;
+    _scheduleMinimalHeaderEnabled =
+        prefs.getBool(_scheduleMinimalHeaderEnabledKey) ?? false;
     _networkChannel = NetworkChannel.fromStorage(
       prefs.getString(_networkChannelKey),
     );
@@ -1475,6 +1488,8 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _showAllScoreRecordsKey = 'score_show_all_records';
   static const _hideJiangyinInScheduleKey = 'hide_jiangyin_in_schedule';
   static const _showStudentNameInScheduleKey = 'show_student_name_in_schedule';
+  static const _scheduleMinimalHeaderEnabledKey =
+      'schedule_minimal_header_enabled';
   static const _networkChannelKey = 'network_channel';
   static const _showBuildingHintInDetailKey = 'show_building_hint_in_detail';
   static const _halfWidthBracketsInScheduleKey =
@@ -2321,6 +2336,16 @@ class LocalSettingsRepository extends SettingsRepository {
 
     final prefs = await _storage.open();
     await prefs.setBool(_showStudentNameInScheduleKey, value);
+  }
+
+  @override
+  Future<void> setScheduleMinimalHeaderEnabled(bool value) async {
+    if (_scheduleMinimalHeaderEnabled == value) return;
+    _scheduleMinimalHeaderEnabled = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_scheduleMinimalHeaderEnabledKey, value);
   }
 
   @override

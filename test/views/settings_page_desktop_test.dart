@@ -136,6 +136,37 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('课表显示里可以开关“极简课表抬头”', (tester) async {
+    final dependencies = await pumpSettings(
+      tester,
+      size: const Size(1000, 900),
+    );
+
+    final title = find.text('极简课表抬头');
+    expect(title, findsOneWidget);
+    final switchFinder = find.descendant(
+      of: find.byWidgetPredicate(
+        (widget) =>
+            widget is Semantics && widget.properties.label == '极简课表抬头',
+      ),
+      matching: find.byType(Switch),
+    );
+    expect(switchFinder, findsOneWidget);
+    await tester.ensureVisible(switchFinder);
+    await tester.pumpAndSettle();
+    expect(tester.widget<Switch>(switchFinder).value, isFalse);
+
+    await tester.tap(switchFinder);
+    await tester.pumpAndSettle();
+    expect(dependencies.settingsRepository.scheduleMinimalHeaderEnabled, isTrue);
+    expect(tester.widget<Switch>(switchFinder).value, isTrue);
+    expect(tester.takeException(), isNull);
+
+    // 设置变更会触发桌面组件/周次提醒的防抖刷新，走完定时器再结束。
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('课表显示里可以关闭“显示姓名学号”', (tester) async {
     final dependencies = await pumpSettings(
       tester,

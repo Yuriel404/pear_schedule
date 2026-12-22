@@ -94,9 +94,8 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
   /// 宽屏右侧上下文面板是否展开。
   bool _contextPanelVisible = true;
 
-  /// 周次选择条的锚定浮层：贴在顶部横条下方，不占页面布局。
-  final OverlayPortalController _weekPickerController =
-      OverlayPortalController();
+  /// 周次选择浮层的锚点：用顶部横条的实际矩形定位浮层。
+  final GlobalKey _weekPickerAnchorKey = GlobalKey();
   bool _weekPickerOpen = false;
 
   /// 当前选中的课程（右侧面板显示课程详情）；为空时显示今日概览。
@@ -778,24 +777,6 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
     );
   }
 
-  /// 回到今天：单日视图跳日期，周视图跳当前周，整学期不需要这个动作。
-  void _jumpToToday() {
-    final mode = _scheduleViewMode;
-    if (mode == ScheduleViewMode.semester) return;
-    final agenda = AppScope.of(context).agenda;
-    _selectedCourse = null;
-    if (mode == ScheduleViewMode.day) {
-      viewModel.jumpToCurrentWeek();
-      agenda.goToToday();
-      AppScope.of(context).diagnostics.addAction('回到今天', detail: '单日视图');
-      HapticFeedback.selectionClick();
-      return;
-    }
-    HapticFeedback.selectionClick();
-    viewModel.jumpToCurrentWeek();
-    AppScope.of(context).diagnostics.addAction('回到本周');
-  }
-
   /// 窄屏顶部信息条。
   ///
   /// 原来的抬头卡片把学期/姓名、周次、更多排成两行，加上 40 的图标命中区，
@@ -807,8 +788,6 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
     required bool compact,
     required bool showLoginHint,
     required bool hasCachedOnlineSchedule,
-    required bool showBackToCurrentWeek,
-    required VoidCallback onBackToCurrentWeek,
   }) {
     final scope = AppScope.of(context);
     final settings = scope.settings;
@@ -912,14 +891,6 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
               ],
             ),
           ),
-          if (showBackToCurrentWeek) ...[
-            const SizedBox(width: 4),
-            _BackToCurrentWeekChip(
-              compact: true,
-              onTap: onBackToCurrentWeek,
-              currentWeek: viewModel.currentWeek,
-            ),
-          ],
           const SizedBox(width: 4),
           Opacity(
             opacity: weekLocked ? 0.55 : 1,
@@ -929,7 +900,7 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                 compact: true,
                 value: viewModel.selectedWeek,
                 currentWeek: viewModel.currentWeek,
-                onTap: showLoginHint ? null : _toggleWeekPicker,
+                onTap: showLoginHint ? null : _openWeekPicker,
               ),
             ),
           ),
@@ -980,13 +951,6 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
       }
     }
     final weekLocked = viewModel.showWholeSemester || _dayMode;
-    // 非本周时按钮改成「回本周」：按钮说的是动作，避免被读成「当前就是本周」。
-    // 周次本身另有「非本周」状态标注，二者分工不混。
-    final currentWeek = viewModel.currentWeek;
-    final offCurrentWeek =
-        !_dayMode &&
-        currentWeek != null &&
-        currentWeek != viewModel.selectedWeek;
     return ScheduleTopToolbar(
       title: title,
       titleLeading: viewModel.isSigningIn
@@ -1023,33 +987,10 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
             foreground: AppColors.textPrimary(context),
             value: viewModel.selectedWeek,
             currentWeek: viewModel.currentWeek,
-            onTap: showLoginHint ? null : _toggleWeekPicker,
+            onTap: showLoginHint ? null : _openWeekPicker,
           ),
         ),
       ),
-      todayButton: viewModel.showWholeSemester
-          ? const SizedBox.shrink()
-          : Tooltip(
-              message: _dayMode
-                  ? '回到今天'
-                  : offCurrentWeek
-                  ? '回到本周（第 $currentWeek 周）'
-                  : '回到本周',
-              child: TextButton(
-                onPressed: _jumpToToday,
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.accentDeep(context),
-                  minimumSize: const Size(0, 32),
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  textStyle: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                child: Text(offCurrentWeek ? '回本周' : '今天'),
-              ),
-            ),
       viewSwitch: ScheduleViewSwitch(
         value: _scheduleViewMode,
         onChanged: _setScheduleView,
@@ -1066,6 +1007,202 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
         peersVisible: settings.visiblePeerIds.isNotEmpty,
         showAgendaButton: settings.scheduleAgendaButtonVisible,
         onSelected: _handleMoreAction,
+      ),
+    );
+  }
+
+  /// 无卡片极简抬头的窄屏布局。
+  ///
+  /// 周次是主标题，学期放在旁边作为辅助信息；保留学生身份入口，不渲染同步
+  /// 状态，也不提供「今天」按钮。自定义背景仍由下方课表卡片承载。
+  Widget _buildMinimalCompactHeader(
+    BuildContext context, {
+    required bool compact,
+    required bool showLoginHint,
+  }) {
+    final scope = AppScope.of(context);
+    final settings = scope.settings;
+    final titleColor = AppColors.textPrimary(context);
+    final secondary = AppColors.textSecondary(context);
+    final semester = viewModel.semesterName?.trim() ?? '';
+    final studentName = viewModel.studentName;
+    final showIdentity =
+        studentName != null && settings.showStudentNameInSchedule;
+    final hidden =
+        !settings.showStudentNameInSchedule || viewModel.hideStudentName;
+    final weekLocked = viewModel.showWholeSemester || _dayMode;
+    final peersVisible = settings.visiblePeerIds.isNotEmpty;
+    return Container(
+      key: const ValueKey('schedule-minimal-header'),
+      constraints: const BoxConstraints(minHeight: 56),
+      padding: EdgeInsets.fromLTRB(compact ? 16 : 20, 6, compact ? 8 : 12, 10),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Opacity(
+                opacity: weekLocked ? 0.55 : 1,
+                child: IgnorePointer(
+                  ignoring: weekLocked,
+                  child: WeekSelector(
+                    compact: true,
+                    prominent: true,
+                    foreground: titleColor,
+                    value: viewModel.selectedWeek,
+                    currentWeek: viewModel.currentWeek,
+                    onTap: showLoginHint ? null : _openWeekPicker,
+                  ),
+                ),
+              ),
+              if (semester.isNotEmpty)
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 8),
+                    child: Text(
+                      semester,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: secondary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        height: 1.2,
+                      ),
+                    ),
+                  ),
+                )
+              else
+                const Spacer(),
+              ScheduleMoreMenuButton(
+                compact: true,
+                foreground: secondary,
+                dayMode: _dayMode,
+                wholeSemester: viewModel.showWholeSemester,
+                oneScreenMode:
+                    settings.scheduleRowHeightMode ==
+                    ScheduleRowHeightMode.even,
+                canToggleStudentName: showIdentity,
+                hideStudentName: hidden,
+                canOverlayPeers: _peers.isNotEmpty,
+                peersVisible: peersVisible,
+                showAgendaButton: settings.scheduleAgendaButtonVisible,
+                onSelected: _handleMoreAction,
+              ),
+            ],
+          ),
+          if (showIdentity)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: _StudentIdentityButton(
+                text: hidden ? _maskValue(studentName) : studentName,
+                color: secondary,
+                textColor: secondary,
+                compact: compact,
+                fontSize: compact ? 12 : 13,
+                hidden: hidden,
+                onTap: _toggleStudentNameVisibility,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// 无卡片极简抬头的宽屏布局。
+  ///
+  /// 周次留在左侧作为主标题，学期与学生身份退到辅助位置；视图切换和右侧
+  /// 面板入口保留，但不再放「今天」。
+  Widget _buildMinimalWideHeader(
+    BuildContext context, {
+    required bool showLoginHint,
+  }) {
+    final scope = AppScope.of(context);
+    final settings = scope.settings;
+    final titleColor = AppColors.textPrimary(context);
+    final secondary = AppColors.textSecondary(context);
+    final semester = viewModel.semesterName?.trim() ?? '';
+    final studentName = viewModel.studentName;
+    final showIdentity =
+        studentName != null && settings.showStudentNameInSchedule;
+    final hidden =
+        !settings.showStudentNameInSchedule || viewModel.hideStudentName;
+    final weekLocked = viewModel.showWholeSemester || _dayMode;
+    final peersVisible = settings.visiblePeerIds.isNotEmpty;
+    return Container(
+      key: const ValueKey('schedule-minimal-wide-header'),
+      height: LayoutMetrics.topBarHeight,
+      padding: const EdgeInsets.only(left: 8, right: 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: Row(
+              children: [
+                Opacity(
+                  opacity: weekLocked ? 0.55 : 1,
+                  child: IgnorePointer(
+                    ignoring: weekLocked,
+                    child: WeekSelector(
+                      compact: true,
+                      prominent: true,
+                      foreground: titleColor,
+                      value: viewModel.selectedWeek,
+                      currentWeek: viewModel.currentWeek,
+                      onTap: showLoginHint ? null : _openWeekPicker,
+                    ),
+                  ),
+                ),
+                if (semester.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 8),
+                    child: Text(
+                      semester,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: secondary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        height: 1.2,
+                      ),
+                    ),
+                  ),
+                if (showIdentity) ...[
+                  const SizedBox(width: 16),
+                  Flexible(
+                    child: _StudentIdentityButton(
+                      text: hidden ? _maskValue(studentName) : studentName,
+                      color: secondary,
+                      textColor: secondary,
+                      compact: false,
+                      fontSize: 12,
+                      hidden: hidden,
+                      onTap: _toggleStudentNameVisibility,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          ScheduleViewSwitch(
+            value: _scheduleViewMode,
+            onChanged: _setScheduleView,
+          ),
+          _buildContextPanelToggle(context),
+          ScheduleMoreMenuButton(
+            dayMode: _dayMode,
+            wholeSemester: viewModel.showWholeSemester,
+            oneScreenMode:
+                settings.scheduleRowHeightMode == ScheduleRowHeightMode.even,
+            canToggleStudentName: showIdentity,
+            hideStudentName: hidden,
+            canOverlayPeers: _peers.isNotEmpty,
+            peersVisible: peersVisible,
+            showAgendaButton: settings.scheduleAgendaButtonVisible,
+            onSelected: _handleMoreAction,
+          ),
+        ],
       ),
     );
   }
@@ -1571,84 +1708,37 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
     AppToast.show(context, message);
   }
 
-  void _toggleWeekPicker() {
-    if (_weekPickerOpen) {
-      _closeWeekPicker();
-      return;
+  /// 在顶部横条下方弹出周次选择浮层。
+  ///
+  /// 浮层按顶部横条的位置和宽度锚定，不参与课表页的布局；打开期间由一个
+  /// 独立的弹层路由承载，因此返回键、Esc、点按或滑动外部都能直接收回。
+  Future<void> _openWeekPicker() async {
+    if (_weekPickerOpen || !mounted) return;
+    final anchorContext = _weekPickerAnchorKey.currentContext;
+    final renderObject = anchorContext?.findRenderObject();
+    if (renderObject is! RenderBox || !renderObject.hasSize) return;
+    final anchorRect =
+        renderObject.localToGlobal(Offset.zero) & renderObject.size;
+    _weekPickerOpen = true;
+    try {
+      await showWeekPicker(
+        context: context,
+        anchorRect: anchorRect,
+        initialWeek: viewModel.selectedWeek,
+        currentWeek: viewModel.currentWeek,
+        minWeek: ScheduleViewModel.minWeek,
+        maxWeek: ScheduleViewModel.maxWeek,
+        onSelected: _selectWeekFromPicker,
+      );
+    } finally {
+      _weekPickerOpen = false;
     }
-    _weekPickerController.show();
-    setState(() => _weekPickerOpen = true);
-  }
-
-  void _closeWeekPicker() {
-    if (!_weekPickerOpen) return;
-    _weekPickerController.hide();
-    if (mounted) setState(() => _weekPickerOpen = false);
   }
 
   void _selectWeekFromPicker(int week) {
     final delta = week - viewModel.selectedWeek;
     if (delta == 0) return;
     _changeWeek(delta);
-  }
-
-  /// 周次横条的锚定浮层。
-  ///
-  /// 用 [OverlayPortal.overlayChildLayoutBuilder] 拿顶部横条在 Overlay 内的
-  /// 实际矩形，浮层贴在它的下边缘；Overlay 不参与 Column 布局，因此弹出
-  /// 与收起都不会推动课表、提示条等任何组件。
-  Widget _buildWeekPickerOverlay(
-    BuildContext overlayContext,
-    OverlayChildLayoutInfo info,
-  ) {
-    final headerRect = MatrixUtils.transformRect(
-      info.childPaintTransform,
-      Offset.zero & info.childSize,
-    );
-    const margin = 4.0;
-    const gap = 6.0;
-    final overlaySize = info.overlaySize;
-    final availableWidth = math.max(0.0, overlaySize.width - margin * 2);
-    final width = math
-        .min(headerRect.width, 420.0)
-        .clamp(0.0, availableWidth)
-        .toDouble();
-    final minLeft = math.min(margin, overlaySize.width - width);
-    final maxLeft = math.max(minLeft, overlaySize.width - width - margin);
-    final rawLeft = headerRect.left + (headerRect.width - width) / 2;
-    final left = rawLeft.clamp(minLeft, maxLeft).toDouble();
-    final top = (headerRect.bottom + gap)
-        .clamp(0.0, math.max(0.0, overlaySize.height - 64.0))
-        .toDouble();
-    return Positioned.fill(
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: _closeWeekPicker,
-            ),
-          ),
-          Positioned(
-            left: left,
-            top: top,
-            width: width,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () {},
-              child: WeekPickerPanel(
-                initialWeek: viewModel.selectedWeek,
-                currentWeek: viewModel.currentWeek,
-                minWeek: ScheduleViewModel.minWeek,
-                maxWeek: ScheduleViewModel.maxWeek,
-                onSelected: _selectWeekFromPicker,
-                onClose: _closeWeekPicker,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
   }
 
   void _changeWeek(int delta) {
@@ -1868,18 +1958,15 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
         return LayoutBuilder(
           builder: (context, constraints) {
             final compact = constraints.maxWidth < 420;
-            final currentWeek = viewModel.currentWeek;
-            final showBackToCurrentWeek =
-                currentWeek != null &&
-                !viewModel.showWholeSemester &&
-                !_dayMode &&
-                currentWeek != viewModel.selectedWeek;
             // 抬头卡片换工具条的判据用**窗口宽度**，不是本页可用宽度：本页宽度
             // 已经扣掉了侧边导航栏，840 的窗口在这里只剩 760，会把这一档判丢。
             // 断点口径统一在 window_size.dart，各页不要自己换算。
             final useWideHeader = WindowWidth.of(
               MediaQuery.sizeOf(context).width,
             ).replacesHeaderWithToolbar;
+            final useMinimalHeader = AppScope.of(
+              context,
+            ).settings.scheduleMinimalHeaderEnabled;
             // 桌面宽窗体：留白略放大到 12，面板圆角从移动端的大圆角收到 16，
             // 用细描边替代托起整块的大阴影。课表仍然铺满可用宽度，不设上限。
             final pagePadding = useWideHeader ? 12.0 : (compact ? 4.0 : 6.0);
@@ -1950,32 +2037,37 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                   // 不再叠加。
                   Padding(
                     padding: EdgeInsets.symmetric(
-                      horizontal: useWideHeader ? 0 : (compact ? 4 : 8),
+                      horizontal: useWideHeader || useMinimalHeader
+                          ? 0
+                          : (compact ? 4 : 8),
                     ),
-                    child: OverlayPortal.overlayChildLayoutBuilder(
-                      controller: _weekPickerController,
-                      overlayChildBuilder: _buildWeekPickerOverlay,
+                    child: KeyedSubtree(
+                      key: _weekPickerAnchorKey,
                       child: useWideHeader
-                          ? _buildWideToolbar(
-                              context,
-                              showLoginHint: showLoginHint,
-                              hasCachedOnlineSchedule: hasCachedOnlineSchedule,
-                            )
-                          : _buildCompactHero(
-                              context,
-                              compact: compact,
-                              showLoginHint: showLoginHint,
-                              hasCachedOnlineSchedule: hasCachedOnlineSchedule,
-                              showBackToCurrentWeek: showBackToCurrentWeek,
-                              onBackToCurrentWeek: () {
-                                HapticFeedback.selectionClick();
-                                viewModel.jumpToCurrentWeek();
-                                AppScope.of(context).diagnostics.addAction(
-                                  '回到本周',
-                                  detail: '第 ${viewModel.currentWeek} 周',
-                                );
-                              },
-                            ),
+                          ? (useMinimalHeader
+                                ? _buildMinimalWideHeader(
+                                    context,
+                                    showLoginHint: showLoginHint,
+                                  )
+                                : _buildWideToolbar(
+                                    context,
+                                    showLoginHint: showLoginHint,
+                                    hasCachedOnlineSchedule:
+                                        hasCachedOnlineSchedule,
+                                  ))
+                          : (useMinimalHeader
+                                ? _buildMinimalCompactHeader(
+                                    context,
+                                    compact: compact,
+                                    showLoginHint: showLoginHint,
+                                  )
+                                : _buildCompactHero(
+                                    context,
+                                    compact: compact,
+                                    showLoginHint: showLoginHint,
+                                    hasCachedOnlineSchedule:
+                                        hasCachedOnlineSchedule,
+                                  )),
                     ),
                   ),
                   if (!viewModel.hasSemesterStartDate)
@@ -2282,67 +2374,6 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
       return '';
     }
     return List.filled(value.length, '*').join();
-  }
-}
-
-/// 非本周时出现在 Hero 上的「回到本周」胶囊。
-///
-/// 双击底部「课表」是快捷方式，但不能是唯一入口：用户翻到第 20 周后，
-/// 界面上必须有一个看得见、点得到的回到本周按钮。视觉高度保持 28，
-/// 外层用 40 的命中区保证手指点得中。
-class _BackToCurrentWeekChip extends StatelessWidget {
-  const _BackToCurrentWeekChip({
-    required this.compact,
-    required this.onTap,
-    this.currentWeek,
-  });
-
-  final bool compact;
-  final VoidCallback onTap;
-  final int? currentWeek;
-
-  @override
-  Widget build(BuildContext context) {
-    final fg = AppColors.heroOnSurface(context);
-    final label = currentWeek == null ? '回到本周' : '回到本周（第 $currentWeek 周）';
-    return Semantics(
-      button: true,
-      label: label,
-      child: Tooltip(
-        message: label,
-        child: Material(
-          color: Colors.black.withValues(alpha: 0.16),
-          borderRadius: BorderRadius.circular(999),
-          child: InkWell(
-            onTap: onTap,
-            borderRadius: BorderRadius.circular(999),
-            child: SizedBox(
-              height: 28,
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 10),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.today_rounded, size: 14, color: fg),
-                    const SizedBox(width: 4),
-                    Text(
-                      // 按钮写动作（回本周），不写状态（本周 / 非本周）：
-                      // 前者一眼知道点下去会去哪，后者只是描述当前在哪。
-                      '回本周',
-                      style: TextStyle(
-                        color: fg,
-                        fontSize: compact ? 11 : 11.5,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
   }
 }
 
