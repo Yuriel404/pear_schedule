@@ -11,7 +11,7 @@ import '../models/mentor_directory.dart';
 import '../repositories/mentor_directory_repository.dart';
 import '../services/mentor_mirror_service.dart';
 import '../widgets/bottom_safe_area.dart';
-import '../widgets/list_skeleton.dart';
+import '../widgets/mentor_loading.dart';
 import '../widgets/mentor_time_note.dart';
 import 'mentor_profile_page.dart';
 import 'mentor_roster_page.dart';
@@ -193,6 +193,10 @@ class _MentorInfoPageState extends State<MentorInfoPage> {
             24 + bottomSafePadding(context),
           ),
           children: [
+            if (_loading && directory != null) ...[
+              const MentorLoading(),
+              const SizedBox(height: 12),
+            ],
             if (directory != null) _buildHeader(directory),
             if (directory != null) ...[
               const SizedBox(height: 12),
@@ -204,7 +208,7 @@ class _MentorInfoPageState extends State<MentorInfoPage> {
             ],
             const SizedBox(height: 12),
             if (directory == null && !_booted)
-              const ListSkeleton(itemCount: 6)
+              const MentorLoading(itemCount: 6)
             else if (searching)
               if (people.isEmpty && visibleColleges.isEmpty)
                 _buildEmptyHint('没有匹配的导师')

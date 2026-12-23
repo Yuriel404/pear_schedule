@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
+import 'app_content_skeleton.dart';
 
 /// 列表首屏加载时的静态骨架。
 ///
@@ -10,30 +11,54 @@ import '../app/app_colors.dart';
 /// 不会明显跳动。
 ///
 /// 颜色取自 ColorScheme 的 onSurfaceVariant 低透明度叠层与卡片语义色，浅色 /
-/// 深色都可用；刻意不做闪烁或渐变动画——等待本身已经够久，再闪会更难受。
+/// 深色都可用；默认不做动画，需要清晰的等待反馈时传 [pulse] 打开呼吸脉冲。
+///
+/// 已有外层滚动视图时传 [inline]：骨架改成普通 [Column]，不再嵌套一层
+/// 纵向 [ListView]（后者在无界高度约束下会触发布局异常）。
 class ListSkeleton extends StatelessWidget {
-  const ListSkeleton({super.key, this.itemCount = 5});
+  const ListSkeleton({
+    super.key,
+    this.itemCount = 5,
+    this.inline = false,
+    this.pulse = false,
+  });
 
   /// 占位卡片数量：铺满常见手机首屏即可，不必和数据条数一致。
   final int itemCount;
 
+  /// 作为外层列表的子项渲染：不创建自己的滚动视图，也不加列表边距。
+  final bool inline;
+
+  /// 是否显示缓慢的呼吸脉冲。系统开启「减少动态效果」时保持静止。
+  final bool pulse;
+
   @override
   Widget build(BuildContext context) {
+    final cards = [
+      for (var index = 0; index < itemCount; index++)
+        _ListSkeletonCard(
+          key: ValueKey('list_skeleton_card_$index'),
+          // 宽度略作变化，避免一整屏完全相同的条块显得机械。
+          narrowTitle: index.isOdd,
+        ),
+    ];
+    final Widget content = inline
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: cards,
+          )
+        : ListView.builder(
+            // RefreshIndicator 需要可滚动的 child；骨架期间也能下拉。
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+            itemCount: itemCount,
+            itemBuilder: (context, index) => cards[index],
+          );
     // 骨架只是装饰：读屏时合成一句「正在加载」，别把每条灰块都念出来。
     return Semantics(
       label: '正在加载',
       child: ExcludeSemantics(
-        child: ListView.builder(
-          // RefreshIndicator 需要可滚动的 child；骨架期间也能下拉。
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-          itemCount: itemCount,
-          itemBuilder: (context, index) => _ListSkeletonCard(
-            key: ValueKey('list_skeleton_card_$index'),
-            // 宽度略作变化，避免一整屏完全相同的条块显得机械。
-            narrowTitle: index.isOdd,
-          ),
-        ),
+        child: pulse ? AppSkeletonPulse(child: content) : content,
       ),
     );
   }

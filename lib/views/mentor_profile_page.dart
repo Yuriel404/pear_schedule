@@ -12,7 +12,7 @@ import '../models/mentor_roster.dart';
 import '../services/mentor_mirror_service.dart';
 import '../widgets/app_section_card.dart';
 import '../widgets/bottom_safe_area.dart';
-import '../widgets/list_skeleton.dart';
+import '../widgets/mentor_loading.dart';
 import '../widgets/mentor_time_note.dart';
 
 /// 单个导师的档案。
@@ -232,6 +232,10 @@ class _MentorProfilePageState extends State<MentorProfilePage> {
               24 + bottomSafePadding(context),
             ),
             children: [
+              if (_loading && profile != null) ...[
+                const MentorLoading(),
+                const SizedBox(height: 12),
+              ],
               if (profile != null) _buildHero(profile),
               if (_error != null) ...[
                 const SizedBox(height: 12),
@@ -239,7 +243,7 @@ class _MentorProfilePageState extends State<MentorProfilePage> {
               ],
               const SizedBox(height: 14),
               if (profile == null && !_booted)
-                const ListSkeleton(itemCount: 5)
+                const MentorLoading(itemCount: 5)
               else if (profile == null)
                 _buildEmptyHint()
               else

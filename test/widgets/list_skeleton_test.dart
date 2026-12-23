@@ -36,6 +36,31 @@ void main() {
     handle.dispose();
   });
 
+  testWidgets('inline 版本可放进外层 ListView，不创建第二层滚动视图', (tester) async {
+    tester.view.physicalSize = const Size(1080, 1920);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ListView(
+            children: const [
+              ListSkeleton(itemCount: 3, inline: true, pulse: true),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.byKey(const ValueKey('list_skeleton_card_0')), findsOneWidget);
+    expect(find.byKey(const ValueKey('list_skeleton_card_2')), findsOneWidget);
+    expect(find.byType(ListView), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   group('StudyRoomSkeleton', () {
     Widget host({int itemCount = 4}) => MaterialApp(
       home: Scaffold(

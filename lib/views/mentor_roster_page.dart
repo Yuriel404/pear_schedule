@@ -11,7 +11,7 @@ import '../widgets/app_refresh_view.dart';
 import '../models/mentor_roster.dart';
 import '../services/mentor_mirror_service.dart';
 import '../widgets/bottom_safe_area.dart';
-import '../widgets/list_skeleton.dart';
+import '../widgets/mentor_loading.dart';
 import '../widgets/mentor_time_note.dart';
 import 'mentor_profile_page.dart';
 
@@ -244,6 +244,10 @@ class _MentorRosterPageState extends State<MentorRosterPage> {
             24 + bottomSafePadding(context),
           ),
           children: [
+            if (_loading && roster != null) ...[
+              const MentorLoading(),
+              const SizedBox(height: 12),
+            ],
             if (roster != null) _buildHeader(roster),
             if (roster != null && roster.supervisorCount >= 20) ...[
               const SizedBox(height: 12),
@@ -255,7 +259,7 @@ class _MentorRosterPageState extends State<MentorRosterPage> {
             ],
             const SizedBox(height: 12),
             if (roster == null && !_booted)
-              const ListSkeleton(itemCount: 4)
+              const MentorLoading(itemCount: 4)
             else if (visible.isEmpty)
               _buildEmptyHint(roster == null)
             else
