@@ -61,6 +61,7 @@ class _FakeAccount extends ChangeNotifier implements AccountRepository {
   _FakeAccount(this.studentId);
 
   String? studentId;
+  bool graduate = false;
 
   @override
   bool get isLoggedIn => true;
@@ -69,13 +70,14 @@ class _FakeAccount extends ChangeNotifier implements AccountRepository {
   bool get isLoading => false;
 
   @override
-  bool get isGraduateAccount => false;
+  bool get isGraduateAccount => graduate;
 
   @override
   String? get lastLoginStudentId => studentId;
 
-  void switchStudent(String? next) {
+  void switchStudent(String? next, {bool? isGraduate}) {
     studentId = next;
+    if (isGraduate != null) graduate = isGraduate;
     notifyListeners();
   }
 
@@ -214,6 +216,46 @@ void main() {
       expect(viewModel.effectiveVersion, CourseCategoryVersion.v2026);
       expect(viewModel.manualVersion, isNull);
       expect(requested.last.path, endsWith('/data/xxk.json'));
+    });
+
+    test('23 级自动选 2022 版，不被滞后的账号类型标记带偏', () async {
+      account.switchStudent('923110800724', isGraduate: true);
+      final viewModel = CourseSelectionViewModel(
+        account,
+        scores,
+        session,
+        service,
+        preferences,
+      );
+      viewModel.ensureReady();
+      await pumpEventQueue();
+
+      expect(viewModel.enrollmentYear, 2023);
+      expect(viewModel.effectiveVersion, CourseCategoryVersion.v2022);
+      expect(requested.last.path, endsWith('/data/xxk_2022.json'));
+    });
+
+    test('再次进入页面会重新读取当前学号，即使没收到账号通知', () async {
+      account.switchStudent(null);
+      final viewModel = CourseSelectionViewModel(
+        account,
+        scores,
+        session,
+        service,
+        preferences,
+      );
+      viewModel.ensureReady();
+      await pumpEventQueue();
+      expect(viewModel.effectiveVersion, CourseCategoryVersion.v2026);
+
+      // 模拟账号仓库已经换号，但页面没收到通知；下一次进入页面仍应同步。
+      account.studentId = '923110800724';
+      viewModel.ensureReady();
+      await pumpEventQueue();
+
+      expect(viewModel.enrollmentYear, 2023);
+      expect(viewModel.effectiveVersion, CourseCategoryVersion.v2022);
+      expect(requested.last.path, endsWith('/data/xxk_2022.json'));
     });
   });
 }

@@ -115,7 +115,6 @@ class _CourseSelectionPageState extends State<CourseSelectionPage> {
           if (!viewModel.isLoggedIn) const _CachedBanner(),
           if (viewModel.lastError != null)
             _ErrorBanner(message: viewModel.lastError!),
-          if (viewModel.isGraduateAccount) const _GraduateBanner(),
           _OverviewCard(
             summary: summary,
             catalogLoading: viewModel.catalogLoading,
@@ -123,8 +122,6 @@ class _CourseSelectionPageState extends State<CourseSelectionPage> {
             onRetry: _retryCatalog,
             effectiveVersion: viewModel.effectiveVersion,
             manualVersion: viewModel.manualVersion,
-            enrollmentYear: viewModel.enrollmentYear,
-            hasDetectedVersion: viewModel.detectedVersion != null,
             onVersionChanged: _setManualVersion,
           ),
           const SizedBox(height: 16),
@@ -132,10 +129,6 @@ class _CourseSelectionPageState extends State<CourseSelectionPage> {
             _NatureCard(group: group),
             const SizedBox(height: 12),
           ],
-          _DataNotesCard(
-            catalogLoaded: summary.catalogLoaded,
-            catalogLoading: viewModel.catalogLoading,
-          ),
         ],
       ),
     );
@@ -151,8 +144,6 @@ class _OverviewCard extends StatelessWidget {
     required this.onRetry,
     required this.effectiveVersion,
     required this.manualVersion,
-    required this.enrollmentYear,
-    required this.hasDetectedVersion,
     required this.onVersionChanged,
   });
 
@@ -162,8 +153,6 @@ class _OverviewCard extends StatelessWidget {
   final VoidCallback onRetry;
   final CourseCategoryVersion effectiveVersion;
   final CourseCategoryVersion? manualVersion;
-  final int? enrollmentYear;
-  final bool hasDetectedVersion;
   final ValueChanged<CourseCategoryVersion?> onVersionChanged;
 
   @override
@@ -205,8 +194,6 @@ class _OverviewCard extends StatelessWidget {
           _CategoryVersionControl(
             effectiveVersion: effectiveVersion,
             manualVersion: manualVersion,
-            enrollmentYear: enrollmentYear,
-            hasDetectedVersion: hasDetectedVersion,
             onChanged: onVersionChanged,
           ),
           const SizedBox(height: 14),
@@ -237,22 +224,6 @@ class _OverviewCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 10),
-          Text(
-            '课程学分合计 ${formatCredits(summary.generalElectiveTotalCredits)}（含未通过课程）',
-            style: TextStyle(fontSize: 12, color: textSecondary, height: 1.4),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            '共 ${summary.electiveCategoryCount} 个类别  '
-            '已分类 ${summary.classifiedElectiveCount} 门  '
-            '未分类 ${summary.unclassifiedElectiveCount} 门',
-            style: TextStyle(fontSize: 12, color: textSecondary, height: 1.4),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            '选修学分只统计通识教育选修课，专业选修课在下方单独成组、不并入。',
-            style: TextStyle(fontSize: 12, color: textSecondary, height: 1.4),
-          ),
           if (catalogFailed) ...[
             const SizedBox(height: 12),
             Container(
@@ -307,15 +278,11 @@ class _CategoryVersionControl extends StatelessWidget {
   const _CategoryVersionControl({
     required this.effectiveVersion,
     required this.manualVersion,
-    required this.enrollmentYear,
-    required this.hasDetectedVersion,
     required this.onChanged,
   });
 
   final CourseCategoryVersion effectiveVersion;
   final CourseCategoryVersion? manualVersion;
-  final int? enrollmentYear;
-  final bool hasDetectedVersion;
   final ValueChanged<CourseCategoryVersion?> onChanged;
 
   @override
@@ -326,11 +293,6 @@ class _CategoryVersionControl extends StatelessWidget {
       CourseCategoryVersion.v2022 => _CategoryVersionChoice.v2022,
       CourseCategoryVersion.v2026 => _CategoryVersionChoice.v2026,
     };
-    final source = manualVersion != null
-        ? '手动'
-        : hasDetectedVersion
-        ? '按学号 ${enrollmentYear! % 100} 级'
-        : '默认';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -346,7 +308,7 @@ class _CategoryVersionControl extends StatelessWidget {
             ),
             const Spacer(),
             Text(
-              '当前 ${effectiveVersion.label}（$source）',
+              effectiveVersion.label,
               style: TextStyle(fontSize: 12, color: textSecondary),
             ),
           ],
@@ -567,18 +529,6 @@ class _CategoryBlock extends StatelessWidget {
               ),
             ],
           ),
-          if (category.isUnclassified)
-            Padding(
-              padding: const EdgeInsets.only(top: 2, left: 11),
-              child: Text(
-                '分类表里没有匹配到这些课程的课程号或名称。',
-                style: TextStyle(
-                  fontSize: 11,
-                  color: textSecondary,
-                  height: 1.4,
-                ),
-              ),
-            ),
           const SizedBox(height: 6),
           _CourseList(courses: category.courses),
         ],
@@ -697,82 +647,6 @@ class _CourseRow extends StatelessWidget {
   }
 }
 
-class _DataNotesCard extends StatelessWidget {
-  const _DataNotesCard({
-    required this.catalogLoaded,
-    required this.catalogLoading,
-  });
-
-  final bool catalogLoaded;
-  final bool catalogLoading;
-
-  @override
-  Widget build(BuildContext context) {
-    final textPrimary = AppColors.textPrimary(context);
-    final textSecondary = AppColors.textSecondary(context);
-    final notes = <String>[
-      '课程名称、学分、成绩与「课程性质」来自教务系统「学生成绩」页；一级分组以课程性质为准，所有已修课程都会出现在这里。',
-      '「通识教育选修课」内部再按当前口径版本的公开选修分类表细分：人文素养类、艺术审美类、自然科技类、经济社会类、经济社会类（四史）。',
-      '匹配规则：先按课程号精确匹配，再按课程名称匹配；名称比较忽略全半角括号、空白、罗马数字与大小写。',
-      '如果学校调整了公选课的课程性质名称，只要课程号或名称能在分类表里查到，仍会归入「通识教育选修课」并参与细分。',
-      '「已获学分」只累加已通过课程（成绩 ≥ 60，或 优 / 良 / 中 / 及格 等合格等级）；未通过课程只计入课程门数与课程学分合计。',
-      '同一门课的多次记录（正考 / 补考 / 重修）只算一门：跨学期重修通过后，教务会把及格那条登记到重修所在学期，这里按课程号合并、取折算分最高的一条，不重复累加学分，也不会再算成一门未通过的课。',
-      '分类表覆盖不到的通识选修课归入该组的「未分类」，不丢弃；分类表加载失败时全部归入未分类，一级分组不受影响。',
-      '专业选修课单独成组，不计入顶部「通识选修汇总」的学分。',
-      '分类表由第三方维护，可能滞后于教务系统的最新开课数据。',
-      if (!catalogLoaded && !catalogLoading) '本次分类表未加载成功，通识选修课暂时全部归入「未分类」。',
-    ];
-    return AppSectionCard(
-      padding: const EdgeInsets.all(AppSpacing.lg),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '数据说明',
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
-              color: textPrimary,
-            ),
-          ),
-          const SizedBox(height: 10),
-          for (final note in notes)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(top: 5),
-                    child: Container(
-                      width: 4,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: AppColors.accentDeep(context),
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      note,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: textSecondary,
-                        height: 1.5,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
 class _Metric extends StatelessWidget {
   const _Metric({
     required this.value,
@@ -839,18 +713,6 @@ class _CachedBanner extends StatelessWidget {
     return const _Banner(
       icon: Icons.cloud_off_rounded,
       message: '当前展示的为本地缓存成绩数据',
-    );
-  }
-}
-
-class _GraduateBanner extends StatelessWidget {
-  const _GraduateBanner();
-
-  @override
-  Widget build(BuildContext context) {
-    return const _Banner(
-      icon: Icons.school_outlined,
-      message: '研究生成绩不含课程号，分类表只能按课程名称匹配，未匹配的课程会归入「未分类」。',
     );
   }
 }

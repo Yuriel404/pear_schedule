@@ -59,13 +59,11 @@ class CourseSelectionViewModel extends ViewModel {
 
   List<ScoreEntry> get scores => _scores.scores;
 
-  /// 从当前账号学号识别出的本科入学年份；研究生不按学号推断。
-  int? get enrollmentYear {
-    if (_account.isGraduateAccount) {
-      return null;
-    }
-    return enrollmentYearFromStudentId(_identity);
-  }
+  /// 从当前账号学号识别出的入学年份。
+  ///
+  /// 只按学号判断，不依赖账号类型标记：该标记在冷启动/换号恢复时可能滞后，
+  /// 一旦把 `923…` 误当成研究生，就会错误兜底到 2026 版。
+  int? get enrollmentYear => enrollmentYearFromStudentId(_identity);
 
   /// 学号对应且受支持的分类口径版本；无法判断或超出范围时为 null。
   CourseCategoryVersion? get detectedVersion =>
@@ -137,24 +135,37 @@ class CourseSelectionViewModel extends ViewModel {
 
   @override
   void onDataChanged() {
-    final nextIdentity = _account.lastLoginStudentId?.trim() ?? '';
-    if (nextIdentity != _identity) {
-      final previousVersion = effectiveVersion;
-      _identity = nextIdentity;
-      _manualVersion = _readManualVersion();
-      if (effectiveVersion != previousVersion) {
-        _onVersionChanged();
-      }
-    }
+    _syncIdentityFromAccount();
     super.onDataChanged();
   }
 
-  /// 首次进入页面时调用：并发拉分类表；本地还没有成绩且已登录时补一次成绩。
+  /// 重新取当前账号学号；学号变化时重算自动版本并读取该账号的手动选择。
   ///
-  /// 重复调用无副作用，返回的 Future 只在真正需要加载时才等待，页面不必
-  /// 在 initState 里 await。
+  /// 页面每次进入都会调用 [ensureReady]；账号通知之外再做一次同步，避免
+  /// 冷启动/换号恢复时只依赖通知而停在旧的兜底版本。
+  void _syncIdentityFromAccount() {
+    final nextIdentity = _account.lastLoginStudentId?.trim() ?? '';
+    if (nextIdentity == _identity) return;
+    final previousVersion = effectiveVersion;
+    _identity = nextIdentity;
+    _manualVersion = _readManualVersion();
+    if (effectiveVersion != previousVersion) {
+      _onVersionChanged();
+    } else {
+      notifyListeners();
+    }
+  }
+
+  /// 每次进入页面时调用：先重新读取当前学号，再按需拉分类表和补成绩。
+  ///
+  /// 重复调用不会重复拉取已在内存里的分类表；学号变化时由
+  /// [_syncIdentityFromAccount] 负责切换版本。
   void ensureReady() {
-    if (_started || isDisposed) {
+    if (isDisposed) {
+      return;
+    }
+    _syncIdentityFromAccount();
+    if (_started) {
       return;
     }
     _started = true;
