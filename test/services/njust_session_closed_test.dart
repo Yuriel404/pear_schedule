@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:njust_schedule/services/njust_session.dart';
@@ -33,5 +35,26 @@ void main() {
         ),
       );
     });
+
+    test('默认优雅关闭，不强制切断仍在读取正文的连接', () async {
+      final probe = _CloseProbe();
+      final session = NjustSession(client: probe);
+
+      session.close();
+
+      expect(probe.force, isFalse);
+    });
   });
+}
+
+class _CloseProbe implements HttpClient {
+  bool? force;
+
+  @override
+  void close({bool force = false}) {
+    this.force = force;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

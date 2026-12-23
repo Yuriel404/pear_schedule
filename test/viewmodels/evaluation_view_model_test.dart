@@ -62,9 +62,13 @@ EvaluationTask _task({
 }
 
 class _FakeGateway implements EvaluationGateway {
-  _FakeGateway({required this.serverTasks});
+  _FakeGateway({
+    required this.serverTasks,
+    List<EvaluationCategory>? categories,
+  }) : categories = categories ?? [_category];
 
   List<EvaluationTask> serverTasks;
+  final List<EvaluationCategory> categories;
   final List<bool> submitFlags = [];
   bool failSubmit = false;
   bool markSubmittedOnFinal = false;
@@ -74,18 +78,28 @@ class _FakeGateway implements EvaluationGateway {
   int? _revealAtTaskFetch;
   int taskFetchCalls = 0;
   int formCalls = 0;
+  int activeTaskFetches = 0;
+  int maxConcurrentTaskFetches = 0;
+  int activeFormCalls = 0;
+  int maxConcurrentFormCalls = 0;
   EvaluationForm Function(Uri editUri)? formBuilder;
   final List<Map<String, String>> submittedAnswers = [];
 
   @override
   Future<List<EvaluationCategory>> fetchEvaluationCategories() async {
-    return [_category];
+    return categories;
   }
 
   @override
   Future<EvaluationListPage> fetchEvaluationTasks(
     EvaluationCategory category,
   ) async {
+    activeTaskFetches++;
+    if (activeTaskFetches > maxConcurrentTaskFetches) {
+      maxConcurrentTaskFetches = activeTaskFetches;
+    }
+    await Future<void>.delayed(Duration.zero);
+    activeTaskFetches--;
     taskFetchCalls++;
     final revealed =
         markSubmittedOnFinal ||
@@ -111,6 +125,12 @@ class _FakeGateway implements EvaluationGateway {
 
   @override
   Future<EvaluationForm> fetchEvaluationForm(Uri editUri) async {
+    activeFormCalls++;
+    if (activeFormCalls > maxConcurrentFormCalls) {
+      maxConcurrentFormCalls = activeFormCalls;
+    }
+    await Future<void>.delayed(Duration.zero);
+    activeFormCalls--;
     formCalls++;
     return formBuilder?.call(editUri) ?? _form();
   }
@@ -545,6 +565,48 @@ void main() {
       expect(viewModel.batchScopeTierIsMixed(null), isTrue);
       expect(viewModel.selectedBatchMissingTierCount, 0);
       expect(viewModel.canSaveSelectedBatch, isTrue);
+      viewModel.dispose();
+    });
+
+    test('评教分类逐页拉取串行，不并发压同一个教务会话', () async {
+      final categories = [
+        for (var i = 0; i < 4; i++)
+          EvaluationCategory(
+            label: '分类$i',
+            listUri: Uri.parse(
+              'https://bkjw.njust.edu.cn/njlgdx/xspj/xspj_list.do?pj01id=$i',
+            ),
+          ),
+      ];
+      final gateway = _FakeGateway(
+        serverTasks: [_task()],
+        categories: categories,
+      );
+      final viewModel = _viewModel(gateway, _MemoryStorage());
+
+      await viewModel.load();
+
+      expect(gateway.maxConcurrentTaskFetches, 1);
+      expect(viewModel.categories, hasLength(4));
+      viewModel.dispose();
+    });
+
+    test('一键保存逐门读取表单，不并发请求教务', () async {
+      final gateway = _FakeGateway(
+        serverTasks: [
+          _task(id: 'task-1', courseCode: '1001'),
+          _task(id: 'task-2', courseCode: '1002'),
+          _task(id: 'task-3', courseCode: '1003'),
+        ],
+      );
+      final viewModel = _viewModel(gateway, _MemoryStorage());
+
+      await viewModel.load();
+      await viewModel.beginBatchSelection(initialTier: EvaluationTier.high);
+      await viewModel.saveSelectedBatch();
+
+      expect(gateway.maxConcurrentFormCalls, 1);
+      expect(gateway.formCalls, 3);
       viewModel.dispose();
     });
   });

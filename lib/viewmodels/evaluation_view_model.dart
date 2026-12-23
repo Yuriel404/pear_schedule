@@ -300,10 +300,10 @@ class EvaluationViewModel extends ChangeNotifier {
     notifyListeners();
     try {
       final fetchedCategories = await _api.fetchEvaluationCategories();
-      final pages = await Future.wait([
-        for (final category in fetchedCategories)
-          _api.fetchEvaluationTasks(category),
-      ]);
+      final pages = <EvaluationListPage>[];
+      for (final category in fetchedCategories) {
+        pages.add(await _api.fetchEvaluationTasks(category));
+      }
       if (token != _loadToken) return;
 
       await _loadDrafts(accountKey);
@@ -512,10 +512,13 @@ class EvaluationViewModel extends ChangeNotifier {
   }
 
   /// 小并发执行，保持结果顺序与输入一致。
+  ///
+  /// 评教请求默认串行：同一教务会话下并发拉表单/保存会被服务端中断，并且
+  /// 可能与静默重登关闭旧会话同时发生。调用方可以显式提高并发度。
   Future<List<R>> _mapConcurrent<T, R>(
     List<T> items,
     Future<R> Function(int index, T item) action, {
-    int concurrency = 4,
+    int concurrency = 1,
   }) async {
     if (items.isEmpty) return const [];
     final results = List<R?>.filled(items.length, null);

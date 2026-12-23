@@ -457,5 +457,5 @@ class _FakeSession extends NjustSession {
   List<String> cookieNamesFor(Uri uri) => const [];
 
   @override
-  void close() {}
+  void close({bool force = false}) {}
 }

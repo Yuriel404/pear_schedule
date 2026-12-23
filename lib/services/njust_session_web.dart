@@ -809,7 +809,7 @@ class NjustSession {
     return '网页代理请求失败';
   }
 
-  void close() {
+  void close({bool force = false}) {
     if (_closed) return;
     _closed = true;
     _hasActiveLogin = false;

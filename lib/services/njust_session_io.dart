@@ -766,13 +766,15 @@ class NjustSession {
     }
   }
 
-  void close() {
+  void close({bool force = false}) {
     if (_closed) return;
     _closed = true;
     _webVpnTicketReady = false;
     _webVpnTicketInFlight = null;
     _cookies.clear();
-    _client.close(force: true);
+    // 默认优雅关闭：旧会话被替换时，另一个仍在读取响应正文的请求可以自然
+    // 结束，不再因 close(force: true) 被强断成 HttpConnection closed while receiving data。
+    _client.close(force: force);
   }
 
   /// Web 端专用：那边的登录态保存在代理服务端，换号时需要显式复位。
