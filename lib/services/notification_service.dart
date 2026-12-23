@@ -195,6 +195,7 @@ class AppNotificationService {
   Future<bool> notifyExams(
     List<ExamEntry> exams, {
     bool updated = false,
+    String? Function(ExamEntry exam)? teacherOf,
   }) async {
     if (exams.isEmpty) {
       return false;
@@ -204,8 +205,14 @@ class AppNotificationService {
     final title = exams.length == 1
         ? '梨课程-$label'
         : '梨课程-$label（${exams.length} 门）';
+    final teacher = (teacherOf?.call(first) ?? '').trim();
     final body = exams.length == 1
-        ? _joinParts([first.title, first.examTime, _roomOf(first)])
+        ? _joinParts([
+            first.title,
+            first.examTime,
+            _roomOf(first),
+            if (teacher.isNotEmpty) '任课教师 $teacher',
+          ])
         : updated
         ? '${first.title} 等 ${exams.length} 门课程的考试安排已调整'
         : '${first.title} 等 ${exams.length} 门课程已安排考试'

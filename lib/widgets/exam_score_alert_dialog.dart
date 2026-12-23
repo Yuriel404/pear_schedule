@@ -15,8 +15,9 @@ const int _maxVisibleItems = 8;
 /// 考试安排提醒弹窗：展示本次同步里新增的、还没考的考试。
 Future<void> showExamAlertDialog(
   BuildContext context,
-  List<ExamEntry> exams,
-) async {
+  List<ExamEntry> exams, {
+  String? Function(ExamEntry exam)? teacherOf,
+}) async {
   if (exams.isEmpty) {
     return;
   }
@@ -34,16 +35,28 @@ Future<void> showExamAlertDialog(
             title: exam.title,
             courseCode: exam.courseCode,
             courseName: exam.title,
-            lines: [
-              if (exam.examTime.isNotEmpty) '时间 ${exam.examTime}',
-              if (exam.examRoom.isNotEmpty) '地点 ${exam.examRoom}',
-              if (exam.seatNumber.isNotEmpty) '座位 ${exam.seatNumber}',
-            ],
+            lines: _examAlertLines(exam, teacherOf),
           ),
         if (hidden > 0) _MoreHint(text: '其余 $hidden 门考试可在「考试安排」页查看'),
       ],
     ),
   );
+}
+
+/// 考试提醒条目里的明细行：时间、地点、座位号与任课教师。
+///
+/// 任课教师来自课表对照表，查不到时不再多写一行「任课教师」占位。
+List<String> _examAlertLines(
+  ExamEntry exam,
+  String? Function(ExamEntry exam)? teacherOf,
+) {
+  final teacher = (teacherOf?.call(exam) ?? '').trim();
+  return [
+    if (exam.examTime.isNotEmpty) '时间 ${exam.examTime}',
+    if (exam.examRoom.isNotEmpty) '地点 ${exam.examRoom}',
+    if (exam.seatNumber.isNotEmpty) '座位 ${exam.seatNumber}',
+    if (teacher.isNotEmpty) '任课教师 $teacher',
+  ];
 }
 
 /// 成绩提醒弹窗：展示本次拉取相对上次的变动。

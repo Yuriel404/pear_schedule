@@ -4,14 +4,17 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import '../models/course_block_data.dart';
 import '../models/dorm_energy_memo.dart';
 import '../models/exam_entry.dart';
 import '../models/score_entry.dart';
 import '../repositories/account_repository.dart';
+import '../repositories/course_teacher_repository.dart';
 import '../repositories/exams_repository.dart';
 import '../repositories/schedule_repository.dart';
 import '../repositories/scores_repository.dart';
 import '../repositories/settings_repository.dart';
+import '../services/course_teacher_lookup.dart';
 import '../services/diagnostic/diagnostic_level.dart';
 import '../services/diagnostic_log.dart';
 import '../services/exam_score_alerts.dart';
@@ -516,10 +519,19 @@ class BackgroundSyncService {
     if (!await _examNotificationsAllowed()) return false;
     final updatedOnly = diff.added.isEmpty;
     final entries = updatedOnly ? diff.updated : diff.added;
-    final ok = await _notifications.notifyExams(entries, updated: updatedOnly);
+    final teacherOf = await _teacherLookup();
+    final ok = await _notifications.notifyExams(
+      entries,
+      updated: updatedOnly,
+      teacherOf: teacherOf,
+    );
     // 新增与调整同时存在时，调整这一批单独再发一条（不同 id，不互相覆盖）。
     if (!updatedOnly && diff.updated.isNotEmpty) {
-      await _notifications.notifyExams(diff.updated, updated: true);
+      await _notifications.notifyExams(
+        diff.updated,
+        updated: true,
+        teacherOf: teacherOf,
+      );
     }
     return ok;
   }
@@ -672,6 +684,64 @@ class BackgroundSyncService {
             .getString(LocalScheduleRepository.semesterStorageKey)
             ?.trim() ??
         '';
+  }
+
+  /// 后台通知用的任课教师查询：读课表同步落盘的「学期 → 课程号 → 教师」，
+  /// 研究生考试没有课程号，再读当前学期课表缓存按课程名回退。
+  ///
+  /// 后台进程拿不到前台 ViewModel 的内存数据，只能直接读同一份存档；存档
+  /// 损坏或没有记录时返回 null，通知照常发，只是不带教师。
+  Future<String? Function(ExamEntry)> _teacherLookup() async {
+    Map<String, Map<String, String>> bySemester = const {};
+    var currentSemester = '';
+    var courses = const <CourseBlockData>[];
+    try {
+      final prefs = await _storage.open();
+      currentSemester =
+          prefs.getString(LocalScheduleRepository.semesterStorageKey)?.trim() ??
+          '';
+      final raw = prefs.getString(CourseTeacherRepository.storageKey);
+      if (raw != null && raw.trim().isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          bySemester = {
+            for (final semester in decoded.entries)
+              if (semester.value is Map)
+                semester.key.toString(): {
+                  for (final item in (semester.value as Map).entries)
+                    item.key.toString(): item.value.toString(),
+                },
+          };
+        }
+      }
+      final rawCourses = prefs.getString(
+        LocalScheduleRepository.onlineCoursesStorageKey,
+      );
+      if (rawCourses != null && rawCourses.trim().isNotEmpty) {
+        final decodedCourses = jsonDecode(rawCourses);
+        if (decodedCourses is List) {
+          courses = [
+            for (final item in decodedCourses)
+              if (item is Map)
+                CourseBlockData.fromJson(Map<String, dynamic>.from(item)),
+          ];
+        }
+      }
+    } catch (_) {
+      // 对照表或课表缓存坏了不影响考试通知本身。
+    }
+    return (ExamEntry exam) => lookupExamTeacher(
+      teacherOfCode: (semester, code) {
+        final key = semester.trim();
+        final courseCode = code.trim();
+        if (key.isEmpty || courseCode.isEmpty) return null;
+        final teacher = bySemester[key]?[courseCode]?.trim() ?? '';
+        return teacher.isEmpty || teacher == '未知' ? null : teacher;
+      },
+      currentSemester: currentSemester,
+      currentCourses: courses,
+      exam: exam,
+    );
   }
 
   Future<List<ExamEntry>> _readExams() async {

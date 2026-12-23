@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:njust_schedule/app/app_scope.dart';
 import 'package:njust_schedule/models/exam_entry.dart';
+import 'package:njust_schedule/repositories/course_teacher_repository.dart';
 import 'package:njust_schedule/repositories/exams_repository.dart';
 import 'package:njust_schedule/services/preferences_service.dart';
 import 'package:njust_schedule/views/exams_page.dart';
@@ -26,6 +27,7 @@ void main() {
 
     final dependencies = AppDependencies(storage: storage);
     await dependencies.examsRepository.restore();
+    await dependencies.courseTeachers.restore();
     await tester.pumpWidget(
       AppScope(
         dependencies: dependencies,
@@ -162,6 +164,59 @@ void main() {
     dependencies.dispose();
     await tester.pump(const Duration(seconds: 1));
   });
+  testWidgets('考试卡显示课表同步来的任课教师', (tester) async {
+    const remote = ExamEntry(
+      semester: '2026-2027-1',
+      courseCode: 'A001',
+      courseName: '高等数学',
+      examTime: '2099-12-28 14:00~16:00',
+      examRoom: 'A101',
+      seatNumber: '1',
+    );
+    final storage = _MemoryStorage();
+    await storage.setString(
+      LocalExamsRepository.storageKey,
+      jsonEncode([remote.toJson()]),
+    );
+    await storage.setString(
+      CourseTeacherRepository.storageKey,
+      jsonEncode({
+        '2026-2027-1': {'A001': '张三'},
+      }),
+    );
+
+    final dependencies = await pumpPage(tester, storage);
+    expect(find.text('任课教师'), findsOneWidget);
+    expect(find.text('张三'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    dependencies.dispose();
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('查不到任课教师时不显示教师行', (tester) async {
+    const remote = ExamEntry(
+      semester: '2026-2027-1',
+      courseCode: 'A001',
+      courseName: '高等数学',
+      examTime: '2099-12-28 14:00~16:00',
+      examRoom: 'A101',
+      seatNumber: '1',
+    );
+    final storage = _MemoryStorage();
+    await storage.setString(
+      LocalExamsRepository.storageKey,
+      jsonEncode([remote.toJson()]),
+    );
+
+    final dependencies = await pumpPage(tester, storage);
+    expect(find.text('任课教师'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    dependencies.dispose();
+    await tester.pump(const Duration(seconds: 1));
+  });
+
   testWidgets('考试卡重点展示座位号与教室，时间带星期', (tester) async {
     const remote = ExamEntry(
       semester: '2026-2027-1',

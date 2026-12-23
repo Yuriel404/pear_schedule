@@ -461,10 +461,17 @@ class _RootPageState extends State<RootPage> with WidgetsBindingObserver {
           ? await dependencies.alerts.pendingExamNotifications(exams)
           : const [];
       if (notified.isNotEmpty) {
-        await dependencies.notifications.notifyExams(notified);
+        await dependencies.notifications.notifyExams(
+          notified,
+          teacherOf: dependencies.exams.teacherOf,
+        );
       }
       if (!mounted) return;
-      await showExamAlertDialog(context, exams);
+      await showExamAlertDialog(
+        context,
+        exams,
+        teacherOf: dependencies.exams.teacherOf,
+      );
     } finally {
       _alertPromptVisible = false;
     }

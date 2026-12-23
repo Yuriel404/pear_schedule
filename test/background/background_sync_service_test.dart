@@ -8,6 +8,7 @@ import 'package:njust_schedule/background/background_sync_service.dart';
 import 'package:njust_schedule/background/background_sync_state.dart';
 import 'package:njust_schedule/background/dorm_energy_background_refresher.dart';
 import 'package:njust_schedule/repositories/account_repository.dart';
+import 'package:njust_schedule/repositories/course_teacher_repository.dart';
 import 'package:njust_schedule/repositories/exams_repository.dart';
 import 'package:njust_schedule/repositories/schedule_repository.dart';
 import 'package:njust_schedule/repositories/settings_repository.dart';
@@ -270,6 +271,20 @@ void main() {
     expect(records.first.succeeded, isTrue);
     expect(records.first.newExams, 1);
     expect(records.first.examChecked, isTrue);
+  });
+
+  test('后台考试通知带上课表里的任课教师', () async {
+    await alerts.seedBaseline(exams: const []);
+    await storage.setString(
+      CourseTeacherRepository.storageKey,
+      jsonEncode({
+        semester: {'A001': '张三'},
+      }),
+    );
+    api.exams = [exam()];
+
+    await build().run();
+    expect(notifications.examTeachers, ['张三']);
   });
 
   test('考试时间被调整 → 按"调整"通知，不说成新考试', () async {
@@ -571,6 +586,7 @@ class _FakeAccount extends LocalAccountRepository {
 
 class _FakeNotifications extends AppNotificationService {
   final List<List<ExamEntry>> examCalls = [];
+  final List<String?> examTeachers = [];
   final List<List<ScoreChange>> scoreCalls = [];
   final List<bool> examUpdatedFlags = [];
 
@@ -584,9 +600,11 @@ class _FakeNotifications extends AppNotificationService {
   Future<bool> notifyExams(
     List<ExamEntry> exams, {
     bool updated = false,
+    String? Function(ExamEntry exam)? teacherOf,
   }) async {
     if (exams.isEmpty) return false;
     examCalls.add(exams);
+    examTeachers.add(teacherOf?.call(exams.first));
     examUpdatedFlags.add(updated);
     return deliver;
   }

@@ -1,7 +1,9 @@
+import '../models/exam_entry.dart';
+import '../repositories/course_teacher_repository.dart';
 import '../repositories/exams_repository.dart';
 import '../repositories/schedule_repository.dart';
+import '../services/course_teacher_lookup.dart';
 import 'session_actions.dart';
-import '../models/exam_entry.dart';
 import 'view_model.dart';
 import '../repositories/account_repository.dart';
 
@@ -9,10 +11,28 @@ class ExamsViewModel extends ViewModel {
   final ExamsRepository _exams;
   final ScheduleRepository _schedule;
   final SessionActions _session;
-  ExamsViewModel(this._account, this._schedule, this._exams, this._session)
-    : super([_session, _account, _schedule, _exams]);
+  final CourseTeacherRepository _courseTeachers;
+  ExamsViewModel(
+    this._account,
+    this._schedule,
+    this._exams,
+    this._session,
+    this._courseTeachers,
+  ) : super([_session, _account, _schedule, _exams, _courseTeachers]);
   final AccountRepository _account;
   List<ExamEntry> get exams => _exams.exams;
+
+  /// 某场考试的任课教师。
+  ///
+  /// 本科教务考试表没有教师列：先按「学期 + 课程号」查课表同步攒下的对照表；
+  /// 研究生考试没有课程号，再拿当前学期课表按归一化课程名匹配。都查不到时
+  /// 返回 null，界面就不显示教师一行。
+  String? teacherOf(ExamEntry exam) => lookupExamTeacher(
+    teacherOfCode: _courseTeachers.teacherOf,
+    currentSemester: _schedule.semesterName,
+    currentCourses: _schedule.onlineCourses,
+    exam: exam,
+  );
   bool get hasExamsCache => _exams.hasExamsCache;
   bool get isLoggedIn => _account.isLoggedIn;
   String? get semesterName => _schedule.semesterName;

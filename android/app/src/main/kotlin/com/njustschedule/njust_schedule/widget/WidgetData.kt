@@ -109,6 +109,7 @@ data class WidgetExam(
     val endAt: Long,
     val room: String = "",
     val seat: String = "",
+    val teacher: String = "",
 ) {
     val stableId: String
         get() = id.ifBlank { "$date|$startAt|$title" }
@@ -262,6 +263,7 @@ object WidgetStore {
                     endAt = endAt,
                     room = item.optString("room"),
                     seat = item.optString("seat"),
+                    teacher = item.optString("teacher"),
                 ),
             )
         }

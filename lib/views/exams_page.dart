@@ -299,6 +299,7 @@ class _ExamsPageState extends State<ExamsPage> {
             padding: const EdgeInsets.only(bottom: 20),
             child: _ExamCard(
               exam: exam,
+              teacher: viewModel.teacherOf(exam),
               isPast: exam.isPast(now),
               onEdit: () => _openEditor(exam),
               onDelete: exam.isCustom ? () => _confirmDelete(exam) : null,
@@ -322,6 +323,7 @@ class _ExamCard extends StatelessWidget {
   const _ExamCard({
     required this.exam,
     required this.onEdit,
+    this.teacher,
     this.isPast = false,
     this.onDelete,
     this.onRestore,
@@ -330,6 +332,9 @@ class _ExamCard extends StatelessWidget {
   });
 
   final ExamEntry exam;
+
+  /// 从课表对照表查到的任课教师；查不到时为 null，不占一行。
+  final String? teacher;
 
   /// 已经考完的历史考试：标题用次要色并标出「已结束」；
   /// 座位号、教室等关键信息仍保持正常对比度。
@@ -419,6 +424,34 @@ class _ExamCard extends StatelessWidget {
                           height: 1.35,
                           color: AppColors.textSecondary(context),
                         ),
+                      ),
+                    ],
+                    if (teacher != null && teacher!.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '任课教师',
+                            style: TextStyle(
+                              fontSize: 12,
+                              height: 1.35,
+                              color: AppColors.textSecondary(context),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              teacher!,
+                              style: TextStyle(
+                                fontSize: 13,
+                                height: 1.35,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.textPrimary(context),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ],

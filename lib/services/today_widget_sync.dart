@@ -9,9 +9,11 @@ import '../data/course_abbreviations.dart';
 import '../models/course_block_data.dart';
 import '../models/exam_entry.dart';
 import '../models/section_clock.dart';
+import '../repositories/course_teacher_repository.dart';
 import '../repositories/exams_repository.dart';
 import '../repositories/schedule_repository.dart';
 import '../repositories/settings_repository.dart';
+import 'course_teacher_lookup.dart';
 import 'preferences_service.dart';
 
 /// 把课表展开成「日期 → 当天课程」，写入 shared_preferences，供桌面小组件读取。
@@ -30,16 +32,19 @@ class TodayWidgetSync {
     required ScheduleRepository schedule,
     required SettingsRepository settings,
     required ExamsRepository exams,
+    required CourseTeacherRepository courseTeachers,
     required PreferencesService storage,
   }) : _schedule = schedule,
        _settings = settings,
        _exams = exams,
+       _courseTeachers = courseTeachers,
        _storage = storage {
-    // 课表、开学日期或考试变化后防抖写入：同步过程中这几个仓库会连续 notify，
-    // 每次都写一遍 JSON 没有意义，也容易和渲染抢时间。
+    // 课表、开学日期、考试或教师对照变化后防抖写入：同步过程中这几个仓库会
+    // 连续 notify，每次都写一遍 JSON 没有意义，也容易和渲染抢时间。
     _schedule.addListener(_onChanged);
     _settings.addListener(_onChanged);
     _exams.addListener(_onChanged);
+    _courseTeachers.addListener(_onChanged);
   }
 
   /// shared_preferences 的键；Android 侧读取时实际文件名是
@@ -57,6 +62,7 @@ class TodayWidgetSync {
   final ScheduleRepository _schedule;
   final SettingsRepository _settings;
   final ExamsRepository _exams;
+  final CourseTeacherRepository _courseTeachers;
   final PreferencesService _storage;
 
   Timer? _debounce;
@@ -191,6 +197,14 @@ class TodayWidgetSync {
           'endAt': item.range.end.millisecondsSinceEpoch,
           'room': item.exam.examRoom,
           'seat': item.exam.seatNumber,
+          'teacher':
+              lookupExamTeacher(
+                teacherOfCode: _courseTeachers.teacherOf,
+                currentSemester: _schedule.semesterName,
+                currentCourses: _schedule.onlineCourses,
+                exam: item.exam,
+              ) ??
+              '',
         },
     ];
   }
@@ -220,5 +234,6 @@ class TodayWidgetSync {
     _schedule.removeListener(_onChanged);
     _settings.removeListener(_onChanged);
     _exams.removeListener(_onChanged);
+    _courseTeachers.removeListener(_onChanged);
   }
 }

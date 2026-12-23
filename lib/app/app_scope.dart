@@ -290,6 +290,7 @@ class AppDependencies {
       schedule: scheduleRepository,
       settings: settingsRepository,
       exams: examsRepository,
+      courseTeachers: courseTeachers,
       storage: preferences,
     );
     courseNotification = CourseNotificationSync(
@@ -475,6 +476,7 @@ class AppDependencies {
       scheduleRepository,
       examsRepository,
       session,
+      courseTeachers,
     );
     customCourses = CustomCoursesViewModel(scheduleRepository);
     settings = SettingsViewModel(settingsRepository);

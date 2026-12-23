@@ -246,9 +246,7 @@ object ExamNotificationManager {
      * 闹钟在 Doze 下可能晚到，标题里的数字一旦错了比没有更糟。
      */
     private fun postApproaching(context: Context, exam: WidgetExam, lead: Int) {
-        val detail = buildList {
-            add("${exam.timeRangeText}  ${exam.locationText}".trim())
-        }.joinToString("\n")
+        val detail = examDetail(exam)
         post(
             context = context,
             notificationId = APPROACHING_NOTIFICATION_ID,
@@ -264,9 +262,7 @@ object ExamNotificationManager {
         if (lead >= 60) "1 小时" else "$lead 分钟"
 
     private fun postDayBefore(context: Context, exam: WidgetExam) {
-        val detail = buildList {
-            add("${exam.timeRangeText}  ${exam.locationText}".trim())
-        }.joinToString("\n")
+        val detail = examDetail(exam)
         post(
             context = context,
             notificationId = DAY_BEFORE_NOTIFICATION_ID,
@@ -317,6 +313,12 @@ object ExamNotificationManager {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.notify(notificationId, builder.build())
     }
+
+    /** 通知展开后的明细：时间与考场一行，任课教师单独一行。 */
+    private fun examDetail(exam: WidgetExam): String = buildList {
+        add("${exam.timeRangeText}  ${exam.locationText}".trim())
+        if (exam.teacher.isNotBlank()) add("任课教师 ${exam.teacher.trim()}")
+    }.joinToString("\n")
 
     private fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return

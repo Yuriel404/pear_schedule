@@ -246,7 +246,7 @@ class LocalScheduleRepository extends ScheduleRepository {
       await _migrateLegacyArchive(prefs);
     }
 
-    _onlineCourses = _decodeCourses(prefs.getString(_onlineCoursesKey));
+    _onlineCourses = _decodeCourses(prefs.getString(onlineCoursesStorageKey));
     // 缓存是「解析结果」，解析规则变过（见 [kScheduleCacheSchemaVersion]）
     // 就必须联网重算。旧版本没写过版本号，读不到按 1 处理；没有课程时不必
     // 标记——那种情况本来就会走「无缓存 → 首次同步」。
@@ -440,7 +440,8 @@ class LocalScheduleRepository extends ScheduleRepository {
     }
   }
 
-  static const _onlineCoursesKey = 'online_courses';
+  /// 课表缓存键；后台同步读同一份来按课程名回退查教师。
+  static const onlineCoursesStorageKey = 'online_courses';
 
   /// 课表缓存对应的**解析规则**版本号，与 [online_courses] 一起落盘。
   ///
@@ -987,7 +988,7 @@ class LocalScheduleRepository extends ScheduleRepository {
     if (_demoSession?.active ?? false) return;
     final prefs = await _storage.open();
     await prefs.setString(
-      _onlineCoursesKey,
+      onlineCoursesStorageKey,
       jsonEncode(_onlineCourses.map((course) => course.toJson()).toList()),
     );
     // 落盘即代表「这批课是用当前解析规则算出来的」，下次 restore 不必重算。

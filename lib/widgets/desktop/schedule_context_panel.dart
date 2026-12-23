@@ -466,7 +466,11 @@ class _DesktopScheduleContextPanelState
           for (final exam in upcomingExams)
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
-              child: _ExamRow(exam: exam, today: today),
+              child: _ExamRow(
+                exam: exam,
+                today: today,
+                teacher: exams.teacherOf(exam),
+              ),
             ),
         const SizedBox(height: 18),
         _sectionTitle(context, '课表叠加'),
@@ -738,10 +742,13 @@ class _AgendaRow extends StatelessWidget {
 }
 
 class _ExamRow extends StatelessWidget {
-  const _ExamRow({required this.exam, required this.today});
+  const _ExamRow({required this.exam, required this.today, this.teacher});
 
   final ExamEntry exam;
   final DateTime today;
+
+  /// 课表对照表里的任课教师；查不到时不显示这一行。
+  final String? teacher;
 
   @override
   Widget build(BuildContext context) {
@@ -812,6 +819,15 @@ class _ExamRow extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(color: secondary, fontSize: 11, height: 1.4),
           ),
+          if (teacher != null && teacher!.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(
+              '任课教师 ${teacher!.trim()}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: secondary, fontSize: 11, height: 1.4),
+            ),
+          ],
         ],
       ),
     );
