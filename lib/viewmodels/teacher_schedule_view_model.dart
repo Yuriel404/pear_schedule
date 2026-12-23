@@ -24,7 +24,11 @@ class TeacherScheduleViewModel extends CourseQueryViewModel {
     super.settings,
     this._repository, {
     super.now,
-  });
+  }) {
+    // 名单的恢复与同步都在仓库里异步完成；不转发它的通知，页面会一直停在
+    // 进入时的状态，直到用户输入姓名触发一次本页重绘才突然显示出结果。
+    _repository.addListener(_onDirectoryChanged);
+  }
 
   final TeacherScheduleRepository _repository;
 
@@ -37,14 +41,25 @@ class TeacherScheduleViewModel extends CourseQueryViewModel {
 
   int _teacherRequestVersion = 0;
 
+  void _onDirectoryChanged() => notifyListeners();
+
+  @override
+  void dispose() {
+    _repository.removeListener(_onDirectoryChanged);
+    super.dispose();
+  }
+
   bool get hasDirectoryCache => _repository.hasCache;
   bool get isSyncingDirectory => _repository.isSyncing;
   String? get directoryFeedback => _repository.syncFeedback;
   bool get lastDirectorySyncSucceeded => _repository.lastSyncSucceeded;
 
-  /// 名单不可用时的引导文案；可用时为 null。
+  /// 名单不可用时的引导文案；准备中或可用时为 null。
   String? get directoryHint {
-    if (isSyncingDirectory || hasDirectoryCache) return null;
+    // 本地缓存还没读完时只是“正在准备”，不能提前报成未同步、诱导用户重试。
+    if (!_repository.isReady || isSyncingDirectory || hasDirectoryCache) {
+      return null;
+    }
     final feedback = directoryFeedback;
     if (feedback != null && !lastDirectorySyncSucceeded) return feedback;
     return '教师列表未同步，点此重试';

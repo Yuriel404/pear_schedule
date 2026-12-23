@@ -120,6 +120,7 @@ class LocalTeacherScheduleRepository extends TeacherScheduleRepository {
   static const int _searchResultLimit = 60;
 
   bool _restored = false;
+  bool _ready = false;
   bool _syncing = false;
   bool _lastSyncSucceeded = false;
   String? _syncFeedback;
@@ -127,7 +128,7 @@ class LocalTeacherScheduleRepository extends TeacherScheduleRepository {
   TeacherDirectory _directory = const TeacherDirectory();
 
   @override
-  bool get isReady => _restored;
+  bool get isReady => _ready;
 
   @override
   bool get hasCache => _directory.teachers.isNotEmpty;
@@ -184,10 +185,17 @@ class LocalTeacherScheduleRepository extends TeacherScheduleRepository {
       _directory = DemoData.teacherDirectory;
       _syncedAt = _demoSession!.now;
       _lastSyncSucceeded = true;
+      _ready = true;
       notifyListeners();
       return;
     }
-    await _readCache();
+    try {
+      await _readCache();
+    } finally {
+      // 读过缓存（包括空缓存或损坏缓存）才算准备完成；_restored 只负责防重入。
+      _ready = true;
+      notifyListeners();
+    }
   }
 
   @override
@@ -232,7 +240,6 @@ class LocalTeacherScheduleRepository extends TeacherScheduleRepository {
       departments: document.departments,
     );
     _syncedAt = document.syncedAt;
-    notifyListeners();
   }
 
   @override
