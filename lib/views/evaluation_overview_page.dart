@@ -16,7 +16,6 @@ import '../widgets/evaluation_batch_progress_overlay.dart';
 import '../widgets/evaluation_category_accordion.dart';
 import '../widgets/evaluation_tier_buttons.dart';
 import '../widgets/list_skeleton.dart';
-import 'evaluation_category_page.dart';
 import 'evaluation_detail_page.dart';
 import 'evaluation_save_result_page.dart';
 
@@ -67,16 +66,6 @@ class _EvaluationOverviewPageState extends State<EvaluationOverviewPage> {
         viewModel.selectBatchTask(taskId, false);
       }
     }
-  }
-
-  Future<void> _openAllTasks() async {
-    await Navigator.of(context).push<void>(
-      appPageRoute<void>(
-        context: context,
-        settings: const RouteSettings(name: '/evaluation/all'),
-        builder: (_) => const EvaluationCategoryPage(),
-      ),
-    );
   }
 
   Future<void> _applyTier(String? categoryLabel, EvaluationTier tier) async {
@@ -213,7 +202,8 @@ class _EvaluationOverviewPageState extends State<EvaluationOverviewPage> {
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
         child: _OverviewSummary(
           tasks: allTasks,
-          onViewAll: () => unawaited(_openAllTasks()),
+          viewModel: viewModel,
+          onTierSelected: (tier) => unawaited(_applyTier(null, tier)),
         ),
       ),
       if (visibleCategories.isNotEmpty)
@@ -260,14 +250,25 @@ class _EvaluationOverviewPageState extends State<EvaluationOverviewPage> {
 }
 
 class _OverviewSummary extends StatelessWidget {
-  const _OverviewSummary({required this.tasks, required this.onViewAll});
+  const _OverviewSummary({
+    required this.tasks,
+    required this.viewModel,
+    required this.onTierSelected,
+  });
 
   final List<EvaluationTask> tasks;
-  final VoidCallback onViewAll;
+  final EvaluationViewModel viewModel;
+  final ValueChanged<EvaluationTier> onTierSelected;
 
   @override
   Widget build(BuildContext context) {
     final counts = _taskCounts(tasks);
+    final eligible = viewModel.evaluableTasksForCategory(null);
+    final allSelected = viewModel.allBatchScopeSelected(null);
+    final someSelected = viewModel.someBatchScopeSelected(null);
+    final selectedCount = viewModel.selectedBatchCountForScope(null);
+    final uniform = viewModel.uniformBatchTierForScope(null);
+    final mixed = viewModel.batchScopeTierIsMixed(null);
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -302,6 +303,13 @@ class _OverviewSummary extends StatelessWidget {
           const SizedBox(height: 16),
           Row(
             children: [
+              Checkbox(
+                tristate: true,
+                value: allSelected ? true : (someSelected ? null : false),
+                onChanged: eligible.isEmpty
+                    ? null
+                    : (_) => viewModel.selectBatchAll(!allSelected),
+              ),
               Expanded(
                 child: Text(
                   '全部课程',
@@ -316,27 +324,35 @@ class _OverviewSummary extends StatelessWidget {
                   color: AppColors.textSecondary(context),
                 ),
               ),
-              const SizedBox(width: 4),
-              TextButton(
-                key: const ValueKey('evaluation_all_open'),
-                onPressed: onViewAll,
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(0, 44),
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  foregroundColor: AppColors.accentDeep(context),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text('查看全部'),
-                    SizedBox(width: 2),
-                    Icon(Icons.chevron_right_rounded, size: 18),
-                  ],
-                ),
-              ),
             ],
           ),
+          if (eligible.isNotEmpty) ...[
+            SizedBox(
+              height: 20,
+              child: mixed || uniform == EvaluationTier.custom
+                  ? Align(
+                      alignment: Alignment.centerLeft,
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 8),
+                        child: _TierStateLabel(
+                          text: uniform == EvaluationTier.custom
+                              ? '自定义'
+                              : '混合',
+                        ),
+                      ),
+                    )
+                  : null,
+            ),
+            Padding(
+              padding: const EdgeInsets.only(left: 8),
+              child: EvaluationTierButtons(
+                keyPrefix: 'evaluation_one_all',
+                selectedTier: uniform,
+                enabled: selectedCount > 0 && !viewModel.isBatchRunning,
+                onSelected: onTierSelected,
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -436,24 +452,33 @@ class _SelectableCategoryCard extends StatelessWidget {
               ),
             ],
           ),
-          if (someSelected) ...[
-            if (mixed || uniform == EvaluationTier.custom)
-              Padding(
-                padding: const EdgeInsets.only(left: 8, bottom: 8),
-                child: _TierStateLabel(
-                  text: uniform == EvaluationTier.custom ? '自定义' : '混合',
+          Padding(
+            padding: const EdgeInsets.only(left: 8, bottom: 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  height: 20,
+                  child: mixed || uniform == EvaluationTier.custom
+                      ? Align(
+                          alignment: Alignment.centerLeft,
+                          child: _TierStateLabel(
+                            text: uniform == EvaluationTier.custom
+                                ? '自定义'
+                                : '混合',
+                          ),
+                        )
+                      : null,
                 ),
-              ),
-            Padding(
-              padding: const EdgeInsets.only(left: 8, bottom: 4),
-              child: EvaluationTierButtons(
-                keyPrefix: 'evaluation_one_${category.label}',
-                selectedTier: uniform,
-                enabled: selectedCount > 0 && !viewModel.isBatchRunning,
-                onSelected: onTierSelected,
-              ),
+                EvaluationTierButtons(
+                  keyPrefix: 'evaluation_one_${category.label}',
+                  selectedTier: uniform,
+                  enabled: selectedCount > 0 && !viewModel.isBatchRunning,
+                  onSelected: onTierSelected,
+                ),
+              ],
             ),
-          ],
+          ),
           const SizedBox(height: 4),
           for (final task in tasks) _BatchCourseTile(
             viewModel: viewModel,
@@ -480,20 +505,25 @@ class _BatchCourseTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final selected = viewModel.isBatchTaskSelected(task.id);
-    final tier = viewModel.batchTierForTask(task.id);
     final score = viewModel.scoreForTask(task);
+    final submitted = task.status == EvaluationStatus.submitted;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(0, 10, 0, 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+      padding: const EdgeInsets.fromLTRB(0, 6, 0, 2),
+      child: InkWell(
+        onTap: onCustom,
+        borderRadius: BorderRadius.circular(10),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Checkbox(
+                key: ValueKey('evaluation_task_checkbox_${task.id}'),
                 value: selected,
-                onChanged: (value) =>
-                    viewModel.selectBatchTask(task.id, value ?? false),
+                onChanged: submitted
+                    ? null
+                    : (value) =>
+                          viewModel.selectBatchTask(task.id, value ?? false),
               ),
               Expanded(
                 child: Column(
@@ -532,49 +562,18 @@ class _BatchCourseTile extends StatelessWidget {
                   ),
                 ),
               ],
+              const SizedBox(width: 2),
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Icon(
+                  Icons.chevron_right_rounded,
+                  size: 20,
+                  color: AppColors.textSecondary(context),
+                ),
+              ),
             ],
           ),
-          if (selected) ...[
-            const SizedBox(height: 8),
-            Padding(
-              padding: const EdgeInsets.only(left: 32),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: EvaluationTierButtons(
-                      keyPrefix: 'evaluation_one_task_${task.id}',
-                      selectedTier: tier,
-                      enabled: !viewModel.isBatchRunning,
-                      onSelected: (value) =>
-                          viewModel.setBatchTierForTask(task.id, value),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  TextButton(
-                    onPressed:
-                        viewModel.isBatchRunning ? null : onCustom,
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(0, 44),
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      foregroundColor: tier == EvaluationTier.custom
-                          ? Theme.of(context).colorScheme.primary
-                          : AppColors.accentDeep(context),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text('自定义'),
-                        SizedBox(width: 2),
-                        Icon(Icons.chevron_right_rounded, size: 18),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ],
+        ),
       ),
     );
   }

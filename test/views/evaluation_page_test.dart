@@ -229,6 +229,11 @@ void main() {
       find.byKey(const ValueKey('evaluation_one_理论课评教_high')),
     );
     await tester.pumpAndSettle();
+    // 收起本分类，避免展开后的长列表把下一个分类按钮挤出视口。
+    await tester.tap(
+      find.byKey(const ValueKey('evaluation_category_open_理论课评教')),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(
       find.byKey(const ValueKey('evaluation_category_open_实验课评课')),
     );
@@ -299,18 +304,14 @@ void main() {
     expect(find.text('已评 2'), findsOneWidget);
   });
 
-  testWidgets('分类页支持查看全部、单门快捷预填、自定义保存与分数回显', (tester) async {
+  testWidgets('总评价页直接有全部课程档位，分类展开可按课程进详情', (tester) async {
     await _pumpOverview(tester);
 
-    await tester.tap(find.byKey(const ValueKey('evaluation_all_open')));
-    await tester.pumpAndSettle();
-    expect(find.text('全部课程'), findsOneWidget);
-    expect(find.text('Python程序设计'), findsOneWidget);
-    expect(find.text('大学物理实验'), findsOneWidget);
-    expect(find.text('理论课评教 1'), findsOneWidget);
-    expect(find.text('实验课评课 1'), findsOneWidget);
-    await tester.pageBack();
-    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('evaluation_all_open')), findsNothing);
+    expect(find.text('查看全部'), findsNothing);
+    expect(find.byKey(const ValueKey('evaluation_one_all_high')), findsOneWidget);
+    expect(find.byKey(const ValueKey('evaluation_one_all_medium')), findsOneWidget);
+    expect(find.byKey(const ValueKey('evaluation_one_all_low')), findsOneWidget);
 
     await tester.tap(
       find.byKey(const ValueKey('evaluation_category_open_理论课评教')),
@@ -319,32 +320,50 @@ void main() {
     expect(find.text('Python程序设计'), findsOneWidget);
     expect(find.text('全选本分类'), findsOneWidget);
     expect(find.text('逐门评教'), findsNothing);
-    expect(
-      find.byKey(const ValueKey('evaluation_category_enter_理论课评教')),
-      findsNothing,
-    );
 
+    // 勾选单门课程不应撑开档位行；单门档位改为点进详情处理。
+    final before = tester.getTopLeft(find.text('Python程序设计'));
     await tester.tap(
-      find.byKey(const ValueKey('evaluation_category_open_实验课评课')),
+      find.byKey(const ValueKey('evaluation_task_checkbox_theory-1')),
     );
     await tester.pumpAndSettle();
-    expect(find.text('大学物理实验'), findsOneWidget);
+    expect(find.text('Python程序设计'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('evaluation_one_task_theory-1_high')),
+      findsNothing,
+    );
+    expect(
+      tester.getTopLeft(find.text('Python程序设计')).dy,
+      before.dy,
+    );
+
+    await tester.tap(find.text('Python程序设计'));
+    await tester.pumpAndSettle();
+    expect(find.text('Python程序设计'), findsOneWidget);
+    expect(find.byKey(const ValueKey('evaluation_detail_theory-1_high')),
+        findsOneWidget);
+    expect(find.text('提交'), findsOneWidget);
+
+    // 详情内可以按档位预填，也可逐题改答案。
+    await tester.tap(
+      find.byKey(const ValueKey('evaluation_detail_theory-1_high')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('已选 2 / 2'), findsOneWidget);
+    expect(find.text('18'), findsOneWidget);
   });
 
-  testWidgets('全部课程页三档按钮会实际保存，不再跳到空保存结果', (tester) async {
+  testWidgets('全部课程下方直接有档位且点击生效', (tester) async {
     final fixture = await _pumpOverview(tester);
     final gateway = fixture.gateway;
 
-    await tester.tap(find.byKey(const ValueKey('evaluation_all_open')));
-    await tester.pumpAndSettle();
     expect(find.text('全部课程'), findsOneWidget);
-
-    await tester.tap(find.byKey(const ValueKey('evaluation_all_tier_high')));
+    await tester.tap(find.byKey(const ValueKey('evaluation_one_all_high')));
     await tester.pumpAndSettle();
 
-    expect(gateway.saveCalls, 2);
-    expect(find.text('确认提交'), findsOneWidget);
-    expect(find.text('暂无保存结果'), findsNothing);
-    expect(find.text('已保存 2 门'), findsOneWidget);
+    // 档位按钮只负责设档，保存仍由底栏按钮触发，不会误跳保存结果。
+    expect(gateway.saveCalls, 0);
+    expect(find.text('全部课程'), findsOneWidget);
+    expect(find.text('保存到教务 2 门'), findsOneWidget);
   });
 }

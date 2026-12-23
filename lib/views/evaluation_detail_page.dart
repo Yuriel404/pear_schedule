@@ -13,14 +13,16 @@ import '../widgets/app_page_body.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/evaluation_question_tile.dart';
 import '../widgets/evaluation_status_badge.dart';
+import '../widgets/evaluation_tier_buttons.dart';
 
 /// 单个评教任务的评价内容页。
 ///
 /// 顶部课程信息与总分固定，题目区滚动，底部固定保存 / 提交；已评任务强制只读。
 class EvaluationDetailPage extends StatefulWidget {
-  const EvaluationDetailPage({super.key, required this.task});
+  const EvaluationDetailPage({super.key, required this.task, this.initialTier});
 
   final EvaluationTask task;
+  final EvaluationTier? initialTier;
 
   @override
   State<EvaluationDetailPage> createState() => _EvaluationDetailPageState();
@@ -34,8 +36,22 @@ class _EvaluationDetailPageState extends State<EvaluationDetailPage> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      unawaited(viewModel.openForDetail(widget.task));
+      final tier = widget.initialTier;
+      if (tier != null &&
+          tier != EvaluationTier.custom &&
+          widget.task.status != EvaluationStatus.submitted) {
+        unawaited(_openWithTier(tier));
+      } else {
+        unawaited(viewModel.openForDetail(widget.task));
+      }
     });
+  }
+
+  Future<void> _openWithTier(EvaluationTier tier) async {
+    final opened = await viewModel.openForTier(widget.task, tier);
+    if (!opened && mounted) {
+      await viewModel.openForDetail(widget.task);
+    }
   }
 
   Future<void> _save() async {
@@ -169,6 +185,18 @@ class _EvaluationDetailPageState extends State<EvaluationDetailPage> {
             total: viewModel.questionCount,
           ),
         ),
+        if (!viewModel.isActiveSubmitted)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+            child: EvaluationTierButtons(
+              keyPrefix: 'evaluation_detail_${task.id}',
+              selectedTier: viewModel.selectedTier,
+              enabled: !viewModel.isBusy,
+              onSelected: (tier) => unawaited(
+                viewModel.openForTier(task, tier),
+              ),
+            ),
+          ),
         const SizedBox(height: 8),
         Expanded(
           child: ListView.builder(

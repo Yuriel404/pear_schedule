@@ -106,12 +106,14 @@ class CourseSelectionViewModel extends ViewModel {
   ///
   /// 选择按账号分档落盘，下次进入或重启后仍保留。
   Future<void> setManualVersion(CourseCategoryVersion? version) async {
-    if (_manualVersion == version) {
-      return;
-    }
-    final identity = _identity;
+    // 切回「自动」或首次手动选择时，都以当前账号为准：先重新取学号，避免
+    // _identity 还是空串时把自动版本兜底成 2026。
+    _syncIdentityFromAccount();
     final previousVersion = effectiveVersion;
+    final identity = _identity;
     final storageKey = _versionPreferenceStorageKey;
+    // 用户手动选择的值才是这里的写入值；_syncIdentityFromAccount 可能刚按
+    // 磁盘恢复过 _manualVersion，不能据此提前返回，否则“自动”删不掉旧存储。
     _manualVersion = version;
 
     final preferences = await _preferences.open();

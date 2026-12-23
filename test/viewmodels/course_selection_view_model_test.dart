@@ -257,6 +257,29 @@ void main() {
       expect(viewModel.effectiveVersion, CourseCategoryVersion.v2022);
       expect(requested.last.path, endsWith('/data/xxk_2022.json'));
     });
+    test('学号为空初始化后再切回自动，仍按恢复的 923 选 2022', () async {
+      account.switchStudent(null);
+      final viewModel = CourseSelectionViewModel(
+        account,
+        scores,
+        session,
+        service,
+        preferences,
+      );
+      viewModel.ensureReady();
+      await pumpEventQueue();
+
+      // 账号仓库随后恢复出真实学号，但没有走页面重新进入。
+      account.studentId = '923110800724';
+      await viewModel.setManualVersion(CourseCategoryVersion.v2022);
+      await pumpEventQueue();
+      expect(viewModel.effectiveVersion, CourseCategoryVersion.v2022);
+
+      await viewModel.setManualVersion(null);
+      await pumpEventQueue();
+      expect(viewModel.effectiveVersion, CourseCategoryVersion.v2022);
+      expect(viewModel.manualVersion, isNull);
+    });
   });
 }
 
