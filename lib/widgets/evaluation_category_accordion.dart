@@ -3,7 +3,10 @@ import 'package:flutter/material.dart';
 import '../app/app_colors.dart';
 import '../app/app_typography.dart';
 
-/// 结果页的分类折叠卡片：点击标题展开或收起课程列表。
+/// 评教页面共用的分类折叠卡片：点击标题展开或收起内容。
+///
+/// 结果页、确认提交页和总评价页的一键评教区域都使用这一种展开动画，
+/// 避免不同页面各自 `if (expanded)` 硬切显示导致手感不一致。
 class EvaluationCategoryAccordion extends StatefulWidget {
   const EvaluationCategoryAccordion({
     super.key,
@@ -14,6 +17,9 @@ class EvaluationCategoryAccordion extends StatefulWidget {
     required this.stats,
     required this.children,
     this.scoreRange,
+    this.leading,
+    this.trailing,
+    this.showDivider = true,
   });
 
   final Key toggleKey;
@@ -23,6 +29,9 @@ class EvaluationCategoryAccordion extends StatefulWidget {
   final List<Widget> stats;
   final List<Widget> children;
   final String? scoreRange;
+  final Widget? leading;
+  final Widget? trailing;
+  final bool showDivider;
 
   @override
   State<EvaluationCategoryAccordion> createState() =>
@@ -116,6 +125,10 @@ class _EvaluationCategoryAccordionState
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      if (widget.leading != null) ...[
+                        widget.leading!,
+                        const SizedBox(width: 12),
+                      ],
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -146,6 +159,10 @@ class _EvaluationCategoryAccordionState
                           ],
                         ),
                       ),
+                      if (widget.trailing != null) ...[
+                        const SizedBox(width: 8),
+                        widget.trailing!,
+                      ],
                       const SizedBox(width: 8),
                       Padding(
                         padding: const EdgeInsets.only(top: 2),
@@ -171,10 +188,15 @@ class _EvaluationCategoryAccordionState
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
               child: Column(
                 children: [
-                  Divider(height: 1, color: AppColors.divider(context)),
+                  if (widget.showDivider)
+                    Divider(height: 1, color: AppColors.divider(context)),
                   for (var i = 0; i < widget.children.length; i++)
                     Padding(
-                      padding: EdgeInsets.only(top: i == 0 ? 12 : 10),
+                      padding: EdgeInsets.only(
+                        top: i == 0
+                            ? (widget.showDivider ? 12 : 4)
+                            : 10,
+                      ),
                       child: widget.children[i],
                     ),
                 ],

@@ -8,15 +8,19 @@ import '../app/app_scope.dart';
 import '../app/app_typography.dart';
 import '../models/evaluation.dart';
 import '../viewmodels/evaluation_view_model.dart';
+import '../widgets/app_dialog.dart';
 import '../widgets/app_empty_state.dart';
 import '../widgets/app_page_body.dart';
 import '../widgets/app_refresh_view.dart';
+import '../widgets/evaluation_batch_progress_overlay.dart';
+import '../widgets/evaluation_category_accordion.dart';
 import '../widgets/evaluation_tier_buttons.dart';
 import '../widgets/list_skeleton.dart';
 import 'evaluation_category_page.dart';
-import 'evaluation_one_click_page.dart';
+import 'evaluation_detail_page.dart';
+import 'evaluation_save_result_page.dart';
 
-/// 评教总页面：全局批量预填、状态汇总与分类主入口。
+/// 评教总页面：状态汇总、分类批量操作与唯一课程列表入口。
 class EvaluationOverviewPage extends StatefulWidget {
   const EvaluationOverviewPage({super.key});
 
@@ -26,26 +30,43 @@ class EvaluationOverviewPage extends StatefulWidget {
 
 class _EvaluationOverviewPageState extends State<EvaluationOverviewPage> {
   late final EvaluationViewModel viewModel = AppScope.of(context).evaluation;
+  final Set<String> _expandedCategories = <String>{};
+  bool _batchStarted = false;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      unawaited(viewModel.load());
-    });
+    unawaited(_initialize());
   }
 
-  Future<void> _refresh() => viewModel.load(force: true);
+  Future<void> _initialize() async {
+    await viewModel.load();
+    if (!mounted) return;
+    if (!_batchStarted && viewModel.evaluableTasksForCategory(null).isNotEmpty) {
+      _batchStarted = true;
+      await viewModel.beginBatchSelection();
+      if (!mounted) return;
+      setState(() {});
+    }
+  }
 
-  Future<void> _openCategory(String categoryLabel) async {
-    await Navigator.of(context).push<void>(
-      appPageRoute<void>(
-        context: context,
-        settings: const RouteSettings(name: '/evaluation/category'),
-        builder: (_) => EvaluationCategoryPage(categoryLabel: categoryLabel),
-      ),
-    );
+  Future<void> _refresh() async {
+    await viewModel.load(force: true);
+    if (!mounted) return;
+    _reconcileBatchSelection();
+    setState(() {});
+  }
+
+  /// 列表刷新后，把已不存在的选择和已变为已评的课程从批量选择里清掉。
+  void _reconcileBatchSelection() {
+    final eligibleIds = {
+      for (final task in viewModel.evaluableTasksForCategory(null)) task.id,
+    };
+    for (final taskId in viewModel.selectedBatchTaskIds.toList()) {
+      if (!eligibleIds.contains(taskId)) {
+        viewModel.selectBatchTask(taskId, false);
+      }
+    }
   }
 
   Future<void> _openAllTasks() async {
@@ -58,49 +79,94 @@ class _EvaluationOverviewPageState extends State<EvaluationOverviewPage> {
     );
   }
 
-  Future<void> _openOneClick({
-    String? categoryLabel,
-    EvaluationTier? tier,
-  }) async {
+  Future<void> _applyTier(String? categoryLabel, EvaluationTier tier) async {
+    final overwrite = viewModel.customDraftCountInScope(categoryLabel);
+    if (overwrite > 0) {
+      final confirmed = await showAppDialog<bool>(
+        context: context,
+        title: '覆盖自定义',
+        content: Text('覆盖自定义 $overwrite 门'),
+        actions: [
+          AppDialogAction(
+            label: '取消',
+            onPressed: () => Navigator.of(context).pop(false),
+          ),
+          AppDialogAction(
+            label: '覆盖',
+            variant: AppDialogActionVariant.destructive,
+            onPressed: () => Navigator.of(context).pop(true),
+          ),
+        ],
+      );
+      if (confirmed != true || !mounted) return;
+    }
+    viewModel.setBatchTierForScope(categoryLabel, tier);
+  }
+
+  Future<void> _openCustom(EvaluationTask task) async {
+    await Navigator.of(context).push<bool>(
+      appPageRoute<bool>(
+        context: context,
+        settings: const RouteSettings(name: '/evaluation/detail'),
+        builder: (_) => EvaluationDetailPage(task: task),
+      ),
+    );
+    if (mounted) viewModel.discardActive();
+  }
+
+  Future<void> _save() async {
+    if (!viewModel.canSaveSelectedBatch || viewModel.isBatchRunning) return;
+    await viewModel.saveSelectedBatch();
+    if (!mounted) return;
     await Navigator.of(context).push<void>(
       appPageRoute<void>(
         context: context,
-        settings: const RouteSettings(name: '/evaluation/one-click'),
-        builder: (_) => EvaluationOneClickPage(
-          initialCategoryLabel: categoryLabel,
-          initialTier: tier,
-        ),
+        settings: const RouteSettings(name: '/evaluation/save-result'),
+        builder: (_) => const EvaluationSaveResultPage(),
       ),
     );
   }
 
+  void _toggleCategory(String label) {
+    setState(() {
+      if (!_expandedCategories.remove(label)) {
+        _expandedCategories.add(label);
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return ListenableBuilder(
+      listenable: viewModel,
+      builder: (context, _) => Scaffold(
       appBar: AppBar(
         toolbarHeight: 48,
         title: const Text('总评价', style: AppType.pageTitle),
         backgroundColor: Colors.transparent,
         actions: [
           if (AppRefreshView.showExplicitRefreshAction)
-            ListenableBuilder(
-              listenable: viewModel,
-              builder: (context, _) => IconButton(
-                tooltip: '刷新',
-                onPressed: viewModel.isLoading
-                    ? null
-                    : () => unawaited(_refresh()),
-                icon: const Icon(Icons.refresh_rounded),
-              ),
+            IconButton(
+              tooltip: '刷新',
+              onPressed: viewModel.isLoading ? null : () => unawaited(_refresh()),
+              icon: const Icon(Icons.refresh_rounded),
             ),
         ],
       ),
       body: AppPageBody(
         maxWidth: 820,
-        child: ListenableBuilder(
-          listenable: viewModel,
-          builder: (context, _) => _buildBody(context),
+        child: Column(
+          children: [
+            Expanded(
+              child: ListenableBuilder(
+                listenable: viewModel,
+                builder: (context, _) => _buildBody(context),
+              ),
+            ),
+            _BatchFooter(viewModel: viewModel, onSave: () => unawaited(_save())),
+          ],
         ),
+      ),
       ),
     );
   }
@@ -138,31 +204,11 @@ class _EvaluationOverviewPageState extends State<EvaluationOverviewPage> {
       );
     }
 
-    final evaluable = viewModel.evaluableTasksForCategory(null);
     final visibleCategories = [
       for (final category in viewModel.categories)
         if (viewModel.tasksForCategory(category.label).isNotEmpty) category,
     ];
     final children = <Widget>[
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-        child: FilledButton.icon(
-          onPressed: evaluable.isEmpty
-              ? null
-              : () => unawaited(_openOneClick()),
-          icon: const Icon(Icons.rate_review_rounded),
-          label: Text(
-            evaluable.isEmpty ? '一键评教' : '一键评教 ${evaluable.length} 门',
-          ),
-          style: FilledButton.styleFrom(
-            minimumSize: const Size.fromHeight(52),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-            ),
-            textStyle: AppType.bodyDense.copyWith(fontWeight: FontWeight.w700),
-          ),
-        ),
-      ),
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
         child: _OverviewSummary(
@@ -183,25 +229,32 @@ class _EvaluationOverviewPageState extends State<EvaluationOverviewPage> {
       for (final category in visibleCategories)
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-          child: _CategoryCard(
+          child: _SelectableCategoryCard(
             key: ValueKey('evaluation_category_${category.label}'),
+            viewModel: viewModel,
             category: category,
-            tasks: viewModel.tasksForCategory(category.label),
-            onOpen: () => unawaited(_openCategory(category.label)),
+            expanded: _expandedCategories.contains(category.label),
+            onToggle: () => _toggleCategory(category.label),
             onTierSelected: (tier) => unawaited(
-              _openOneClick(categoryLabel: category.label, tier: tier),
+              _applyTier(category.label, tier),
             ),
+            onCustom: (task) => unawaited(_openCustom(task)),
           ),
         ),
       SizedBox(height: MediaQuery.viewPaddingOf(context).bottom + 24),
     ];
-    return AppRefreshView(
-      onRefresh: _refresh,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.zero,
-        children: children,
-      ),
+    return Stack(
+      children: [
+        AppRefreshView(
+          onRefresh: _refresh,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.only(bottom: 24),
+            children: children,
+          ),
+        ),
+        const EvaluationBatchProgressOverlay(),
+      ],
     );
   }
 }
@@ -290,121 +343,331 @@ class _OverviewSummary extends StatelessWidget {
   }
 }
 
-class _CategoryCard extends StatelessWidget {
-  const _CategoryCard({
+class _SelectableCategoryCard extends StatelessWidget {
+  const _SelectableCategoryCard({
     super.key,
+    required this.viewModel,
     required this.category,
-    required this.tasks,
-    required this.onOpen,
+    required this.expanded,
+    required this.onToggle,
     required this.onTierSelected,
+    required this.onCustom,
   });
 
+  final EvaluationViewModel viewModel;
   final EvaluationCategory category;
-  final List<EvaluationTask> tasks;
-  final VoidCallback onOpen;
+  final bool expanded;
+  final VoidCallback onToggle;
   final ValueChanged<EvaluationTier> onTierSelected;
+  final ValueChanged<EvaluationTask> onCustom;
 
   @override
   Widget build(BuildContext context) {
+    final tasks = viewModel.evaluableTasksForCategory(category.label);
+    final allSelected = viewModel.allBatchScopeSelected(category.label);
+    final someSelected = viewModel.someBatchScopeSelected(category.label);
+    final selectedCount = viewModel.selectedBatchCountForScope(category.label);
+    final uniform = viewModel.uniformBatchTierForScope(category.label);
+    final mixed = viewModel.batchScopeTierIsMixed(category.label);
     final counts = _taskCounts(tasks);
-    final evaluable = tasks
-        .where((task) => task.status != EvaluationStatus.submitted)
-        .length;
-    return Container(
+    final leading = Container(
+      width: 42,
+      height: 42,
       decoration: BoxDecoration(
-        color: AppColors.card(context),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.divider(context)),
+        color: AppColors.accentTint(context),
+        borderRadius: BorderRadius.circular(12),
       ),
-      clipBehavior: Clip.antiAlias,
+      child: Icon(
+        _categoryIcon(category.label),
+        size: 22,
+        color: AppColors.accentDeep(context),
+      ),
+    );
+    return EvaluationCategoryAccordion(
+      toggleKey: ValueKey('evaluation_category_open_${category.label}'),
+      label: category.label,
+      expanded: expanded,
+      onToggle: onToggle,
+      leading: leading,
+      stats: [
+        if (counts.pending > 0)
+          _InlineCount(
+            label: '未评',
+            count: counts.pending,
+            color: AppColors.textSecondary(context),
+          ),
+        if (counts.saved > 0)
+          _InlineCount(
+            label: '待提交',
+            count: counts.saved,
+            color: AppColors.warning(context),
+          ),
+        if (counts.submitted > 0)
+          _InlineCount(
+            label: '已评',
+            count: counts.submitted,
+            color: AppColors.success(context),
+          ),
+      ],
+      trailing: Text(
+        '${tasks.length} 门',
+        style: AppType.caption.copyWith(
+          color: AppColors.textSecondary(context),
+        ),
+      ),
+      children: [
+        if (tasks.isNotEmpty) ...[
+          Row(
+            children: [
+              Checkbox(
+                tristate: true,
+                value: allSelected ? true : (someSelected ? null : false),
+                onChanged: (_) =>
+                    viewModel.selectBatchCategory(category.label, !allSelected),
+              ),
+              Expanded(
+                child: Text(
+                  '全选本分类',
+                  style: AppType.bodyDense.copyWith(
+                    color: AppColors.textPrimary(context),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (someSelected) ...[
+            if (mixed || uniform == EvaluationTier.custom)
+              Padding(
+                padding: const EdgeInsets.only(left: 8, bottom: 8),
+                child: _TierStateLabel(
+                  text: uniform == EvaluationTier.custom ? '自定义' : '混合',
+                ),
+              ),
+            Padding(
+              padding: const EdgeInsets.only(left: 8, bottom: 4),
+              child: EvaluationTierButtons(
+                keyPrefix: 'evaluation_one_${category.label}',
+                selectedTier: uniform,
+                enabled: selectedCount > 0 && !viewModel.isBatchRunning,
+                onSelected: onTierSelected,
+              ),
+            ),
+          ],
+          const SizedBox(height: 4),
+          for (final task in tasks) _BatchCourseTile(
+            viewModel: viewModel,
+            task: task,
+            onCustom: () => onCustom(task),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _BatchCourseTile extends StatelessWidget {
+  const _BatchCourseTile({
+    required this.viewModel,
+    required this.task,
+    required this.onCustom,
+  });
+
+  final EvaluationViewModel viewModel;
+  final EvaluationTask task;
+  final VoidCallback onCustom;
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = viewModel.isBatchTaskSelected(task.id);
+    final tier = viewModel.batchTierForTask(task.id);
+    final score = viewModel.scoreForTask(task);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(0, 10, 0, 4),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          InkWell(
-            key: ValueKey('evaluation_category_open_${category.label}'),
-            onTap: onOpen,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 10, 12),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Checkbox(
+                value: selected,
+                onChanged: (value) =>
+                    viewModel.selectBatchTask(task.id, value ?? false),
+              ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      task.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppType.bodyDense.copyWith(
+                        color: AppColors.textPrimary(context),
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    if (task.teacherName.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        task.teacherName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppType.caption.copyWith(
+                          color: AppColors.textSecondary(context),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              if (score != null) ...[
+                const SizedBox(width: 8),
+                Text(
+                  '${formatEvaluationScore(score)} 分',
+                  style: AppType.number.copyWith(
+                    fontSize: 13,
+                    color: AppColors.accentDeep(context),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          if (selected) ...[
+            const SizedBox(height: 8),
+            Padding(
+              padding: const EdgeInsets.only(left: 32),
               child: Row(
                 children: [
-                  Container(
-                    width: 42,
-                    height: 42,
-                    decoration: BoxDecoration(
-                      color: AppColors.accentTint(context),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(
-                      _categoryIcon(category.label),
-                      size: 22,
-                      color: AppColors.accentDeep(context),
+                  Expanded(
+                    child: EvaluationTierButtons(
+                      keyPrefix: 'evaluation_one_task_${task.id}',
+                      selectedTier: tier,
+                      enabled: !viewModel.isBatchRunning,
+                      onSelected: (value) =>
+                          viewModel.setBatchTierForTask(task.id, value),
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                  const SizedBox(width: 8),
+                  TextButton(
+                    onPressed:
+                        viewModel.isBatchRunning ? null : onCustom,
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(0, 44),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      foregroundColor: tier == EvaluationTier.custom
+                          ? Theme.of(context).colorScheme.primary
+                          : AppColors.accentDeep(context),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(
-                          category.label,
-                          style: AppType.section.copyWith(
-                            color: AppColors.textPrimary(context),
-                          ),
-                        ),
-                        if (tasks.isNotEmpty) ...[
-                          const SizedBox(height: 6),
-                          Wrap(
-                            spacing: 10,
-                            runSpacing: 4,
-                            children: [
-                              if (counts.pending > 0)
-                                _InlineCount(
-                                  label: '未评',
-                                  count: counts.pending,
-                                  color: AppColors.textSecondary(context),
-                                ),
-                              if (counts.saved > 0)
-                                _InlineCount(
-                                  label: '待提交',
-                                  count: counts.saved,
-                                  color: AppColors.warning(context),
-                                ),
-                              if (counts.submitted > 0)
-                                _InlineCount(
-                                  label: '已评',
-                                  count: counts.submitted,
-                                  color: AppColors.success(context),
-                                ),
-                            ],
-                          ),
-                        ],
+                        Text('自定义'),
+                        SizedBox(width: 2),
+                        Icon(Icons.chevron_right_rounded, size: 18),
                       ],
                     ),
-                  ),
-                  Text(
-                    '${tasks.length} 门',
-                    style: AppType.caption.copyWith(
-                      color: AppColors.textSecondary(context),
-                    ),
-                  ),
-                  const SizedBox(width: 2),
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    size: 20,
-                    color: AppColors.textSecondary(context),
                   ),
                 ],
               ),
             ),
-          ),
-          if (evaluable > 0)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-              child: EvaluationTierButtons(
-                keyPrefix: 'evaluation_category_${category.label}',
-                onSelected: onTierSelected,
-              ),
-            ),
+          ],
         ],
+      ),
+    );
+  }
+}
+
+class _TierStateLabel extends StatelessWidget {
+  const _TierStateLabel({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: AppColors.cardSoft(context),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        text,
+        style: AppType.caption.copyWith(
+          color: AppColors.textSecondary(context),
+          fontWeight: FontWeight.w600,
+          height: 1.1,
+        ),
+      ),
+    );
+  }
+}
+
+class _BatchFooter extends StatelessWidget {
+  const _BatchFooter({required this.viewModel, required this.onSave});
+
+  final EvaluationViewModel viewModel;
+  final VoidCallback onSave;
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = viewModel.selectedBatchCount;
+    final missing = viewModel.selectedBatchMissingTierCount;
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.card(context),
+        border: Border(top: BorderSide(color: AppColors.divider(context))),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '已选 $selected 门',
+                      style: AppType.bodyDense.copyWith(
+                        color: AppColors.textPrimary(context),
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  if (selected > 0 && missing > 0)
+                    Text(
+                      '待选档位 $missing 门',
+                      style: AppType.caption.copyWith(
+                        color: AppColors.warning(context),
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              FilledButton(
+                onPressed:
+                    viewModel.canSaveSelectedBatch && !viewModel.isBatchRunning
+                    ? onSave
+                    : null,
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(48),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                child: Text(
+                  selected > 0 ? '保存到教务 $selected 门' : '请选择课程',
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

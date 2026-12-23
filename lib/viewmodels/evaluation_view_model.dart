@@ -137,6 +137,8 @@ class EvaluationViewModel extends ChangeNotifier {
   EvaluationTier? get selectedTier => _selectedTier;
 
   bool get isBatchSelectionActive => _batchSelectionActive;
+  Set<String> get selectedBatchTaskIds =>
+      Set.unmodifiable(_selectedBatchTaskIds);
   int get selectedBatchCount => _selectedBatchTaskIds.length;
   int get selectedBatchMissingTierCount => _selectedBatchTaskIds
       .where((taskId) => _batchTiers[taskId] == null)

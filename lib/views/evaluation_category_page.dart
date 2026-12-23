@@ -8,6 +8,7 @@ import '../app/app_scope.dart';
 import '../app/app_typography.dart';
 import '../models/evaluation.dart';
 import '../viewmodels/evaluation_view_model.dart';
+import '../widgets/app_dialog.dart';
 import '../widgets/app_empty_state.dart';
 import '../widgets/app_page_body.dart';
 import '../widgets/app_refresh_view.dart';
@@ -17,7 +18,7 @@ import '../widgets/evaluation_task_card.dart';
 import '../widgets/evaluation_tier_buttons.dart';
 import '../widgets/list_skeleton.dart';
 import 'evaluation_detail_page.dart';
-import 'evaluation_one_click_page.dart';
+import 'evaluation_save_result_page.dart';
 
 /// 评价课程列表：指定分类时只显示该分类；不指定分类时显示全部课程并按分类分组。
 class EvaluationCategoryPage extends StatefulWidget {
@@ -72,15 +73,55 @@ class _EvaluationCategoryPageState extends State<EvaluationCategoryPage> {
     if (mounted) viewModel.discardActive();
   }
 
+  /// 在列表页内完成一次批量定档并保存，保存成功后再进入确认提交页。
+  ///
+  /// 以前这里只改档位就跳到保存结果页，`batchSaveResults` 仍为空，结果页
+  /// 只能显示「暂无保存结果」。现在必须真正保存后才跳转。
   Future<void> _openOneClick(EvaluationTier tier) async {
+    if (viewModel.isBatchRunning) return;
+    final scope = widget.categoryLabel;
+    if (!viewModel.isBatchSelectionActive) {
+      await viewModel.beginBatchSelection(categoryLabel: scope);
+    }
+    if (!mounted) return;
+    final overwrite = viewModel.customDraftCountInScope(scope);
+    if (overwrite > 0) {
+      final confirmed = await showAppDialog<bool>(
+        context: context,
+        title: '覆盖自定义',
+        content: Text('覆盖自定义 $overwrite 门'),
+        actions: [
+          AppDialogAction(
+            label: '取消',
+            onPressed: () => Navigator.of(context).pop(false),
+          ),
+          AppDialogAction(
+            label: '覆盖',
+            variant: AppDialogActionVariant.destructive,
+            onPressed: () => Navigator.of(context).pop(true),
+          ),
+        ],
+      );
+      if (confirmed != true || !mounted) return;
+    }
+    // 列表页的三档按钮作用于当前列表范围：先选中本范围，再统一设档。
+    // 否则此前在其他页面留下的局部选择会让本范围的课程没被选中或档位不变。
+    if (scope == null) {
+      viewModel.selectBatchAll(true);
+    } else {
+      viewModel.selectBatchCategory(scope, true);
+    }
+    if (!mounted) return;
+    viewModel.setBatchTierForScope(scope, tier);
+    if (!mounted) return;
+    await viewModel.saveSelectedBatch();
+    if (!mounted) return;
+    if (viewModel.batchSaveResults.isEmpty) return;
     await Navigator.of(context).push<void>(
       appPageRoute<void>(
         context: context,
-        settings: const RouteSettings(name: '/evaluation/one-click'),
-        builder: (_) => EvaluationOneClickPage(
-          initialCategoryLabel: widget.categoryLabel,
-          initialTier: tier,
-        ),
+        settings: const RouteSettings(name: '/evaluation/save-result'),
+        builder: (_) => const EvaluationSaveResultPage(),
       ),
     );
   }
