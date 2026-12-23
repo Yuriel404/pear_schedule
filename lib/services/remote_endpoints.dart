@@ -94,11 +94,20 @@ class RemoteEndpoints {
 
   /// 选修课分类表（课程号 / 课程名 → 类别）。
   ///
-  /// 这份数据由学生维护在 `enhance.njust.store`（非学校系统），Web 端该站
-  /// 已返回 `access-control-allow-origin: *`，可直接跨域请求。
+  /// 2026 版口径（适用 2026 ~ 2029 级）。这份数据由学生维护在
+  /// `enhance.njust.store`（非学校系统），Web 端该站已返回
+  /// `access-control-allow-origin: *`，可直接跨域请求。
   static const String courseCategoryUrl = String.fromEnvironment(
     'COURSE_CATEGORY_URL',
     defaultValue: 'https://enhance.njust.store/data/xxk.json',
+  );
+
+  /// 2022 版选修课分类口径（适用 2022 ~ 2025 级）。
+  ///
+  /// 与 2026 版使用同一份最新课程清单，只是类别按 2022 版方案归属。
+  static const String courseCategory2022Url = String.fromEnvironment(
+    'COURSE_CATEGORY_2022_URL',
+    defaultValue: 'https://enhance.njust.store/data/xxk_2022.json',
   );
 
   /// 智慧理工（ehall2）教学周历接口：匿名 POST，按 `XNXQH` 返回各学期

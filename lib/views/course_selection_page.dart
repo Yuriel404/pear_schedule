@@ -4,6 +4,7 @@ import '../app/app_colors.dart';
 import '../app/app_dimens.dart';
 import '../app/app_scope.dart';
 import '../widgets/app_refresh_view.dart';
+import '../models/course_category_version.dart';
 import '../models/course_selection_summary.dart';
 import '../viewmodels/course_selection_view_model.dart';
 import '../widgets/app_empty_state.dart';
@@ -42,6 +43,10 @@ class _CourseSelectionPageState extends State<CourseSelectionPage> {
   void _retryCatalog() {
     AppScope.of(context).diagnostics.addAction('重试加载选修分类表');
     viewModel.loadCatalog(force: true);
+  }
+
+  void _setManualVersion(CourseCategoryVersion? version) {
+    viewModel.setManualVersion(version);
   }
 
   @override
@@ -116,13 +121,21 @@ class _CourseSelectionPageState extends State<CourseSelectionPage> {
             catalogLoading: viewModel.catalogLoading,
             catalogFailed: viewModel.catalogFailed,
             onRetry: _retryCatalog,
+            effectiveVersion: viewModel.effectiveVersion,
+            manualVersion: viewModel.manualVersion,
+            enrollmentYear: viewModel.enrollmentYear,
+            hasDetectedVersion: viewModel.detectedVersion != null,
+            onVersionChanged: _setManualVersion,
           ),
           const SizedBox(height: 16),
           for (final group in summary.groups) ...[
             _NatureCard(group: group),
             const SizedBox(height: 12),
           ],
-          _DataNotesCard(catalogLoaded: summary.catalogLoaded),
+          _DataNotesCard(
+            catalogLoaded: summary.catalogLoaded,
+            catalogLoading: viewModel.catalogLoading,
+          ),
         ],
       ),
     );
@@ -136,12 +149,22 @@ class _OverviewCard extends StatelessWidget {
     required this.catalogLoading,
     required this.catalogFailed,
     required this.onRetry,
+    required this.effectiveVersion,
+    required this.manualVersion,
+    required this.enrollmentYear,
+    required this.hasDetectedVersion,
+    required this.onVersionChanged,
   });
 
   final CourseSelectionSummary summary;
   final bool catalogLoading;
   final bool catalogFailed;
   final VoidCallback onRetry;
+  final CourseCategoryVersion effectiveVersion;
+  final CourseCategoryVersion? manualVersion;
+  final int? enrollmentYear;
+  final bool hasDetectedVersion;
+  final ValueChanged<CourseCategoryVersion?> onVersionChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -177,6 +200,14 @@ class _OverviewCard extends StatelessWidget {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 ),
             ],
+          ),
+          const SizedBox(height: 10),
+          _CategoryVersionControl(
+            effectiveVersion: effectiveVersion,
+            manualVersion: manualVersion,
+            enrollmentYear: enrollmentYear,
+            hasDetectedVersion: hasDetectedVersion,
+            onChanged: onVersionChanged,
           ),
           const SizedBox(height: 14),
           Row(
@@ -270,6 +301,102 @@ class _OverviewCard extends StatelessWidget {
     );
   }
 }
+
+/// 分类口径选择：默认按学号自动识别，也可手动指定并覆盖。
+class _CategoryVersionControl extends StatelessWidget {
+  const _CategoryVersionControl({
+    required this.effectiveVersion,
+    required this.manualVersion,
+    required this.enrollmentYear,
+    required this.hasDetectedVersion,
+    required this.onChanged,
+  });
+
+  final CourseCategoryVersion effectiveVersion;
+  final CourseCategoryVersion? manualVersion;
+  final int? enrollmentYear;
+  final bool hasDetectedVersion;
+  final ValueChanged<CourseCategoryVersion?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final textSecondary = AppColors.textSecondary(context);
+    final choice = switch (manualVersion) {
+      null => _CategoryVersionChoice.auto,
+      CourseCategoryVersion.v2022 => _CategoryVersionChoice.v2022,
+      CourseCategoryVersion.v2026 => _CategoryVersionChoice.v2026,
+    };
+    final source = manualVersion != null
+        ? '手动'
+        : hasDetectedVersion
+        ? '按学号 ${enrollmentYear! % 100} 级'
+        : '默认';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text(
+              '分类口径',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: textSecondary,
+              ),
+            ),
+            const Spacer(),
+            Text(
+              '当前 ${effectiveVersion.label}（$source）',
+              style: TextStyle(fontSize: 12, color: textSecondary),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          width: double.infinity,
+          child: SegmentedButton<_CategoryVersionChoice>(
+            showSelectedIcon: false,
+            style: ButtonStyle(
+              visualDensity: VisualDensity.compact,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              textStyle: WidgetStateProperty.all(
+                const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+              ),
+            ),
+            segments: const [
+              ButtonSegment(
+                value: _CategoryVersionChoice.auto,
+                label: Text('自动'),
+              ),
+              ButtonSegment(
+                value: _CategoryVersionChoice.v2022,
+                label: Text('2022版'),
+              ),
+              ButtonSegment(
+                value: _CategoryVersionChoice.v2026,
+                label: Text('2026版'),
+              ),
+            ],
+            selected: {choice},
+            onSelectionChanged: (values) {
+              final next = values.first;
+              if (next == choice) {
+                return;
+              }
+              onChanged(switch (next) {
+                _CategoryVersionChoice.auto => null,
+                _CategoryVersionChoice.v2022 => CourseCategoryVersion.v2022,
+                _CategoryVersionChoice.v2026 => CourseCategoryVersion.v2026,
+              });
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+enum _CategoryVersionChoice { auto, v2022, v2026 }
 
 /// 一级分组卡片：按课程性质归类；通识选修组内再按分类表细分。
 class _NatureCard extends StatelessWidget {
@@ -571,9 +698,13 @@ class _CourseRow extends StatelessWidget {
 }
 
 class _DataNotesCard extends StatelessWidget {
-  const _DataNotesCard({required this.catalogLoaded});
+  const _DataNotesCard({
+    required this.catalogLoaded,
+    required this.catalogLoading,
+  });
 
   final bool catalogLoaded;
+  final bool catalogLoading;
 
   @override
   Widget build(BuildContext context) {
@@ -581,7 +712,7 @@ class _DataNotesCard extends StatelessWidget {
     final textSecondary = AppColors.textSecondary(context);
     final notes = <String>[
       '课程名称、学分、成绩与「课程性质」来自教务系统「学生成绩」页；一级分组以课程性质为准，所有已修课程都会出现在这里。',
-      '「通识教育选修课」内部再按公开选修分类表（xxk.json）细分：人文素养类、艺术审美类、自然科技类、经济社会类、经济社会类（四史）。',
+      '「通识教育选修课」内部再按当前口径版本的公开选修分类表细分：人文素养类、艺术审美类、自然科技类、经济社会类、经济社会类（四史）。',
       '匹配规则：先按课程号精确匹配，再按课程名称匹配；名称比较忽略全半角括号、空白、罗马数字与大小写。',
       '如果学校调整了公选课的课程性质名称，只要课程号或名称能在分类表里查到，仍会归入「通识教育选修课」并参与细分。',
       '「已获学分」只累加已通过课程（成绩 ≥ 60，或 优 / 良 / 中 / 及格 等合格等级）；未通过课程只计入课程门数与课程学分合计。',
@@ -589,7 +720,7 @@ class _DataNotesCard extends StatelessWidget {
       '分类表覆盖不到的通识选修课归入该组的「未分类」，不丢弃；分类表加载失败时全部归入未分类，一级分组不受影响。',
       '专业选修课单独成组，不计入顶部「通识选修汇总」的学分。',
       '分类表由第三方维护，可能滞后于教务系统的最新开课数据。',
-      if (!catalogLoaded) '本次分类表未加载成功，通识选修课暂时全部归入「未分类」。',
+      if (!catalogLoaded && !catalogLoading) '本次分类表未加载成功，通识选修课暂时全部归入「未分类」。',
     ];
     return AppSectionCard(
       padding: const EdgeInsets.all(AppSpacing.lg),

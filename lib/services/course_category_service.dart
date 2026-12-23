@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'managed_http_client.dart';
 
 import '../models/course_category_catalog.dart';
+import '../models/course_category_version.dart';
 import 'app_user_agent.dart';
 import 'demo_data.dart';
 import 'demo_session.dart';
@@ -27,19 +28,30 @@ class CourseCategoryService {
        _diagnostics = diagnostics,
        _demoSession = demoSession;
 
-  /// 分类表地址（可在构建时用 `--dart-define=COURSE_CATEGORY_URL=...` 覆盖）。
-  static final Uri catalogUri = Uri.parse(RemoteEndpoints.courseCategoryUrl);
+  /// 2026 版分类表地址（保持旧构建参数 `COURSE_CATEGORY_URL` 兼容）。
+  static final Uri catalogUri = catalogUriFor(CourseCategoryVersion.fallback);
+
+  /// 指定口径版本的分类表地址。
+  static Uri catalogUriFor(CourseCategoryVersion version) => switch (version) {
+    CourseCategoryVersion.v2022 => Uri.parse(
+      RemoteEndpoints.courseCategory2022Url,
+    ),
+    CourseCategoryVersion.v2026 => Uri.parse(RemoteEndpoints.courseCategoryUrl),
+  };
 
   final http.Client? _client;
   final Duration timeout;
   final DiagnosticLog? _diagnostics;
   final DemoSession? _demoSession;
 
-  /// 拉取并解析分类表；失败返回 null。
-  Future<CourseCategoryCatalog?> fetchCatalog() async {
+  /// 拉取并解析指定版本的分类表；失败返回 null。
+  Future<CourseCategoryCatalog?> fetchCatalog({
+    CourseCategoryVersion version = CourseCategoryVersion.fallback,
+  }) async {
     if (_demoSession?.active ?? false) {
       return DemoData.courseCategories;
     }
+    final catalogUri = catalogUriFor(version);
     final client =
         _client ??
         managedHttpClient(

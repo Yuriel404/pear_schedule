@@ -1,11 +1,14 @@
 import 'dart:async';
 
 import '../models/course_category_catalog.dart';
+import '../models/course_category_version.dart';
 import '../models/course_selection_summary.dart';
 import '../models/score_entry.dart';
 import '../repositories/account_repository.dart';
 import '../repositories/scores_repository.dart';
+import '../services/account_scoped_storage.dart';
 import '../services/course_category_service.dart';
+import '../services/preferences_service.dart';
 import 'session_actions.dart';
 import 'view_model.dart';
 
@@ -19,17 +22,29 @@ class CourseSelectionViewModel extends ViewModel {
     this._scores,
     this._session,
     this._categories,
-  ) : super([_account, _scores, _session]);
+    this._preferences,
+  ) : super([_account, _scores, _session]) {
+    _identity = _account.lastLoginStudentId?.trim() ?? '';
+    _manualVersion = _readManualVersion();
+  }
+
+  /// 手动分类口径版本的账号分档存储键前缀（值存版本号，自动模式删键）。
+  static const String versionPreferenceKey = 'course_category_version';
 
   final AccountRepository _account;
   final ScoresRepository _scores;
   final SessionActions _session;
   final CourseCategoryService _categories;
+  final PreferencesService _preferences;
 
-  CourseCategoryCatalog? _catalog;
+  String _identity = '';
+  CourseCategoryVersion? _manualVersion;
+  final Map<CourseCategoryVersion, CourseCategoryCatalog> _catalogs = {};
+  CourseCategoryVersion? _loadingVersion;
   bool _catalogLoading = false;
   bool _catalogFailed = false;
   bool _started = false;
+  int _catalogRequest = 0;
 
   bool get isLoggedIn => _account.isLoggedIn;
   bool get isGraduateAccount => _account.isGraduateAccount;
@@ -43,19 +58,96 @@ class CourseSelectionViewModel extends ViewModel {
   String? get lastError => _scores.lastError;
 
   List<ScoreEntry> get scores => _scores.scores;
-  CourseCategoryCatalog? get catalog => _catalog;
+
+  /// 从当前账号学号识别出的本科入学年份；研究生不按学号推断。
+  int? get enrollmentYear {
+    if (_account.isGraduateAccount) {
+      return null;
+    }
+    return enrollmentYearFromStudentId(_identity);
+  }
+
+  /// 学号对应且受支持的分类口径版本；无法判断或超出范围时为 null。
+  CourseCategoryVersion? get detectedVersion =>
+      CourseCategoryVersion.forEnrollmentYear(enrollmentYear ?? -1);
+
+  /// 按学号自动选择的版本；无法判断时兜底为最新版（2026 版）。
+  CourseCategoryVersion get autoVersion =>
+      detectedVersion ?? CourseCategoryVersion.fallback;
+
+  /// 用户手动指定的版本；null 表示跟随学号自动选择。
+  CourseCategoryVersion? get manualVersion => _manualVersion;
+
+  /// 当前实际使用的分类口径版本。
+  CourseCategoryVersion get effectiveVersion => _manualVersion ?? autoVersion;
+
+  /// 当前版本对应的分类表；未加载或切换成功前返回 null。
+  CourseCategoryCatalog? get catalog => _catalogs[effectiveVersion];
   bool get catalogLoading => _catalogLoading;
 
   /// 分类表是否拉取失败（页面据此提示「全部按未分类展示」并给重试入口）。
   bool get catalogFailed => _catalogFailed;
+
+  String get _versionPreferenceStorageKey =>
+      accountScopedStorageKey(versionPreferenceKey, _identity);
+
+  CourseCategoryVersion? _readManualVersion() =>
+      CourseCategoryVersion.fromStorage(
+        _preferences.getString(_versionPreferenceStorageKey),
+      );
 
   CourseSelectionSummary buildSummary() => buildCourseSelectionSummary(
     // 同一课程的正考 / 补考 / 重修必须合并，否则学分与“已通过”会重复计算。
     // 这里按**课程号跨学期**合并：重修通过后成绩挂在重修所在学期，只按学期
     // 合并会把它当成另一门课，学分加两次、「未通过」也多算一门。
     entries: collapseScoreEntriesByCourse(scores),
-    catalog: _catalog,
+    catalog: catalog,
   );
+
+  /// 手动切换分类口径版本；传 null 恢复按学号自动选择。
+  ///
+  /// 选择按账号分档落盘，下次进入或重启后仍保留。
+  Future<void> setManualVersion(CourseCategoryVersion? version) async {
+    if (_manualVersion == version) {
+      return;
+    }
+    final identity = _identity;
+    final previousVersion = effectiveVersion;
+    final storageKey = _versionPreferenceStorageKey;
+    _manualVersion = version;
+
+    final preferences = await _preferences.open();
+    if (isDisposed || identity != _identity || _manualVersion != version) {
+      return;
+    }
+    if (version == null) {
+      await preferences.remove(storageKey);
+    } else {
+      await preferences.setString(storageKey, version.storageValue);
+    }
+    if (isDisposed || identity != _identity || _manualVersion != version) {
+      return;
+    }
+    if (effectiveVersion != previousVersion) {
+      _onVersionChanged();
+    } else {
+      notifyListeners();
+    }
+  }
+
+  @override
+  void onDataChanged() {
+    final nextIdentity = _account.lastLoginStudentId?.trim() ?? '';
+    if (nextIdentity != _identity) {
+      final previousVersion = effectiveVersion;
+      _identity = nextIdentity;
+      _manualVersion = _readManualVersion();
+      if (effectiveVersion != previousVersion) {
+        _onVersionChanged();
+      }
+    }
+    super.onDataChanged();
+  }
 
   /// 首次进入页面时调用：并发拉分类表；本地还没有成绩且已登录时补一次成绩。
   ///
@@ -66,34 +158,59 @@ class CourseSelectionViewModel extends ViewModel {
       return;
     }
     _started = true;
-    if (_catalog == null) {
-      unawaited(loadCatalog());
-    }
+    unawaited(_restoreVersionAndLoadCatalog());
     if (scores.isEmpty && isLoggedIn) {
       unawaited(refreshScores());
     }
   }
 
-  /// 拉取分类表。`force` 为 true 时忽略内存缓存重新下载。
-  Future<void> loadCatalog({bool force = false}) async {
-    if (isDisposed || _catalogLoading) {
-      return;
-    }
-    if (_catalog != null && !force) {
-      return;
-    }
-    _catalogLoading = true;
-    _catalogFailed = false;
-    notifyListeners();
-
-    final catalog = await _categories.fetchCatalog();
+  Future<void> _restoreVersionAndLoadCatalog() async {
+    final preferences = await _preferences.open();
     if (isDisposed) {
       return;
     }
+    final previousVersion = effectiveVersion;
+    _manualVersion = CourseCategoryVersion.fromStorage(
+      preferences.getString(_versionPreferenceStorageKey),
+    );
+    if (effectiveVersion != previousVersion) {
+      _onVersionChanged();
+      return;
+    }
+    if (catalog == null) {
+      await loadCatalog();
+    } else {
+      notifyListeners();
+    }
+  }
+
+  /// 拉取当前版本的分类表。`force` 为 true 时忽略内存缓存重新下载。
+  Future<void> loadCatalog({bool force = false}) async {
+    if (isDisposed) {
+      return;
+    }
+    final version = effectiveVersion;
+    if (!force && _catalogs[version] != null) {
+      return;
+    }
+    if (!force && _catalogLoading && _loadingVersion == version) {
+      return;
+    }
+    final request = ++_catalogRequest;
+    _catalogLoading = true;
+    _loadingVersion = version;
+    _catalogFailed = false;
+    notifyListeners();
+
+    final catalog = await _categories.fetchCatalog(version: version);
+    if (isDisposed || request != _catalogRequest) {
+      return;
+    }
     if (catalog != null) {
-      _catalog = catalog;
+      _catalogs[version] = catalog;
     }
     _catalogLoading = false;
+    _loadingVersion = null;
     // 有旧缓存时刷新失败不算「不可用」，只是这次没更新；提示文案会区分。
     _catalogFailed = catalog == null;
     notifyListeners();
@@ -108,7 +225,7 @@ class CourseSelectionViewModel extends ViewModel {
     if (isDisposed) {
       return;
     }
-    if (_catalog == null) {
+    if (catalog == null) {
       await loadCatalog(force: true);
     }
   }
@@ -119,6 +236,18 @@ class CourseSelectionViewModel extends ViewModel {
     if (isDisposed) {
       return;
     }
-    await loadCatalog(force: _catalog != null);
+    await loadCatalog(force: catalog != null);
+  }
+
+  /// 分类口径切换后丢弃旧请求结果；新版本有内存缓存就直接用，否则重新拉。
+  void _onVersionChanged() {
+    _catalogRequest++;
+    _catalogLoading = false;
+    _loadingVersion = null;
+    _catalogFailed = false;
+    notifyListeners();
+    if (_started && catalog == null) {
+      unawaited(loadCatalog());
+    }
   }
 }

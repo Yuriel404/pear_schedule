@@ -468,6 +468,7 @@ class AppDependencies {
       scoresRepository,
       session,
       courseCategories,
+      preferences,
     );
     exams = ExamsViewModel(
       account,

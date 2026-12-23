@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:njust_schedule/models/course_category_version.dart';
 import 'package:njust_schedule/services/course_category_service.dart';
 
 http.Response _jsonResponse(Object? payload, {int status = 200}) {
@@ -41,6 +42,44 @@ void main() {
       expect(captured.headers['User-Agent'], isNotEmpty);
     });
 
+    test('2022 版请求 xxk_2022.json', () async {
+      late http.Request captured;
+      final service = CourseCategoryService(
+        client: MockClient((request) async {
+          captured = request;
+          return _jsonResponse([
+            {'course_code': 'A1', 'course_name': '甲选修', 'category': '人文素养类'},
+          ]);
+        }),
+      );
+
+      await service.fetchCatalog(version: CourseCategoryVersion.v2022);
+
+      expect(
+        captured.url,
+        CourseCategoryService.catalogUriFor(CourseCategoryVersion.v2022),
+      );
+      expect(captured.url.path, endsWith('/data/xxk_2022.json'));
+    });
+
+    test('2026 版请求默认 xxk.json', () async {
+      late http.Request captured;
+      final service = CourseCategoryService(
+        client: MockClient((request) async {
+          captured = request;
+          return _jsonResponse(<Object?>[]);
+        }),
+      );
+
+      await service.fetchCatalog(version: CourseCategoryVersion.v2026);
+
+      expect(
+        captured.url,
+        CourseCategoryService.catalogUriFor(CourseCategoryVersion.v2026),
+      );
+      expect(captured.url.path, endsWith('/data/xxk.json'));
+    });
+
     test('非 200 → null', () async {
       final service = CourseCategoryService(
         client: MockClient((request) async => http.Response('nope', 500)),
@@ -51,7 +90,9 @@ void main() {
 
     test('非 JSON 内容 → null，不抛异常', () async {
       final service = CourseCategoryService(
-        client: MockClient((request) async => http.Response('<html>oops</html>', 200)),
+        client: MockClient(
+          (request) async => http.Response('<html>oops</html>', 200),
+        ),
       );
 
       expect(await service.fetchCatalog(), isNull);
@@ -69,7 +110,9 @@ void main() {
 
     test('空响应 → null', () async {
       final service = CourseCategoryService(
-        client: MockClient((request) async => http.Response.bytes(const [], 200)),
+        client: MockClient(
+          (request) async => http.Response.bytes(const [], 200),
+        ),
       );
 
       expect(await service.fetchCatalog(), isNull);
