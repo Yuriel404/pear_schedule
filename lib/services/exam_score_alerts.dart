@@ -76,6 +76,13 @@ class ExamScoreAlertService {
     ScoreAlertSlot.notification: 'score_alert_snapshot_v3_notification',
   };
 
+  /// 应用中心轮播用的「新增」存档键：按学号分档，记录已在轮播里展示过的
+  /// 考试 key 与成绩记录指纹。弹窗关闭会消费 [pendingExams]，这里必须独立
+  /// 保存，否则轮播就再也看不到已经弹过的内容。
+  static const _carouselExamSeenKey = 'exam_alert_carousel_exam_keys';
+  static const _carouselScoreSeenKey = 'exam_alert_carousel_score_seen';
+  static const _carouselScoreSnapshotKey = 'exam_alert_carousel_score_snapshot';
+
   /// 旧版存档键，只用于清理：v1 按学期过滤；v2 不含学号，直接和当前账号
   /// 比较会把别人的成绩当成“被移除”，升级后一律丢弃。
   static const _legacyScoreKeys = <String>[
@@ -211,6 +218,134 @@ class ExamScoreAlertService {
     await prefs.setString(snapshotKey, _encodeArchive(archive));
   }
 
+  /// 应用中心轮播：本次新增、还没在轮播里展示过的考试（按学号分档）。
+  ///
+  /// 与弹窗的「已提示」互相独立：弹窗关掉不会吞掉轮播，轮播翻过也不会
+  /// 吞掉弹窗。首次看到某学号时只登记基线，不把整张历史考试表当新增。
+  Future<List<ExamEntry>> newExamsForCarousel(
+    List<ExamEntry> exams, {
+    String? studentId,
+  }) async {
+    final owner = _resolveStudentId(studentId);
+    final prefs = await _storage.open();
+    final archive = _decodeKeyArchive(prefs.getString(_carouselExamSeenKey));
+    final current = [
+      for (final exam in exams)
+        if (exam.isUpcoming(_now())) _examKey(exam),
+    ];
+    final previous = archive[owner];
+    if (previous == null) {
+      archive[owner] = current;
+      await prefs.setString(
+        _carouselExamSeenKey,
+        _encodeKeyArchive(archive, maxTrackedKeys),
+      );
+      return const [];
+    }
+    final seen = previous.toSet();
+    final added = <ExamEntry>[];
+    for (final exam in exams) {
+      if (!exam.isUpcoming(_now())) continue;
+      if (seen.contains(_examKey(exam))) continue;
+      added.add(exam);
+    }
+    return added;
+  }
+
+  /// 轮播里已经翻过的考试登记为已展示，之后不再进轮播。
+  Future<void> markCarouselExamsShown(
+    List<ExamEntry> exams, {
+    String? studentId,
+  }) async {
+    if (exams.isEmpty) return;
+    final owner = _resolveStudentId(studentId);
+    final prefs = await _storage.open();
+    final archive = _decodeKeyArchive(prefs.getString(_carouselExamSeenKey));
+    final list = [...?archive[owner]];
+    final existing = list.toSet();
+    for (final exam in exams) {
+      final key = _examKey(exam);
+      if (existing.add(key)) list.add(key);
+    }
+    archive[owner] = list;
+    await prefs.setString(
+      _carouselExamSeenKey,
+      _encodeKeyArchive(archive, maxTrackedKeys),
+    );
+  }
+
+  /// 应用中心轮播：本次相对上次新增的成绩记录。
+  ///
+  /// 返回的是展平后的新增记录（同一门课补考出了新分也算一条），已展示过
+  /// 的记录按学号记在 [_carouselScoreSeenKey]，不会因为弹窗关闭而重复或丢失。
+  /// 首次看到某学号只建立基线，不把历史成绩整表当新增。
+  Future<List<ScoreEntry>> newScoresForCarousel(
+    List<ScoreEntry> scores, {
+    String? studentId,
+  }) async {
+    final owner = _resolveStudentId(studentId);
+    final prefs = await _storage.open();
+    final seenArchive = _decodeKeyArchive(
+      prefs.getString(_carouselScoreSeenKey),
+    );
+    final snapshotArchive = _decodeSnapshotArchive(
+      prefs.getString(_carouselScoreSnapshotKey),
+    );
+    final snapshot = _buildSnapshot(scores);
+    final previous = snapshotArchive[owner];
+    if (previous == null) {
+      await _writeCarouselScoreSnapshot(prefs, owner, scores, snapshotArchive);
+      return const [];
+    }
+    if (scores.isEmpty) return const [];
+    final previousSnapshot = _scoreSnapshotFromJson(previous);
+    final changes = _diffSnapshots(previousSnapshot, snapshot);
+    final removed = changes.fold<int>(
+      0,
+      (sum, change) => sum + change.removed.length,
+    );
+    if (removed > maxRemovedRecords &&
+        previousSnapshot.total > 0 &&
+        removed > previousSnapshot.total * maxRemovedRatio) {
+      return const [];
+    }
+    final seen = seenArchive[owner]?.toSet() ?? <String>{};
+    final added = <ScoreEntry>[];
+    for (final change in changes) {
+      for (final entry in change.added) {
+        if (seen.add(_scoreCarouselKey(entry))) added.add(entry);
+      }
+    }
+    if (added.isEmpty) {
+      // 没有新增也把快照推进到最新，避免“被移除”的记录反复参与比对。
+      await _writeCarouselScoreSnapshot(prefs, owner, scores, snapshotArchive);
+      return const [];
+    }
+    return added;
+  }
+
+  /// 轮播里已经翻过的成绩登记为已展示。
+  Future<void> markCarouselScoresShown(
+    List<ScoreEntry> scores, {
+    String? studentId,
+  }) async {
+    if (scores.isEmpty) return;
+    final owner = _resolveStudentId(studentId);
+    final prefs = await _storage.open();
+    final archive = _decodeKeyArchive(prefs.getString(_carouselScoreSeenKey));
+    final list = [...?archive[owner]];
+    final existing = list.toSet();
+    for (final entry in scores) {
+      final key = _scoreCarouselKey(entry);
+      if (existing.add(key)) list.add(key);
+    }
+    archive[owner] = list;
+    await prefs.setString(
+      _carouselScoreSeenKey,
+      _encodeKeyArchive(archive, maxTrackedKeys),
+    );
+  }
+
   /// 清空全部提醒记录（换号时用）：新账号的历史不该被旧账号的记录影响。
   Future<void> reset() async {
     final prefs = await _storage.open();
@@ -221,10 +356,113 @@ class ExamScoreAlertService {
     for (final key in _scoreSnapshotKeys.values) {
       await prefs.remove(key);
     }
+    await prefs.remove(_carouselExamSeenKey);
+    await prefs.remove(_carouselScoreSeenKey);
+    await prefs.remove(_carouselScoreSnapshotKey);
   }
 
   String _resolveStudentId(String? explicit) =>
       (explicit ?? _studentIdProvider?.call() ?? '').trim();
+
+  /// 一条成绩记录在轮播去重里的稳定指纹。
+  static String _scoreCarouselKey(ScoreEntry entry) => [
+    entry.semester,
+    entry.courseCode,
+    entry.courseName,
+    _atomOf(entry),
+  ].join('|');
+
+  Future<void> _writeCarouselScoreSnapshot(
+    PreferencesService prefs,
+    String owner,
+    List<ScoreEntry> scores,
+    Map<String, List<dynamic>> archive,
+  ) async {
+    archive[owner] = _encodeSnapshotList(scores);
+    await prefs.setString(_carouselScoreSnapshotKey, jsonEncode(archive));
+  }
+
+  /// 成绩快照的序列化：每条记录按 JSON 存，解码时还原为可比较列表。
+  static List<Map<String, dynamic>> _encodeSnapshotList(
+    List<ScoreEntry> scores,
+  ) => [for (final entry in scores) entry.toJson()];
+
+  _ScoreSnapshot _scoreSnapshotFromJson(List<dynamic> list) {
+    final entries = <ScoreEntry>[];
+    for (final item in list) {
+      if (item is! Map) continue;
+      try {
+        entries.add(ScoreEntry.fromJson(Map<String, dynamic>.from(item)));
+      } catch (_) {
+        // 单条坏数据只丢那一条。
+      }
+    }
+    return _buildSnapshot(entries);
+  }
+
+  Map<String, List<dynamic>> _decodeSnapshotArchive(String? raw) {
+    final decoded = _decodeGenericArchive(raw);
+    return {
+      for (final entry in decoded.entries)
+        entry.key: [
+          for (final item in entry.value)
+            if (item is Map) Map<String, dynamic>.from(item),
+        ],
+    };
+  }
+
+  Map<String, List<dynamic>> _decodeGenericArchive(String? raw) {
+    if (raw == null || raw.isEmpty) return {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return {};
+      return {
+        for (final entry in decoded.entries)
+          if (entry.key is String && entry.value is List)
+            entry.key as String: List<dynamic>.from(entry.value as List),
+      };
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// `学号 → 字符串列表` 的分档表。
+  Map<String, List<String>> _decodeKeyArchive(String? raw) {
+    if (raw == null || raw.isEmpty) return {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return {};
+      final archive = <String, List<String>>{};
+      for (final entry in decoded.entries) {
+        final owner = entry.key;
+        final value = entry.value;
+        if (owner is! String || value is! List) continue;
+        archive[owner] = [
+          for (final item in value)
+            if (item is String) item,
+        ];
+      }
+      return archive;
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// `学号 → 列表` 的分档表编码；超长时截断保留最近的。
+  String _encodeKeyArchive(
+    Map<String, List<dynamic>> archive, [
+    int? maxPerOwner,
+  ]) {
+    return jsonEncode({
+      for (final entry in archive.entries)
+        entry.key: [
+          if (maxPerOwner != null && entry.value.length > maxPerOwner)
+            ...entry.value.sublist(entry.value.length - maxPerOwner)
+          else
+            ...entry.value,
+        ],
+    });
+  }
 
   /// 清掉不再使用的旧成绩提醒存档（含无学号归属的 v2 快照）。
   Future<void> _removeLegacyScoreState(PreferencesService prefs) async {

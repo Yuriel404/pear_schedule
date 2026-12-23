@@ -11,6 +11,7 @@ import '../app/feature_entries.dart';
 import '../app/feature_launcher.dart';
 import '../app/window_size.dart';
 import '../models/app_center_layout.dart';
+import '../models/exam_score_carousel_item.dart';
 import '../repositories/jwc_notices_repository.dart';
 import '../repositories/settings_repository.dart';
 import '../viewmodels/apps_view_model.dart';
@@ -21,6 +22,7 @@ import '../widgets/build_info_dialog.dart';
 import '../widgets/desktop/desktop_panel.dart';
 import '../widgets/desktop/desktop_shortcuts_dialog.dart';
 import '../widgets/desktop/sidebar_app_picker.dart';
+import '../widgets/exam_score_carousel.dart';
 import '../widgets/floating_nav_bar.dart';
 import '../widgets/text_fit.dart';
 
@@ -41,6 +43,18 @@ class _AppsPageState extends State<AppsPage> {
   final TextEditingController _searchController = TextEditingController();
   String _query = '';
 
+  /// 轮播里的新增考试 / 新增成绩。为空时整条不显示。
+  List<ExamScoreCarouselItem> _carouselItems = const [];
+
+  /// 最近一次算出轮播条目时所属学号，用来把「已展示」登记到同一学号下。
+  String _carouselOwner = '';
+
+  /// 第几次求值请求：只接受最新一次的结果，避免并发写入互相覆盖。
+  int _carouselRequest = 0;
+
+  /// 缓存的依赖作用域：dispose 时不能再通过 context 查找祖先。
+  AppDependencies? _cachedScope;
+
   @override
   void initState() {
     super.initState();
@@ -49,12 +63,122 @@ class _AppsPageState extends State<AppsPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(_jwcNotices.checkForNewIfStale());
+      unawaited(_loadCarousel());
     });
+    // 后台同步、手动刷新或登录态变化都会让考试 / 成绩数据更新，轮播跟着重算。
+    final scope = AppScope.of(context);
+    _cachedScope = scope;
+    scope.exams.addListener(_handleCarouselDataChanged);
+    scope.scores.addListener(_handleCarouselDataChanged);
+    scope.account.addListener(_handleCarouselDataChanged);
+  }
+
+  void _handleCarouselDataChanged() {
+    unawaited(_loadCarousel());
+  }
+
+  /// 计算应用中心顶部轮播：本次同步相对上次新增的考试安排与成绩。
+  ///
+  /// 与弹窗提醒各存各的「已展示」记录（见 [ExamScoreAlertService]），弹窗关掉
+  /// 不会吞掉轮播内容。首次进入只建立基线，不把历史数据整包当新增。
+  Future<void> _loadCarousel() async {
+    if (!mounted) return;
+    final request = ++_carouselRequest;
+    final scope = AppScope.of(context);
+    if (!viewModel.isLoggedIn) {
+      if (_carouselItems.isNotEmpty) {
+        setState(() => _carouselItems = const []);
+      }
+      return;
+    }
+    final studentId = scope.account.lastLoginStudentId ?? '';
+    final items = <ExamScoreCarouselItem>[];
+    try {
+      final newExams = await scope.alerts.newExamsForCarousel(
+        scope.exams.exams,
+        studentId: studentId,
+      );
+      for (final exam in newExams) {
+        items.add(ExamScoreCarouselItem.fromExam(exam));
+      }
+      final newScores = await scope.alerts.newScoresForCarousel(
+        scope.scores.scores,
+        studentId: studentId,
+      );
+      for (final score in newScores) {
+        items.add(ExamScoreCarouselItem.fromScore(score));
+      }
+    } catch (_) {
+      // 轮播只是锦上添花，读存档失败时保持安静。
+      return;
+    }
+    if (!mounted || request != _carouselRequest) return;
+    if (items.isEmpty) {
+      // 没有待展示的新增（可能刚被点开登记过，或弹窗已消费）：清掉轮播条，
+      // 不留下已读内容。
+      if (_carouselItems.isNotEmpty) {
+        setState(() => _carouselItems = const []);
+      }
+      return;
+    }
+    _carouselOwner = studentId;
+    setState(() => _carouselItems = items);
+  }
+
+  /// 轮播里某条已经完整展示过：登记为已展示，但先留在当前轮播队列里，
+  /// 这一轮翻看完再离开页面时就不会再出现。
+  Future<void> _handleCarouselShown(ExamScoreCarouselItem item) async {
+    if (!mounted) return;
+    final scope = AppScope.of(context);
+    if (item.isExam) {
+      await scope.alerts.markCarouselExamsShown(
+        item.exams,
+        studentId: _carouselOwner,
+      );
+    } else {
+      await scope.alerts.markCarouselScoresShown(
+        item.scores,
+        studentId: _carouselOwner,
+      );
+    }
+  }
+
+  /// 点了轮播里的某条：登记已展示并跳到对应页面。
+  Future<void> _handleCarouselTap(ExamScoreCarouselItem item) async {
+    final scope = AppScope.of(context);
+    if (item.isExam) {
+      await scope.alerts.markCarouselExamsShown(
+        item.exams,
+        studentId: _carouselOwner,
+      );
+    } else {
+      await scope.alerts.markCarouselScoresShown(
+        item.scores,
+        studentId: _carouselOwner,
+      );
+    }
+    if (!mounted) return;
+    setState(() {
+      _carouselItems = [
+        for (final entry in _carouselItems)
+          if (entry.key != item.key) entry,
+      ];
+    });
+    final target = featureEntries
+        .where((entry) => entry.id == (item.isExam ? 'exams' : 'scores'))
+        .firstOrNull;
+    if (target != null) {
+      openFeatureEntry(context, target);
+    }
   }
 
   @override
   void dispose() {
     _searchController.dispose();
+    final scope = _cachedScope;
+    scope?.exams.removeListener(_handleCarouselDataChanged);
+    scope?.scores.removeListener(_handleCarouselDataChanged);
+    scope?.account.removeListener(_handleCarouselDataChanged);
     super.dispose();
   }
 
@@ -123,6 +247,14 @@ class _AppsPageState extends State<AppsPage> {
                 if (showDesktopGuide) ...[
                   const SizedBox(height: 12),
                   _buildDesktopGuide(context),
+                ],
+                if (_carouselItems.isNotEmpty) ...[
+                  SizedBox(height: wide ? 14 : 10),
+                  ExamScoreCarousel(
+                    items: _carouselItems,
+                    onTapItem: (item) => unawaited(_handleCarouselTap(item)),
+                    onShown: (item) => unawaited(_handleCarouselShown(item)),
+                  ),
                 ],
                 SizedBox(height: wide ? 14 : 10),
                 Expanded(

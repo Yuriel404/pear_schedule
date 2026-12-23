@@ -1,0 +1,264 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../app/app_colors.dart';
+import '../models/exam_score_carousel_item.dart';
+
+/// 应用中心顶部的「新增」轮播条。
+///
+/// 只负责展示与自动翻页，条目的来源、已读登记由调用方（应用中心）处理；
+/// 没有条目时不占位。
+class ExamScoreCarousel extends StatefulWidget {
+  const ExamScoreCarousel({
+    super.key,
+    required this.items,
+    required this.onTapItem,
+    this.onShown,
+    this.interval = const Duration(seconds: 4),
+  });
+
+  final List<ExamScoreCarouselItem> items;
+  final ValueChanged<ExamScoreCarouselItem> onTapItem;
+
+  /// 某条已经在轮播里完整展示过后回调：调用方据此登记「已展示」。
+  ///
+  /// 只展示过、没点开的条目，离开页面后不该再回来。
+  final ValueChanged<ExamScoreCarouselItem>? onShown;
+
+  final Duration interval;
+
+  @override
+  State<ExamScoreCarousel> createState() => _ExamScoreCarouselState();
+}
+
+class _ExamScoreCarouselState extends State<ExamScoreCarousel> {
+  late final PageController _controller = PageController();
+  Timer? _timer;
+  int _index = 0;
+
+  /// 已经通过「翻页完整展示」回调过的条目，避免重复登记。
+  final Set<String> _shownKeys = <String>{};
+
+  /// 当前页停留多久才算看过：首条在屏幕上停足两秒、其余页停足一秒。
+  static const _firstShownDwell = Duration(seconds: 2);
+  static const _shownDwell = Duration(seconds: 1);
+
+  Timer? _dwellTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleShownReport(_index);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _restartTimer();
+  }
+
+  /// 当前页停够时间才回调「已展示」：快速滑过不算看过。
+  void _scheduleShownReport(int index) {
+    _dwellTimer?.cancel();
+    if (index < 0 || index >= widget.items.length) return;
+    final item = widget.items[index];
+    _dwellTimer = Timer(index == 0 ? _firstShownDwell : _shownDwell, () {
+      if (!mounted) return;
+      if (_index != index || index >= widget.items.length) return;
+      if (widget.items[index].key != item.key) return;
+      _reportShown(item);
+    });
+  }
+
+  void _reportShown(ExamScoreCarouselItem item) {
+    if (!_shownKeys.add(item.key)) return;
+    widget.onShown?.call(item);
+  }
+
+  @override
+  void didUpdateWidget(covariant ExamScoreCarousel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final listChanged =
+        oldWidget.items.length != widget.items.length ||
+        !_sameItems(oldWidget.items, widget.items);
+    if (listChanged) {
+      _index = 0;
+      _shownKeys.clear();
+      if (_controller.hasClients) {
+        _controller.jumpToPage(0);
+      }
+      _restartTimer();
+      _scheduleShownReport(_index);
+    }
+  }
+
+  bool _sameItems(
+    List<ExamScoreCarouselItem> a,
+    List<ExamScoreCarouselItem> b,
+  ) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].key != b[i].key) return false;
+    }
+    return true;
+  }
+
+  void _restartTimer() {
+    _timer?.cancel();
+    if (widget.items.length < 2 || MediaQuery.disableAnimationsOf(context)) {
+      return;
+    }
+    _timer = Timer.periodic(widget.interval, (_) {
+      if (!mounted || !_controller.hasClients) return;
+      final next = (_index + 1) % widget.items.length;
+      _controller.animateToPage(
+        next,
+        duration: const Duration(milliseconds: 420),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _dwellTimer?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final items = widget.items;
+    if (items.isEmpty) return const SizedBox.shrink();
+    final accent = AppColors.accentDeep(context);
+    final secondary = AppColors.textSecondary(context);
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.accentTint(context),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            height: 48,
+            child: Row(
+              children: [
+                const SizedBox(width: 14),
+                Icon(
+                  items[_index].isExam
+                      ? Icons.event_note_rounded
+                      : Icons.school_rounded,
+                  size: 18,
+                  color: accent,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: PageView.builder(
+                    controller: _controller,
+                    itemCount: items.length,
+                    onPageChanged: (value) {
+                      setState(() => _index = value);
+                      _scheduleShownReport(value);
+                    },
+                    itemBuilder: (context, index) => _CarouselSlide(
+                      item: items[index],
+                      onTap: () => widget.onTapItem(items[index]),
+                    ),
+                  ),
+                ),
+                if (items.length > 1)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 12),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (var i = 0; i < items.length; i++)
+                          Container(
+                            width: i == _index ? 14 : 5,
+                            height: 5,
+                            margin: const EdgeInsets.only(left: 4),
+                            decoration: BoxDecoration(
+                              color: i == _index
+                                  ? accent
+                                  : accent.withValues(alpha: 0.25),
+                              borderRadius: BorderRadius.circular(3),
+                            ),
+                          ),
+                      ],
+                    ),
+                  )
+                else
+                  const SizedBox(width: 14),
+              ],
+            ),
+          ),
+          // 底部一条细分隔线之外的留白，与下方卡片区隔开。
+          SizedBox(height: 2, child: DecoratedBox(
+            decoration: BoxDecoration(color: secondary.withValues(alpha: 0.04)),
+          )),
+        ],
+      ),
+    );
+  }
+}
+
+class _CarouselSlide extends StatelessWidget {
+  const _CarouselSlide({required this.item, required this.onTap});
+
+  final ExamScoreCarouselItem item;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final primary = AppColors.textPrimary(context);
+    final secondary = AppColors.textSecondary(context);
+    final accent = AppColors.accentDeep(context);
+    return Semantics(
+      button: true,
+      label: '${item.isExam ? '新增考试' : '新增成绩'} ${item.courseName}',
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Row(
+            children: [
+              Flexible(
+                child: Text(
+                  item.courseName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: primary,
+                  ),
+                ),
+              ),
+              if (item.hasDetail) ...[
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    item.detail,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: item.isExam ? secondary : accent,
+                      fontWeight: item.isExam ? FontWeight.w400 : FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(width: 4),
+              Icon(Icons.chevron_right_rounded, size: 18, color: accent),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
