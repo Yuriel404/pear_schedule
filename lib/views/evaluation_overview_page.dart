@@ -379,7 +379,8 @@ class _SelectableCategoryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tasks = viewModel.evaluableTasksForCategory(category.label);
+    // 展开后显示该分类的全部课程（含已评），已评课程仅展示与查看，不参与勾选。
+    final tasks = viewModel.tasksForCategory(category.label);
     final allSelected = viewModel.allBatchScopeSelected(category.label);
     final someSelected = viewModel.someBatchScopeSelected(category.label);
     final selectedCount = viewModel.selectedBatchCountForScope(category.label);

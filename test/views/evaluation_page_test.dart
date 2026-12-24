@@ -50,6 +50,7 @@ class _FakeGateway implements EvaluationGateway {
   int saveCalls = 0;
   int submitCalls = 0;
   bool submittedAll = false;
+  final Set<String> submittedIds = <String>{};
 
   EvaluationTask _task({
     required String id,
@@ -58,19 +59,18 @@ class _FakeGateway implements EvaluationGateway {
     required String courseName,
     required String teacher,
   }) {
+    final submitted = submittedAll || submittedIds.contains(id);
     return EvaluationTask(
       id: id,
       categoryLabel: categoryLabel,
       courseCode: courseCode,
       courseName: courseName,
       teacherName: teacher,
-      status: submittedAll
-          ? EvaluationStatus.submitted
-          : EvaluationStatus.pending,
+      status: submitted ? EvaluationStatus.submitted : EvaluationStatus.pending,
       editUri: Uri.parse(
         'https://bkjw.njust.edu.cn/njlgdx/xspj/xspj_edit.do?jx02id=$id',
       ),
-      totalScore: submittedAll ? 18 : null,
+      totalScore: submitted ? 18 : null,
     );
   }
 
@@ -174,14 +174,15 @@ class _MemoryStorage implements PreferencesService {
 }
 
 Future<({AppDependencies dependencies, _FakeGateway gateway})> _pumpOverview(
-  WidgetTester tester,
-) async {
+  WidgetTester tester, {
+  Set<String> submittedIds = const <String>{},
+}) async {
   tester.view.physicalSize = const Size(390, 844) * 2;
   tester.view.devicePixelRatio = 2;
   addTearDown(tester.view.reset);
 
   final storage = _MemoryStorage();
-  final gateway = _FakeGateway();
+  final gateway = _FakeGateway()..submittedIds.addAll(submittedIds);
   final dependencies = AppDependencies(
     storage: storage,
     evaluationGateway: gateway,
@@ -365,5 +366,22 @@ void main() {
     expect(gateway.saveCalls, 0);
     expect(find.text('全部课程'), findsOneWidget);
     expect(find.text('保存到教务 2 门'), findsOneWidget);
+  });
+
+  testWidgets('分类展开列表同时显示已评课程与未评课程', (tester) async {
+    await _pumpOverview(tester, submittedIds: {'theory-1'});
+
+    await tester.tap(
+      find.byKey(const ValueKey('evaluation_category_open_理论课评教')),
+    );
+    await tester.pumpAndSettle();
+
+    // 已评课程也要显示在分类展开列表里，只是不参与批量勾选。
+    expect(find.text('Python程序设计'), findsOneWidget);
+    final checkbox = tester.widget<Checkbox>(
+      find.byKey(const ValueKey('evaluation_task_checkbox_theory-1')),
+    );
+    expect(checkbox.onChanged, isNull);
+    expect(checkbox.value, isNot(isTrue));
   });
 }
