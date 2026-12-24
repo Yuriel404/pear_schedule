@@ -124,8 +124,8 @@ class _TimerCard extends StatelessWidget {
                 Positioned.fill(
                   child: TweenAnimationBuilder<double>(
                     tween: Tween(begin: 0, end: viewModel.progress),
-                    duration: MotionSpec.durationOf(context, MotionSpec.short),
-                    curve: Curves.linear,
+                    duration: MotionSpec.durationOf(context, MotionSpec.state),
+                    curve: MotionSpec.curveOf(context, Curves.linear),
                     builder: (context, value, child) {
                       return CircularProgressIndicator(
                         value: value,
@@ -144,25 +144,55 @@ class _TimerCard extends StatelessWidget {
                       width: 170,
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
-                        child: Text(
-                          viewModel.clockText,
-                          style: TextStyle(
-                            fontSize: 44,
-                            height: 1.1,
-                            letterSpacing: 1,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.textPrimary(context),
-                            fontFeatures: const [FontFeature.tabularFigures()],
+                        child: AnimatedSwitcher(
+                          duration: MotionSpec.durationOf(
+                            context,
+                            MotionSpec.micro,
+                          ),
+                          switchInCurve: MotionSpec.decelerate,
+                          switchOutCurve: MotionSpec.accelerate,
+                          transitionBuilder: (child, animation) {
+                            return FadeTransition(
+                              opacity: animation,
+                              child: ScaleTransition(
+                                scale: Tween<double>(begin: 0.96, end: 1)
+                                    .animate(animation),
+                                child: child,
+                              ),
+                            );
+                          },
+                          child: Text(
+                            viewModel.clockText,
+                            key: ValueKey(viewModel.clockText),
+                            style: TextStyle(
+                              fontSize: 44,
+                              height: 1.1,
+                              letterSpacing: 1,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.textPrimary(context),
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
                           ),
                         ),
                       ),
                     ),
                     const SizedBox(height: AppSpacing.xs),
-                    Text(
-                      _statusText(viewModel),
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: AppColors.textSecondary(context),
+                    AnimatedSwitcher(
+                      duration: MotionSpec.durationOf(
+                        context,
+                        MotionSpec.micro,
+                      ),
+                      switchInCurve: MotionSpec.decelerate,
+                      switchOutCurve: MotionSpec.accelerate,
+                      child: Text(
+                        _statusText(viewModel),
+                        key: ValueKey(_statusText(viewModel)),
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: AppColors.textSecondary(context),
+                        ),
                       ),
                     ),
                   ],
@@ -183,13 +213,43 @@ class _TimerCard extends StatelessWidget {
                   onPressed: viewModel.status == PomodoroStatus.running
                       ? viewModel.pause
                       : viewModel.start,
-                  icon: Icon(
-                    viewModel.status == PomodoroStatus.running
-                        ? Icons.pause_rounded
-                        : Icons.play_arrow_rounded,
-                    size: 20,
+                  icon: AnimatedSwitcher(
+                    duration: MotionSpec.durationOf(
+                      context,
+                      MotionSpec.state,
+                    ),
+                    switchInCurve: MotionSpec.decelerate,
+                    switchOutCurve: MotionSpec.accelerate,
+                    transitionBuilder: (child, animation) {
+                      return FadeTransition(
+                        opacity: animation,
+                        child: ScaleTransition(
+                          scale: Tween<double>(begin: 0.8, end: 1)
+                              .animate(animation),
+                          child: child,
+                        ),
+                      );
+                    },
+                    child: Icon(
+                      viewModel.status == PomodoroStatus.running
+                          ? Icons.pause_rounded
+                          : Icons.play_arrow_rounded,
+                      key: ValueKey(viewModel.status == PomodoroStatus.running),
+                      size: 20,
+                    ),
                   ),
-                  label: Text(_primaryButtonLabel(viewModel)),
+                  label: AnimatedSwitcher(
+                    duration: MotionSpec.durationOf(
+                      context,
+                      MotionSpec.state,
+                    ),
+                    switchInCurve: MotionSpec.decelerate,
+                    switchOutCurve: MotionSpec.accelerate,
+                    child: Text(
+                      _primaryButtonLabel(viewModel),
+                      key: ValueKey(_primaryButtonLabel(viewModel)),
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(width: AppSpacing.sm + AppSpacing.xxs),
@@ -253,7 +313,9 @@ class _PhasePill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final foreground = AppColors.accentDeep(context);
-    return Container(
+    return AnimatedContainer(
+      duration: MotionSpec.durationOf(context, MotionSpec.state),
+      curve: MotionSpec.decelerate,
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.md,
         vertical: AppSpacing.xs + AppSpacing.xxs,
@@ -262,26 +324,41 @@ class _PhasePill extends StatelessWidget {
         color: AppColors.accentTint(context),
         borderRadius: BorderRadius.circular(AppRadius.pill),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            phase == PomodoroPhase.focus
-                ? Icons.center_focus_strong_rounded
-                : Icons.local_cafe_rounded,
-            size: 15,
-            color: foreground,
-          ),
-          const SizedBox(width: AppSpacing.xs + AppSpacing.xxs),
-          Text(
-            phase.label,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
+      child: AnimatedSwitcher(
+        duration: MotionSpec.durationOf(context, MotionSpec.state),
+        switchInCurve: MotionSpec.decelerate,
+        switchOutCurve: MotionSpec.accelerate,
+        transitionBuilder: (child, animation) {
+          return FadeTransition(
+            opacity: animation,
+            child: ScaleTransition(
+              scale: Tween<double>(begin: 0.92, end: 1).animate(animation),
+              child: child,
+            ),
+          );
+        },
+        child: Row(
+          key: ValueKey(phase),
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              phase == PomodoroPhase.focus
+                  ? Icons.center_focus_strong_rounded
+                  : Icons.local_cafe_rounded,
+              size: 15,
               color: foreground,
             ),
-          ),
-        ],
+            const SizedBox(width: AppSpacing.xs + AppSpacing.xxs),
+            Text(
+              phase.label,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: foreground,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

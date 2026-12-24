@@ -123,4 +123,23 @@ void main() {
     expect(find.text('45:00'), findsOneWidget);
     expect(find.text('45 分钟'), findsOneWidget);
   });
+
+  testWidgets('开始与阶段切换带有过渡动画', (tester) async {
+    final viewModel = await pumpPage(tester);
+
+    expect(find.byType(AnimatedSwitcher), findsWidgets);
+
+    await tester.tap(find.text('开始专注'));
+    await tester.pump();
+    // 动画尚未结束时应处于过渡状态。
+    expect(tester.binding.hasScheduledFrame, isTrue);
+    await tester.pumpAndSettle();
+    expect(find.text('暂停'), findsOneWidget);
+
+    now = now.add(const Duration(minutes: 25));
+    viewModel.sync();
+    await tester.pump();
+    expect(find.text('短休息'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+  });
 }
