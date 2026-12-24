@@ -518,14 +518,15 @@ class _BatchCourseTile extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Checkbox(
-                key: ValueKey('evaluation_task_checkbox_${task.id}'),
-                value: selected,
-                onChanged: submitted
-                    ? null
-                    : (value) =>
-                          viewModel.selectBatchTask(task.id, value ?? false),
-              ),
+              if (!submitted)
+                Checkbox(
+                  key: ValueKey('evaluation_task_checkbox_${task.id}'),
+                  value: selected,
+                  onChanged: (value) =>
+                      viewModel.selectBatchTask(task.id, value ?? false),
+                )
+              else
+                const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,

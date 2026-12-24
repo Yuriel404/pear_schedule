@@ -376,12 +376,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 已评课程也要显示在分类展开列表里，只是不参与批量勾选。
+    // 已评课程也要显示在分类展开列表里，只是不再提供勾选框。
     expect(find.text('Python程序设计'), findsOneWidget);
-    final checkbox = tester.widget<Checkbox>(
+    expect(
       find.byKey(const ValueKey('evaluation_task_checkbox_theory-1')),
+      findsNothing,
     );
-    expect(checkbox.onChanged, isNull);
-    expect(checkbox.value, isNot(isTrue));
   });
 }

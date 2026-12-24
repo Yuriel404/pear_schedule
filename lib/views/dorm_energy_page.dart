@@ -568,7 +568,6 @@ class _BalanceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = AppColors.accentDeep(context);
     final balance = reading?.balanceKwh;
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
@@ -596,6 +595,15 @@ class _BalanceCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 18),
+          Text(
+            '余额',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textSecondary(context),
+            ),
+          ),
+          const SizedBox(height: 4),
           Row(
             crossAxisAlignment: CrossAxisAlignment.baseline,
             textBaseline: TextBaseline.alphabetic,
@@ -603,24 +611,20 @@ class _BalanceCard extends StatelessWidget {
               Text(
                 balance == null ? '--' : _formatKwh(balance),
                 style: TextStyle(
-                  fontSize: 44,
-                  height: 1.0,
+                  fontSize: 34,
+                  height: 1.1,
                   fontWeight: FontWeight.w700,
-                  letterSpacing: -1,
-                  color: accent,
+                  color: AppColors.textPrimary(context),
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
               const SizedBox(width: 6),
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Text(
-                  '度',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textSecondary(context),
-                  ),
+              Text(
+                '度',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textSecondary(context),
                 ),
               ),
             ],

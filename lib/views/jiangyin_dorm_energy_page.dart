@@ -1151,6 +1151,15 @@ class _BalanceCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 10),
+          Text(
+            '余额',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textSecondary(context),
+            ),
+          ),
+          const SizedBox(height: 4),
           Row(
             crossAxisAlignment: CrossAxisAlignment.baseline,
             textBaseline: TextBaseline.alphabetic,
@@ -1164,13 +1173,15 @@ class _BalanceCard extends StatelessWidget {
                   color: warning
                       ? colors.error
                       : AppColors.textPrimary(context),
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
-              const SizedBox(width: 4),
+              const SizedBox(width: 6),
               Text(
                 '元',
                 style: TextStyle(
                   fontSize: 14,
+                  fontWeight: FontWeight.w600,
                   color: AppColors.textSecondary(context),
                 ),
               ),
