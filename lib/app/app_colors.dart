@@ -31,8 +31,13 @@ class AppColors {
   );
 
   /// [accentDeep] 的取值本体，供没有 [BuildContext] 的地方调用（同 [cardSoftFor]）。
-  static Color accentDeepFor(ColorScheme scheme, {required bool customSeed}) =>
-      customSeed ? scheme.primary : primaryDeep;
+  ///
+  /// 深色模式下 `primaryDeep` 压在新压暗的淡底上几乎不可读（实测约 1.5:1），
+  /// 改走 M3 dark `primary`（默认紫约 #CFC2FF），淡底按钮、提示图标与链接均跟随。
+  static Color accentDeepFor(ColorScheme scheme, {required bool customSeed}) {
+    if (scheme.brightness == Brightness.dark) return scheme.primary;
+    return customSeed ? scheme.primary : primaryDeep;
+  }
 
   /// 跟随当前主题色的浅色调，替代原先写死的 [primaryTint]。
   ///
