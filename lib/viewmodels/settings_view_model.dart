@@ -197,6 +197,11 @@ class SettingsViewModel extends ViewModel {
   Future<void> Function(bool) get setDesktopGuideDismissed =>
       _settings.setDesktopGuideDismissed;
 
+  /// 应用中心顶部的「新增考试 / 新增成绩」轮播是否已被用户关闭。
+  bool get examScoreCarouselDismissed => _settings.examScoreCarouselDismissed;
+  Future<void> Function(bool) get setExamScoreCarouselDismissed =>
+      _settings.setExamScoreCarouselDismissed;
+
   /// 桌面左侧导航是否折叠为仅图标。
   bool get desktopNavCollapsed => _settings.desktopNavCollapsed;
   Future<void> Function(bool) get setDesktopNavCollapsed =>

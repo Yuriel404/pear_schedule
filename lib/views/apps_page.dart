@@ -52,6 +52,13 @@ class _AppsPageState extends State<AppsPage> {
   /// 第几次求值请求：只接受最新一次的结果，避免并发写入互相覆盖。
   int _carouselRequest = 0;
 
+  /// 用户点过某条后，这一轮先把它留在轮播里（弱化显示）；只有明确点
+  /// 「关闭」或离开页面后才完全消失。记录的是已经点过、但还没移除的 key。
+  final Set<String> _carouselVisitedKeys = <String>{};
+
+  /// 轮播的「关闭」按钮写入偏好后，本地立即隐藏，不等偏好回读。
+  bool _carouselHiddenLocally = false;
+
   /// 缓存的依赖作用域：dispose 时不能再通过 context 查找祖先。
   AppDependencies? _cachedScope;
 
@@ -121,8 +128,21 @@ class _AppsPageState extends State<AppsPage> {
       }
       return;
     }
+    // 换号时清掉上一个账号的本地状态：新账号的关闭偏好是独立存的，
+    // 不能因为上一个账号点过关掉就不给新账号看。
+    final accountChanged = _carouselOwner != studentId;
+    if (accountChanged) {
+      _carouselVisitedKeys.clear();
+      _carouselHiddenLocally = false;
+    }
     _carouselOwner = studentId;
-    setState(() => _carouselItems = items);
+    setState(() {
+      // 展示新内容时，之前点过的条目已经由存档记录为已展示，不再重复标记。
+      _carouselVisitedKeys.removeWhere(
+        (key) => !items.any((item) => item.key == key),
+      );
+      _carouselItems = items;
+    });
   }
 
   /// 轮播里某条已经完整展示过：登记为已展示，但先留在当前轮播队列里，
@@ -143,7 +163,10 @@ class _AppsPageState extends State<AppsPage> {
     }
   }
 
-  /// 点了轮播里的某条：登记已展示并跳到对应页面。
+  /// 点了轮播里的某条：跳到对应页面，但**不立刻删除**这一条。
+  ///
+  /// 先改成弱化的「已查看」样式留在轮播里，避免误触后以为提醒被吞了；
+  /// 用户可继续点开看，或点轮播右侧的关闭按钮收起整条。
   Future<void> _handleCarouselTap(ExamScoreCarouselItem item) async {
     final scope = AppScope.of(context);
     if (item.isExam) {
@@ -158,18 +181,20 @@ class _AppsPageState extends State<AppsPage> {
       );
     }
     if (!mounted) return;
-    setState(() {
-      _carouselItems = [
-        for (final entry in _carouselItems)
-          if (entry.key != item.key) entry,
-      ];
-    });
+    setState(() => _carouselVisitedKeys.add(item.key));
     final target = featureEntries
         .where((entry) => entry.id == (item.isExam ? 'exams' : 'scores'))
         .firstOrNull;
     if (target != null) {
       openFeatureEntry(context, target);
     }
+  }
+
+  /// 点轮播右侧的关闭按钮：整条收起，并写入偏好，之后不再出现。
+  Future<void> _dismissCarousel() async {
+    final settings = AppScope.of(context).settings;
+    setState(() => _carouselHiddenLocally = true);
+    await settings.setExamScoreCarouselDismissed(true);
   }
 
   @override
@@ -229,6 +254,11 @@ class _AppsPageState extends State<AppsPage> {
         final settings = AppScope.of(context).settings;
         final showDesktopGuide =
             wide && !_editing && !settings.desktopGuideDismissed;
+        // 轮播是否显示：有内容、用户没点关闭、也没在本地先隐藏。
+        final showCarousel =
+            _carouselItems.isNotEmpty &&
+            !_carouselHiddenLocally &&
+            !settings.examScoreCarouselDismissed;
         return AppPageBody(
           maxWidth: wide ? 1120 : 920,
           child: Padding(
@@ -248,12 +278,14 @@ class _AppsPageState extends State<AppsPage> {
                   const SizedBox(height: 12),
                   _buildDesktopGuide(context),
                 ],
-                if (_carouselItems.isNotEmpty) ...[
+                if (showCarousel) ...[
                   SizedBox(height: wide ? 14 : 10),
                   ExamScoreCarousel(
                     items: _carouselItems,
+                    visitedKeys: _carouselVisitedKeys,
                     onTapItem: (item) => unawaited(_handleCarouselTap(item)),
                     onShown: (item) => unawaited(_handleCarouselShown(item)),
+                    onDismiss: () => unawaited(_dismissCarousel()),
                   ),
                 ],
                 SizedBox(height: wide ? 14 : 10),

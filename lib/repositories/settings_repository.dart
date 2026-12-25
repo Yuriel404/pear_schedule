@@ -156,6 +156,12 @@ abstract class SettingsRepository extends Repository {
   bool get desktopGuideDismissed;
   Future<void> setDesktopGuideDismissed(bool value);
 
+  /// 应用中心顶部的「新增考试 / 新增成绩」轮播是否已被用户关闭（默认 false）。
+  ///
+  /// 关闭后不再显示轮播条；新学号或重新开启后恢复。
+  bool get examScoreCarouselDismissed;
+  Future<void> setExamScoreCarouselDismissed(bool value);
+
   /// 桌面左侧导航是否折叠为仅图标（默认 false，展开带文字）。
   bool get desktopNavCollapsed;
   Future<void> setDesktopNavCollapsed(bool value);
@@ -647,6 +653,9 @@ class LocalSettingsRepository extends SettingsRepository {
   bool get desktopGuideDismissed => _desktopGuideDismissed;
 
   @override
+  bool get examScoreCarouselDismissed => _examScoreCarouselDismissed;
+
+  @override
   bool get desktopNavCollapsed => _desktopNavCollapsed;
 
   @override
@@ -869,6 +878,7 @@ class LocalSettingsRepository extends SettingsRepository {
   bool _showSyncReadyNotice = true;
   bool _showSemesterDateMissingNotice = true;
   bool _desktopGuideDismissed = false;
+  bool _examScoreCarouselDismissed = false;
   bool _desktopNavCollapsed = false;
   // 课程提醒默认关闭：实时通知和下课提醒都必须由用户明确开启。
   bool _courseNotificationEnabled = false;
@@ -998,6 +1008,8 @@ class LocalSettingsRepository extends SettingsRepository {
     _showSemesterDateMissingNotice =
         prefs.getBool(_showSemesterDateMissingNoticeKey) ?? true;
     _desktopGuideDismissed = prefs.getBool(_desktopGuideDismissedKey) ?? false;
+    _examScoreCarouselDismissed =
+        prefs.getBool(_examScoreCarouselDismissedKey) ?? false;
     _desktopNavCollapsed = prefs.getBool(_desktopNavCollapsedKey) ?? false;
     _courseNotificationEnabled =
         prefs.getBool(_courseNotificationEnabledKey) ?? false;
@@ -1405,6 +1417,8 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _showSemesterDateMissingNoticeKey =
       'semester_date_missing_notice_enabled';
   static const _desktopGuideDismissedKey = 'desktop_guide_dismissed';
+  static const _examScoreCarouselDismissedKey =
+      'exam_score_carousel_dismissed';
   static const _desktopNavCollapsedKey = 'desktop_nav_collapsed';
   static const _courseNotificationEnabledKey =
       'course_live_notification_enabled';
@@ -1611,6 +1625,16 @@ class LocalSettingsRepository extends SettingsRepository {
 
     final prefs = await _storage.open();
     await prefs.setBool(_desktopGuideDismissedKey, value);
+  }
+
+  @override
+  Future<void> setExamScoreCarouselDismissed(bool value) async {
+    if (_examScoreCarouselDismissed == value) return;
+    _examScoreCarouselDismissed = value;
+    notifyListeners();
+
+    final prefs = await _storage.open();
+    await prefs.setBool(_examScoreCarouselDismissedKey, value);
   }
 
   @override

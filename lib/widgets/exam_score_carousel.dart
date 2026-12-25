@@ -8,23 +8,31 @@ import '../models/exam_score_carousel_item.dart';
 /// 应用中心顶部的「新增」轮播条。
 ///
 /// 只负责展示与自动翻页，条目的来源、已读登记由调用方（应用中心）处理；
-/// 没有条目时不占位。
+/// 没有条目时不占位。右侧的关闭按钮收起整条轮播。
 class ExamScoreCarousel extends StatefulWidget {
   const ExamScoreCarousel({
     super.key,
     required this.items,
     required this.onTapItem,
+    this.visitedKeys = const <String>{},
     this.onShown,
+    this.onDismiss,
     this.interval = const Duration(seconds: 4),
   });
 
   final List<ExamScoreCarouselItem> items;
   final ValueChanged<ExamScoreCarouselItem> onTapItem;
 
-  /// 某条已经在轮播里完整展示过后回调：调用方据此登记「已展示」。
+  /// 已经点开过的条目 key：仍留在轮播里，但按「已查看」弱化显示。
   ///
-  /// 只展示过、没点开的条目，离开页面后不该再回来。
+  /// 误触后不会以为提醒被吞了，用户还能再次点开或手动关闭整条。
+  final Set<String> visitedKeys;
+
+  /// 某条已经在轮播里完整展示过后回调：调用方据此登记「已展示」。
   final ValueChanged<ExamScoreCarouselItem>? onShown;
+
+  /// 点右侧关闭按钮：调用方收起整条并写入偏好。
+  final VoidCallback? onDismiss;
 
   final Duration interval;
 
@@ -165,13 +173,14 @@ class _ExamScoreCarouselState extends State<ExamScoreCarousel> {
                     },
                     itemBuilder: (context, index) => _CarouselSlide(
                       item: items[index],
+                      visited: widget.visitedKeys.contains(items[index].key),
                       onTap: () => widget.onTapItem(items[index]),
                     ),
                   ),
                 ),
                 if (items.length > 1)
                   Padding(
-                    padding: const EdgeInsets.only(right: 12),
+                    padding: const EdgeInsets.only(right: 8),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -189,6 +198,20 @@ class _ExamScoreCarouselState extends State<ExamScoreCarousel> {
                           ),
                       ],
                     ),
+                  ),
+                if (widget.onDismiss != null)
+                  IconButton(
+                    tooltip: '关闭',
+                    onPressed: widget.onDismiss,
+                    icon: const Icon(Icons.close_rounded, size: 18),
+                    color: secondary,
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minWidth: 36,
+                      minHeight: 36,
+                    ),
+                    splashRadius: 18,
                   )
                 else
                   const SizedBox(width: 14),
@@ -206,9 +229,17 @@ class _ExamScoreCarouselState extends State<ExamScoreCarousel> {
 }
 
 class _CarouselSlide extends StatelessWidget {
-  const _CarouselSlide({required this.item, required this.onTap});
+  const _CarouselSlide({
+    required this.item,
+    required this.visited,
+    required this.onTap,
+  });
 
   final ExamScoreCarouselItem item;
+
+  /// 已经点开过：弱化显示，但仍保留、可再次点击。
+  final bool visited;
+
   final VoidCallback onTap;
 
   @override
@@ -216,9 +247,11 @@ class _CarouselSlide extends StatelessWidget {
     final primary = AppColors.textPrimary(context);
     final secondary = AppColors.textSecondary(context);
     final accent = AppColors.accentDeep(context);
+    final dim = secondary.withValues(alpha: 0.6);
     return Semantics(
       button: true,
-      label: '${item.isExam ? '新增考试' : '新增成绩'} ${item.courseName}',
+      label:
+          '${item.isExam ? '新增考试' : '新增成绩'} ${item.courseName}${visited ? '，已查看' : ''}',
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(8),
@@ -234,7 +267,7 @@ class _CarouselSlide extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
-                    color: primary,
+                    color: visited ? dim : primary,
                   ),
                 ),
               ),
@@ -247,14 +280,32 @@ class _CarouselSlide extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 12.5,
-                      color: item.isExam ? secondary : accent,
-                      fontWeight: item.isExam ? FontWeight.w400 : FontWeight.w700,
+                      color: visited
+                          ? dim
+                          : item.isExam
+                          ? secondary
+                          : accent,
+                      fontWeight: item.isExam || visited
+                          ? FontWeight.w400
+                          : FontWeight.w700,
                     ),
                   ),
                 ),
               ],
+              if (visited) ...[
+                const SizedBox(width: 6),
+                Icon(
+                  Icons.check_circle_outline_rounded,
+                  size: 14,
+                  color: dim,
+                ),
+              ],
               const SizedBox(width: 4),
-              Icon(Icons.chevron_right_rounded, size: 18, color: accent),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 18,
+                color: visited ? dim : accent,
+              ),
             ],
           ),
         ),

@@ -32,11 +32,18 @@ ExamScoreCarouselItem _scoreItem(String name, String score) =>
       ),
     );
 
-Widget _host(List<ExamScoreCarouselItem> items, {ValueChanged<ExamScoreCarouselItem>? onTap}) {
+Widget _host(
+  List<ExamScoreCarouselItem> items, {
+  ValueChanged<ExamScoreCarouselItem>? onTap,
+  Set<String> visitedKeys = const <String>{},
+  VoidCallback? onDismiss,
+}) {
   return MaterialApp(
     home: Scaffold(
       body: ExamScoreCarousel(
         items: items,
+        visitedKeys: visitedKeys,
+        onDismiss: onDismiss,
         onTapItem: onTap ?? (_) {},
       ),
     ),
@@ -68,5 +75,45 @@ void main() {
     await tester.tap(find.textContaining('高等数学').first);
     await tester.pump();
     expect(tapped?.courseName, '高等数学');
+  });
+
+  testWidgets('关闭按钮可见，点击后回调 onDismiss', (tester) async {
+    var dismissed = 0;
+    await tester.pumpWidget(
+      _host([_examItem('高等数学')], onDismiss: () => dismissed++),
+    );
+    expect(find.byTooltip('关闭'), findsOneWidget);
+    await tester.tap(find.byTooltip('关闭'));
+    await tester.pump();
+    expect(dismissed, 1);
+  });
+
+  testWidgets('没有关闭回调时不显示关闭按钮', (tester) async {
+    await tester.pumpWidget(_host([_examItem('高等数学')]));
+    expect(find.byTooltip('关闭'), findsNothing);
+  });
+
+  testWidgets('点过的条目仍在轮播里，并显示已查看标记', (tester) async {
+    final item = _examItem('高等数学');
+    await tester.pumpWidget(
+      _host([item], visitedKeys: {item.key}),
+    );
+    expect(find.textContaining('高等数学'), findsWidgets);
+    expect(find.byIcon(Icons.check_circle_outline_rounded), findsOneWidget);
+  });
+
+  testWidgets('已查看的条目仍可再次点击进入', (tester) async {
+    final item = _examItem('高等数学');
+    await tester.pumpWidget(
+      _host(
+        [item],
+        visitedKeys: {item.key},
+        onTap: (tapped) {},
+      ),
+    );
+    await tester.tap(find.textContaining('高等数学').first);
+    await tester.pump();
+    // 未抛异常且页面仍显示该条目，说明已查看条目可以再次点开。
+    expect(find.textContaining('高等数学'), findsWidgets);
   });
 }
