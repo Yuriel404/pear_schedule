@@ -218,6 +218,75 @@ void main() {
       expect(requested.last.path, endsWith('/data/xxk.json'));
     });
 
+    test('23 级自动模式固定显示 2022 版，不受旧账号标记影响', () async {
+      account.switchStudent('923110800724', isGraduate: true);
+      final viewModel = CourseSelectionViewModel(
+        account,
+        scores,
+        session,
+        service,
+        preferences,
+      );
+      viewModel.ensureReady();
+      await pumpEventQueue();
+
+      expect(viewModel.enrollmentYear, 2023);
+      expect(viewModel.effectiveVersion, CourseCategoryVersion.v2022);
+      expect(viewModel.manualVersion, isNull);
+      expect(requested.last.path, endsWith('/data/xxk_2022.json'));
+    });
+
+    test('923 学号手动选择 2026 后仍可覆盖，切回自动恢复 2022', () async {
+      account.switchStudent('923110800724');
+      final viewModel = CourseSelectionViewModel(
+        account,
+        scores,
+        session,
+        service,
+        preferences,
+      );
+      viewModel.ensureReady();
+      await pumpEventQueue();
+
+      await viewModel.setManualVersion(CourseCategoryVersion.v2026);
+      await pumpEventQueue();
+      expect(viewModel.effectiveVersion, CourseCategoryVersion.v2026);
+      expect(viewModel.manualVersion, CourseCategoryVersion.v2026);
+
+      await viewModel.setManualVersion(null);
+      await pumpEventQueue();
+      expect(viewModel.effectiveVersion, CourseCategoryVersion.v2022);
+      expect(viewModel.manualVersion, isNull);
+      expect(
+        preferences.values['course_category_version::923110800724'],
+        isNull,
+      );
+    });
+
+    test('学号不变但自动存储被清掉时，进入页面恢复自动模式', () async {
+      account.switchStudent('923110800724');
+      final viewModel = CourseSelectionViewModel(
+        account,
+        scores,
+        session,
+        service,
+        preferences,
+      );
+      viewModel.ensureReady();
+      await pumpEventQueue();
+
+      await viewModel.setManualVersion(CourseCategoryVersion.v2026);
+      await pumpEventQueue();
+      expect(viewModel.manualVersion, CourseCategoryVersion.v2026);
+
+      // 模拟外部清理或旧版本迁移后只剩自动：再次进入必须回到自动 2022。
+      preferences.values.remove('course_category_version::923110800724');
+      viewModel.ensureReady();
+      await pumpEventQueue();
+      expect(viewModel.manualVersion, isNull);
+      expect(viewModel.effectiveVersion, CourseCategoryVersion.v2022);
+    });
+
     test('23 级自动选 2022 版，不被滞后的账号类型标记带偏', () async {
       account.switchStudent('923110800724', isGraduate: true);
       final viewModel = CourseSelectionViewModel(

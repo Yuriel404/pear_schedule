@@ -73,11 +73,21 @@ class CourseSelectionViewModel extends ViewModel {
   CourseCategoryVersion get autoVersion =>
       detectedVersion ?? CourseCategoryVersion.fallback;
 
-  /// 用户手动指定的版本；null 表示跟随学号自动选择。
-  CourseCategoryVersion? get manualVersion => _manualVersion;
-
   /// 当前实际使用的分类口径版本。
-  CourseCategoryVersion get effectiveVersion => _manualVersion ?? autoVersion;
+  ///
+  /// 自动模式必须严格跟随学号；只有用户手动选择且与自动结果不同才构成覆盖。
+  CourseCategoryVersion get effectiveVersion {
+    final manual = _manualVersion;
+    if (manual != null && manual != autoVersion) return manual;
+    return autoVersion;
+  }
+
+  /// 是否处于自动选择状态。
+  bool get isAutoVersion => effectiveVersion == autoVersion;
+
+  /// 用户显式选择的版本；自动模式下返回 null。
+  CourseCategoryVersion? get manualVersion =>
+      isAutoVersion ? null : _manualVersion;
 
   /// 当前版本对应的分类表；未加载或切换成功前返回 null。
   CourseCategoryCatalog? get catalog => _catalogs[effectiveVersion];
@@ -147,15 +157,35 @@ class CourseSelectionViewModel extends ViewModel {
   /// 冷启动/换号恢复时只依赖通知而停在旧的兜底版本。
   void _syncIdentityFromAccount() {
     final nextIdentity = _account.lastLoginStudentId?.trim() ?? '';
-    if (nextIdentity == _identity) return;
+    if (nextIdentity == _identity) {
+      final restored = _readManualVersion();
+      final resolved = _resolveManualVersion(restored);
+      if (resolved != _manualVersion) {
+        final previousVersion = effectiveVersion;
+        _manualVersion = resolved;
+        if (effectiveVersion != previousVersion) {
+          _onVersionChanged();
+        } else {
+          notifyListeners();
+        }
+      }
+      return;
+    }
     final previousVersion = effectiveVersion;
     _identity = nextIdentity;
-    _manualVersion = _readManualVersion();
+    _manualVersion = _resolveManualVersion(_readManualVersion());
     if (effectiveVersion != previousVersion) {
       _onVersionChanged();
     } else {
       notifyListeners();
     }
+  }
+
+  /// 学号可识别时，历史存储中的同版本手动值视为自动，防止自动模式被
+  /// 旧存档的默认值“假装”成手动覆盖。
+  CourseCategoryVersion? _resolveManualVersion(CourseCategoryVersion? stored) {
+    if (stored != null && stored == autoVersion) return null;
+    return stored;
   }
 
   /// 每次进入页面时调用：先重新读取当前学号，再按需拉分类表和补成绩。
@@ -183,8 +213,10 @@ class CourseSelectionViewModel extends ViewModel {
       return;
     }
     final previousVersion = effectiveVersion;
-    _manualVersion = CourseCategoryVersion.fromStorage(
-      preferences.getString(_versionPreferenceStorageKey),
+    _manualVersion = _resolveManualVersion(
+      CourseCategoryVersion.fromStorage(
+        preferences.getString(_versionPreferenceStorageKey),
+      ),
     );
     if (effectiveVersion != previousVersion) {
       _onVersionChanged();

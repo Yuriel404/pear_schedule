@@ -309,51 +309,133 @@ class _CategoryVersionControl extends StatelessWidget {
             const Spacer(),
             Text(
               effectiveVersion.label,
-              style: TextStyle(fontSize: 12, color: textSecondary),
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppColors.accentDeep(context),
+              ),
             ),
           ],
         ),
         const SizedBox(height: 8),
-        SizedBox(
-          width: double.infinity,
-          child: SegmentedButton<_CategoryVersionChoice>(
-            showSelectedIcon: false,
-            style: ButtonStyle(
-              visualDensity: VisualDensity.compact,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              textStyle: WidgetStateProperty.all(
-                const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-              ),
-            ),
-            segments: const [
-              ButtonSegment(
-                value: _CategoryVersionChoice.auto,
-                label: Text('自动'),
-              ),
-              ButtonSegment(
-                value: _CategoryVersionChoice.v2022,
-                label: Text('2022版'),
-              ),
-              ButtonSegment(
-                value: _CategoryVersionChoice.v2026,
-                label: Text('2026版'),
-              ),
-            ],
-            selected: {choice},
-            onSelectionChanged: (values) {
-              final next = values.first;
-              if (next == choice) {
-                return;
-              }
-              onChanged(switch (next) {
-                _CategoryVersionChoice.auto => null,
-                _CategoryVersionChoice.v2022 => CourseCategoryVersion.v2022,
-                _CategoryVersionChoice.v2026 => CourseCategoryVersion.v2026,
-              });
-            },
-          ),
+        _CategoryVersionSegment(
+          choice: choice,
+          onChanged: (next) {
+            if (next == choice) {
+              return;
+            }
+            onChanged(switch (next) {
+              _CategoryVersionChoice.auto => null,
+              _CategoryVersionChoice.v2022 => CourseCategoryVersion.v2022,
+              _CategoryVersionChoice.v2026 => CourseCategoryVersion.v2026,
+            });
+          },
         ),
       ],
+    );
+  }
+}
+
+/// 轻量分段控件，沿用课表视图切换的视觉语言，避免 Material 表单控件的厚重感。
+class _CategoryVersionSegment extends StatelessWidget {
+  const _CategoryVersionSegment({
+    required this.choice,
+    required this.onChanged,
+  });
+
+  final _CategoryVersionChoice choice;
+  final ValueChanged<_CategoryVersionChoice> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final divider = AppColors.divider(context);
+    return Container(
+      height: 42,
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: AppColors.card(context),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: divider.withValues(alpha: 0.75)),
+      ),
+      child: Row(
+        children: [
+          for (final item in _CategoryVersionChoice.values)
+            Expanded(
+              child: _CategoryVersionSegmentItem(
+                label: switch (item) {
+                  _CategoryVersionChoice.auto => '自动',
+                  _CategoryVersionChoice.v2022 => '2022版',
+                  _CategoryVersionChoice.v2026 => '2026版',
+                },
+                selected: item == choice,
+                onTap: () => onChanged(item),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CategoryVersionSegmentItem extends StatelessWidget {
+  const _CategoryVersionSegmentItem({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = selected
+        ? AppColors.accentDeep(context)
+        : AppColors.textSecondary(context);
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(11),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(11),
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: selected
+                  ? AppColors.accentTint(context)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(11),
+              boxShadow: selected
+                  ? [
+                      BoxShadow(
+                        color: AppColors.shadow(context),
+                        blurRadius: 6,
+                        offset: const Offset(0, 1),
+                      ),
+                    ]
+                  : null,
+            ),
+            child: Text(
+              label,
+              maxLines: 1,
+              softWrap: false,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: ink,
+                height: 1.2,
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
