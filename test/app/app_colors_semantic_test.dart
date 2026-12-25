@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/app/app_colors.dart';
+import 'package:njust_schedule/app/course_color_shading.dart';
 
 /// WCAG 2.1 相对亮度与对比度：语义色会同时用在白卡、浅底、深底上，
 /// 这里把「至少 4.5:1（正文 AA）」钉住，避免以后调色时悄悄退化。
@@ -87,6 +88,27 @@ void main() {
           reason: 'warningDark on ${bg.toString()}',
         );
       }
+    });
+  });
+
+  group('默认紫深色淡底（accentTint / placeholderTint）', () {
+    test('深色压暗后必须配深色文字，不能落到原来的浅紫 #E9E3FF', () {
+      final tint = secondarySurfaceFromAccent(
+        AppColors.primary,
+        dark: true,
+      );
+      // 分享码卡片在深色下用 textPrimary(#F7F4FF) 压在淡底上。
+      expect(
+        _contrast(const Color(0xFFF7F4FF), tint),
+        greaterThanOrEqualTo(4.5),
+        reason: 'textPrimary 应能在深色淡底上读清',
+      );
+      expect(
+        _contrast(const Color(0xFFD2CBE8), tint),
+        greaterThanOrEqualTo(4.5),
+        reason: 'textSecondary 应能在深色淡底上读清',
+      );
+      expect(tint.computeLuminance(), lessThanOrEqualTo(0.12));
     });
   });
 }

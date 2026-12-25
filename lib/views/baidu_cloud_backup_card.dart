@@ -639,16 +639,16 @@ class _BaiduAccountSummary extends StatelessWidget {
             width: 38,
             height: 38,
             child: account.avatarUrl.isEmpty
-                ? const ColoredBox(
-                    color: Color(0xFFE8EAF0),
-                    child: Icon(Icons.person_outline_rounded, size: 21),
+                ? ColoredBox(
+                    color: AppColors.cardSoft(context),
+                    child: const Icon(Icons.person_outline_rounded, size: 21),
                   )
                 : Image.network(
                     account.avatarUrl,
                     fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => const ColoredBox(
-                      color: Color(0xFFE8EAF0),
-                      child: Icon(Icons.person_outline_rounded, size: 21),
+                    errorBuilder: (_, _, _) => ColoredBox(
+                      color: AppColors.cardSoft(context),
+                      child: const Icon(Icons.person_outline_rounded, size: 21),
                     ),
                   ),
           ),

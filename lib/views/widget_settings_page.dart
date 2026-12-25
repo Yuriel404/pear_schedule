@@ -414,7 +414,7 @@ class _WidgetPreview extends StatelessWidget {
           ),
         ],
       ),
-      child: const Column(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
@@ -422,10 +422,10 @@ class _WidgetPreview extends StatelessWidget {
             style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w600,
-              color: Color(0xFFEDE9FF),
+              color: AppColors.heroOnSurface(context),
             ),
           ),
-          SizedBox(height: 6),
+          const SizedBox(height: 6),
           Text(
             '大学物理',
             maxLines: 2,
@@ -434,18 +434,24 @@ class _WidgetPreview extends StatelessWidget {
               fontSize: 21,
               height: 1.2,
               fontWeight: FontWeight.w800,
-              color: Colors.white,
+              color: AppColors.heroOnSurface(context),
             ),
           ),
-          SizedBox(height: 12),
+          const SizedBox(height: 12),
           Text(
             '08:00-09:40  第1-2节',
-            style: TextStyle(fontSize: 11, color: Color(0xFFEDE9FF)),
+            style: TextStyle(
+              fontSize: 11,
+              color: AppColors.heroOnSurface(context).withValues(alpha: 0.92),
+            ),
           ),
-          SizedBox(height: 2),
+          const SizedBox(height: 2),
           Text(
             '四教 202',
-            style: TextStyle(fontSize: 11, color: Color(0xFFEDE9FF)),
+            style: TextStyle(
+              fontSize: 11,
+              color: AppColors.heroOnSurface(context).withValues(alpha: 0.92),
+            ),
           ),
         ],
       ),

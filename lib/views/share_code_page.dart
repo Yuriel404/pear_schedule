@@ -675,6 +675,7 @@ class _CreatedCard extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
+        // accentTint 在深色下已压到深底，文字用主题 foreground 即可读。
         color: AppColors.accentTint(context),
         borderRadius: BorderRadius.circular(12),
       ),

@@ -1564,10 +1564,10 @@ class _LoggedInPanel extends StatelessWidget {
             Expanded(
               child: SelectableText(
                 errorText!,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
                   height: 1.4,
-                  color: Color(0xFFB42318),
+                  color: AppColors.danger(context),
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -1582,7 +1582,7 @@ class _LoggedInPanel extends StatelessWidget {
               icon: const Icon(Icons.copy_rounded, size: 16),
               label: const Text('复制'),
               style: TextButton.styleFrom(
-                foregroundColor: const Color(0xFFB42318),
+                foregroundColor: AppColors.danger(context),
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 visualDensity: VisualDensity.compact,
               ),
@@ -2614,7 +2614,7 @@ class _IdsFailureReminders extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = AppColors.isDark(context);
     final linkColor = AppColors.accentDeep(context);
-    final accent = const Color(0xFFB45309);
+    final accent = isDark ? AppColors.warning(context) : const Color(0xFFB45309);
     final baseStyle = TextStyle(
       fontSize: 12,
       height: 1.5,
@@ -3010,7 +3010,7 @@ class _WebProxyFailureReminders extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = AppColors.isDark(context);
     final linkColor = AppColors.accentDeep(context);
-    final accent = const Color(0xFFB45309);
+    final accent = isDark ? AppColors.warning(context) : const Color(0xFFB45309);
     final baseStyle = TextStyle(
       fontSize: 12,
       height: 1.5,

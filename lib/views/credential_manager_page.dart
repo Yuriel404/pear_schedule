@@ -593,8 +593,9 @@ class _EventRow extends StatelessWidget {
             style: TextStyle(
               fontSize: 10.5,
               fontWeight: FontWeight.w700,
+              // 深色下 accentDeep 仍是暗紫（#6F5CBF），低对比难读；跟随主题前景。
               color: event.success
-                  ? AppColors.accentDeep(context)
+                  ? AppColors.accent(context)
                   : AppColors.danger(context),
             ),
           ),
