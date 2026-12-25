@@ -165,12 +165,32 @@ class ScoresViewModel extends ViewModel {
     }
   }
 
-  /// 用户主动重新抓**当前学期**的课表并更新教师对照；结果由调用方回显。
+  /// 用户主动刷新教师对照：先刷新当前学期，再补齐缺失的历史学期。
   ///
-  /// 历史学期不在这里抓：那要逐个学期拉课表、每次 5 秒间隔，由启动后的
-  /// 后台补齐负责，免得用户在成绩页干等。
-  Future<CourseTeacherSyncResult> refreshCourseTeachers() =>
-      _courseTeachers.refreshCurrentSemester();
+  /// 历史学期每个都要切一次教务的「当前学期」再抓课表，因此逐个间隔抓取，
+  /// 最后切回当前学期。结果由调用方回显；失败不阻断已拿到的部分。
+  Future<CourseTeacherSyncResult> refreshCourseTeachers() async {
+    final current = await _courseTeachers.refreshCurrentSemester();
+    var backfilled = 0;
+    try {
+      backfilled = await _session.backfillCourseTeachers(
+        interval: const Duration(seconds: 1),
+        retryEmpty: true,
+      );
+    } catch (_) {
+      // 历史补齐失败不影响当前学期已经刷好的结果。
+    }
+    if (!current.succeeded && backfilled == 0) return current;
+    final parts = <String>[
+      if (current.succeeded) '当前学期 ${current.count} 门',
+      if (backfilled > 0) '往期 $backfilled 个学期',
+    ];
+    return CourseTeacherSyncResult(
+      count: current.count,
+      message: parts.isEmpty ? '暂无教师信息' : '已同步${parts.join('、')}的教师',
+      succeeded: current.succeeded || backfilled > 0,
+    );
+  }
 
   /// 进入成绩页时补齐**往期学期**的教师对照。
   ///
