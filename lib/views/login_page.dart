@@ -23,6 +23,7 @@ import '../models/ecard_card_balance.dart';
 import '../models/dorm_energy_memo.dart';
 import '../models/remote_notice.dart';
 import '../models/saved_account.dart';
+import '../repositories/settings_repository.dart';
 import '../services/account_center_feature.dart';
 import '../services/device_model_service.dart';
 import '../services/ids_login_failure_hint.dart';
@@ -1710,6 +1711,14 @@ class _PersonalDataSectionState extends State<_PersonalDataSection> {
   EcardCardBalance? _cardBalance;
   bool _cardBalanceDone = false;
   DormEnergyMemo? _dormMemo;
+  SettingsRepository? _settings;
+
+  void _onSettingsChanged() {
+    if (!mounted) return;
+    final memo = _settings?.dormEnergyMemo;
+    if (memo == _dormMemo) return;
+    setState(() => _dormMemo = memo);
+  }
 
   Future<void> refresh({bool forceRefresh = false}) async {
     if (!mounted) return;
@@ -1722,6 +1731,22 @@ class _PersonalDataSectionState extends State<_PersonalDataSection> {
     if (kIsWeb) return;
     // 首帧后加载：优先复用 24 小时缓存，过期后才自动请求学校接口。
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final settings = AppScope.of(context).settingsRepository;
+    if (_settings == settings) return;
+    _settings?.removeListener(_onSettingsChanged);
+    _settings = settings;
+    settings.addListener(_onSettingsChanged);
+  }
+
+  @override
+  void dispose() {
+    _settings?.removeListener(_onSettingsChanged);
+    super.dispose();
   }
 
   Future<void> _load({bool forceRefresh = false}) async {

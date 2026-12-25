@@ -243,8 +243,6 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
       // 南京房间绑在一卡通服务端，本机只记「成功查到过」：下次点击
       // 「宿舍电费」时就能按这个标记直接进入南京页。
       unawaited(_rememberNanjingQuery());
-      // 已经记住的宿舍：这次读取到的新余额顺手写回卡片摘要。没有定时
-      // 轮询，用户下次进页面/下拉刷新时看到的才是最新值。
       final memo = DormEnergyMemo(
         campus: DormEnergyCampus.nanjing,
         roomLabel: DormEnergyCampus.nanjingRoomLabel(
@@ -253,17 +251,9 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
         ),
         balance: reading.balanceKwh,
       );
-      if (boundRoom != null) {
-        final settings = AppScope.of(context).settingsRepository;
-        if (settings.dormEnergyMemo?.campus == DormEnergyCampus.nanjing) {
-          await settings.setDormEnergyMemo(memo);
-        }
-      }
-      // 还没有个人页摘要时，离开页面时询问是否添加；已有则不再打扰。
-      if (mounted &&
-          AppScope.of(context).settingsRepository.dormEnergyMemo == null) {
-        setState(() => _pendingRemember = memo);
-      }
+      // 读取到余额就写入个人页摘要，不依赖离开页面时的「添加」确认。
+      // 未绑定房间时也一样：用户刚查过的房间应立刻在个人页可见。
+      await AppScope.of(context).settingsRepository.setDormEnergyMemo(memo);
     } on DormEnergyException catch (error) {
       if (!mounted) return;
       setState(() {
@@ -310,6 +300,8 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
         _busy = false;
       });
       unawaited(_rememberNanjingQuery());
+      // 查到房间后立即写入摘要，个人页无需等到离开页面点「添加」才显示。
+      unawaited(_rememberNanjingMemo(memo));
       setState(() => _pendingRemember = memo);
       // 是否记住留到离开页面时再问，避免刚看到余额就被弹窗打断。
     } on DormEnergyException catch (error) {
@@ -326,6 +318,17 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
       await AppScope.of(context).settingsRepository.setNanjingDormKnown(true);
     } catch (_) {
       // 默认校区只是便利项，写档失败不影响本次查询结果。
+    }
+  }
+
+  /// 把当前查到的房间写进个人页摘要；失败不影响本页展示。
+  Future<void> _rememberNanjingMemo(DormEnergyMemo memo) async {
+    if (!mounted) return;
+    try {
+      final settings = AppScope.of(context).settingsRepository;
+      await settings.setDormEnergyMemo(memo);
+    } catch (_) {
+      // 摘要只是个人页的展示缓存，写档失败不打断查询结果。
     }
   }
 

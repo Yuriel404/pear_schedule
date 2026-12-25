@@ -189,12 +189,10 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
         roomLabel: DormEnergyCampus.jiangyinRoomLabel(room.roomNo),
         balance: room.balance,
       );
-      if (_settings.jiangyinDormRoom != null &&
-          _settings.dormEnergyMemo?.campus == DormEnergyCampus.jiangyin) {
-        await _settings.setDormEnergyMemo(memo);
-      }
-      // 还没有个人页摘要时，离开页面时询问是否添加；已有则不再打扰。
-      if (mounted && _settings.dormEnergyMemo == null) {
+      // 查到房间后立即写入摘要，个人页无需等到离开页面点「添加」才显示。
+      await _settings.setDormEnergyMemo(memo);
+      // 还没有记住宿舍号时，离开页面时询问是否记住；已记住则不再打扰。
+      if (mounted && _settings.jiangyinDormRoom == null) {
         setState(() => _pendingRemember = memo);
       }
     } on YffRoomNotFoundException {
@@ -367,14 +365,6 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
       // 房间信息已经拿到，直接交给详情，避免绑定后再查一遍。
       await _loadAll(prefetched: room);
       if (!mounted || _room == null) return;
-      // 是否记住留到离开页面时再问；现在只把候选房间挂在内存里。
-      setState(() {
-        _pendingRemember = DormEnergyMemo(
-          campus: DormEnergyCampus.jiangyin,
-          roomLabel: DormEnergyCampus.jiangyinRoomLabel(room.roomNo),
-          balance: room.balance,
-        );
-      });
     } on YffRoomNotFoundException catch (error) {
       if (!mounted) return;
       setState(() {
