@@ -345,24 +345,41 @@ func commentOf(ranked []Metric, grade string) string {
 		return "六个维度全部挂零，课表排得像休假申请表，这学期自由时间很充裕。"
 	}
 	var buffer strings.Builder
-	buffer.WriteString(top.Head)
+	second := Metric{}
 	if len(ranked) > 1 {
-		second := ranked[1]
+		second = ranked[1]
+	}
+	early, evening := Metric{}, Metric{}
+	for _, m := range ranked {
+		switch m.Axis {
+		case AxisEarly:
+			early = m
+		case AxisEvening:
+			evening = m
+		}
+	}
+	if (top.Axis == AxisEarly || second.Axis == AxisEarly) &&
+		early.Value != "0" && evening.Value != "0" && evening.Value != "" {
+		buffer.WriteString("每天早上和被窝告别，晚上踏着夜色回宿舍。")
+		buffer.WriteString("早八 " + early.Value + " 次，晚课 " + evening.Value + " 节，")
+	} else {
+		buffer.WriteString(top.Head)
 		if second.Level >= 2 {
 			buffer.WriteString("，还叠着" + second.Head)
 		} else if second.Level == 1 {
 			buffer.WriteString("，偶尔" + second.Head)
 		}
+		buffer.WriteString("。")
 	}
 	switch grade {
 	case "S":
-		buffer.WriteString("。这不是课表，是一份体力考验。")
+		buffer.WriteString("这一学期，早出晚归是常态。再忙，也要记得对自己好一些。")
 	case "A":
-		buffer.WriteString("。日子能过，但得跟着课表把时间卡紧。")
+		buffer.WriteString("这一学期，早出晚归是常态。记得对自己好一些。")
 	case "B":
-		buffer.WriteString("。有忙的时候，不过喘气的空当还是有的。")
+		buffer.WriteString("这一学期，有忙也有闲。记得对自己好一些。")
 	default:
-		buffer.WriteString("。整体比较宽松，属于别人羡慕的排法。")
+		buffer.WriteString("这一学期，节奏很轻松。记得对自己好一些。")
 	}
 	return buffer.String()
 }

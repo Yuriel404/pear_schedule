@@ -172,7 +172,7 @@ func TestTypicalThreeCourses(t *testing.T) {
 	if gap.Detail != "长空档 12 次，最长 2 小时，刚好够在附近自习室坐一会儿。" {
 		t.Errorf("空窗 detail = %q", gap.Detail)
 	}
-	if report.Comment != "周末 24 节课，还叠着早八 12 次。有忙的时候，不过喘气的空当还是有的。" {
+	if report.Comment != "周末 24 节课，还叠着早八 12 次。这一学期，有忙也有闲。记得对自己好一些。" {
 		t.Errorf("comment = %q", report.Comment)
 	}
 

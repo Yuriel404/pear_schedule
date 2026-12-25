@@ -781,7 +781,12 @@ class SemesterReport {
       teacherCount: teachers.length,
       level: total,
     );
-    final comment = _commentOf(ranked, grade);
+    final comment = _commentOf(
+      ranked,
+      grade,
+      earlySessions: earlySessions,
+      eveningSessions: eveningSessions,
+    );
 
     final hours = totalMinutes / 60;
 
@@ -1168,24 +1173,43 @@ class SemesterReport {
 
   /// 总评：最强项开头，次强项补一刀，结尾按等级收束——组合数足够多，
   /// 又不会因为随机而让同一份课表每次说法不一样。
-  static String _commentOf(List<ReportMetric> ranked, String grade) {
+  static String _commentOf(
+    List<ReportMetric> ranked,
+    String grade, {
+    required int earlySessions,
+    required int eveningSessions,
+  }) {
     final top = ranked.first;
     if (top.level == 0) {
       return '六个维度全部挂零，课表排得像休假申请表，这学期自由时间很充裕。';
     }
     final second = ranked[1];
+    final buffer = StringBuffer();
+    if ((top.axis == ReportAxis.early || second.axis == ReportAxis.early) &&
+        earlySessions > 0 &&
+        eveningSessions > 0) {
+      buffer.write('每天早上和被窝告别，晚上踏着夜色回宿舍。');
+      buffer.write('早八 $earlySessions 次，晚课 $eveningSessions 节，');
+    } else {
+      buffer.write(_genericSummary(top, second));
+    }
+    buffer.write(switch (grade) {
+      'S' => '这一学期，早出晚归是常态。再忙，也要记得对自己好一些。',
+      'A' => '这一学期，早出晚归是常态。记得对自己好一些。',
+      'B' => '这一学期，有忙也有闲。记得对自己好一些。',
+      _ => '这一学期，节奏很轻松。记得对自己好一些。',
+    });
+    return buffer.toString();
+  }
+
+  static String _genericSummary(ReportMetric top, ReportMetric second) {
     final buffer = StringBuffer(top.head);
     if (second.level >= 2) {
       buffer.write('，还叠着${second.head}');
     } else if (second.level == 1) {
       buffer.write('，偶尔${second.head}');
     }
-    buffer.write(switch (grade) {
-      'S' => '。这不是课表，是一份体力考验。',
-      'A' => '。日子能过，但得跟着课表把时间卡紧。',
-      'B' => '。有忙的时候，不过喘气的空当还是有的。',
-      _ => '。整体比较宽松，属于别人羡慕的排法。',
-    });
+    buffer.write('。');
     return buffer.toString();
   }
 
