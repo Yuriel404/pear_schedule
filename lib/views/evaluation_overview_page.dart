@@ -509,12 +509,12 @@ class _BatchCourseTile extends StatelessWidget {
     final score = viewModel.scoreForTask(task);
     final submitted = task.status == EvaluationStatus.submitted;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(0, 6, 0, 2),
+      padding: const EdgeInsets.fromLTRB(0, 2, 0, 0),
       child: InkWell(
         onTap: onCustom,
         borderRadius: BorderRadius.circular(10),
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6),
+          padding: const EdgeInsets.symmetric(vertical: 3),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -531,14 +531,25 @@ class _BatchCourseTile extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      task.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppType.bodyDense.copyWith(
-                        color: AppColors.textPrimary(context),
-                        fontWeight: FontWeight.w600,
-                      ),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            task.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppType.bodyDense.copyWith(
+                              color: AppColors.textPrimary(context),
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        if (submitted) ...[
+                          const SizedBox(width: 6),
+                          _SubmittedBadge(),
+                        ],
+                      ],
                     ),
                     if (task.teacherName.isNotEmpty) ...[
                       const SizedBox(height: 2),
@@ -575,6 +586,31 @@ class _BatchCourseTile extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SubmittedBadge extends StatelessWidget {
+  const _SubmittedBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    final color = AppColors.success(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        '已评',
+        style: AppType.caption.copyWith(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w600,
+          color: color,
+          height: 1.1,
         ),
       ),
     );
