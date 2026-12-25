@@ -497,7 +497,9 @@ class _DiagnosticCardState extends State<_DiagnosticCard> {
     final accent = entry.isError
         ? AppColors.danger(context)
         : entry.isAction
-        ? const Color(0xFF3A6EA5)
+        ? AppColors.isDark(context)
+            ? const Color(0xFF9CC4FF)
+            : const Color(0xFF3A6EA5)
         : entry.isResult
         ? AppColors.success(context)
         : AppColors.accentDeep(context);

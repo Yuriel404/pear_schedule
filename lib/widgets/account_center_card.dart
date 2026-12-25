@@ -106,11 +106,11 @@ class _PlaceholderCard extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               controller.lastError!,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 12,
                 height: 1.4,
                 fontWeight: FontWeight.w600,
-                color: Color(0xFFB42318),
+                color: AppColors.danger(context),
               ),
             ),
           ],
@@ -236,11 +236,11 @@ class _ContentCard extends StatelessWidget {
             const SizedBox(height: 10),
             Text(
               controller.lastError!,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 12,
                 height: 1.4,
                 fontWeight: FontWeight.w600,
-                color: Color(0xFFB42318),
+                color: AppColors.danger(context),
               ),
             ),
           ],
