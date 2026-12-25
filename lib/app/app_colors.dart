@@ -165,10 +165,7 @@ class AppColors {
   static Color warning(BuildContext context) =>
       isDark(context) ? warningDark : warningLight;
 
-  static Color placeholderTint(BuildContext context) {
-    if (_hasCustomSeed(context)) return _secondarySurface(context);
-    return isDark(context) ? const Color(0xFFE5DDF8) : const Color(0xFFEDE7FF);
-  }
+  static Color placeholderTint(BuildContext context) => _secondarySurface(context);
 
   static Color dropdownSurface(BuildContext context) {
     if (_hasCustomSeed(context)) {
@@ -184,10 +181,19 @@ class AppColors {
 
   /// 全局统一的淡底。默认紫沿用 1.1.8 的 `primaryTint`；
   /// 自定义主题色时才走应用图标同款减淡派生。
+  ///
+  /// 深色模式必须压暗：此前深色仍返回浅紫 #E9E3FF，压在它上面的
+  /// textPrimary（#F7F4FF）只有约 1.1:1，分享码、成绩单高亮等淡底区块
+  /// 在深色下几乎看不见字。这里和自定义主题色一样过一遍
+  /// [darkCourseSurface]，落到深色卡片亮度带，同时色相仍取自当前主题色。
   static Color _secondarySurface(BuildContext context) {
+    if (isDark(context)) {
+      final seed = _themeSeedOrNull(context) ?? primary.toARGB32();
+      return secondarySurfaceFromAccent(Color(seed), dark: true);
+    }
     final seed = _themeSeedOrNull(context);
     if (seed == null) return primaryTint;
-    return secondarySurfaceFromAccent(Color(seed), dark: isDark(context));
+    return secondarySurfaceFromAccent(Color(seed), dark: false);
   }
 
   /// 应用中心入口图标块的统一底色。
