@@ -145,13 +145,13 @@ class _ExamScoreCarouselState extends State<ExamScoreCarousel> {
     return Container(
       decoration: BoxDecoration(
         color: AppColors.accentTint(context),
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(20),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           SizedBox(
-            height: 48,
+            height: 84,
             child: Row(
               children: [
                 const SizedBox(width: 14),
@@ -159,10 +159,10 @@ class _ExamScoreCarouselState extends State<ExamScoreCarousel> {
                   items[_index].isExam
                       ? Icons.event_note_rounded
                       : Icons.school_rounded,
-                  size: 18,
+                  size: 24,
                   color: accent,
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 10),
                 Expanded(
                   child: PageView.builder(
                     controller: _controller,
@@ -186,8 +186,8 @@ class _ExamScoreCarouselState extends State<ExamScoreCarousel> {
                       children: [
                         for (var i = 0; i < items.length; i++)
                           Container(
-                            width: i == _index ? 14 : 5,
-                            height: 5,
+                            width: i == _index ? 16 : 6,
+                            height: 6,
                             margin: const EdgeInsets.only(left: 4),
                             decoration: BoxDecoration(
                               color: i == _index
@@ -203,15 +203,15 @@ class _ExamScoreCarouselState extends State<ExamScoreCarousel> {
                   IconButton(
                     tooltip: '关闭',
                     onPressed: widget.onDismiss,
-                    icon: const Icon(Icons.close_rounded, size: 18),
+                    icon: const Icon(Icons.close_rounded, size: 20),
                     color: secondary,
                     visualDensity: VisualDensity.compact,
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(
-                      minWidth: 36,
-                      minHeight: 36,
+                      minWidth: 40,
+                      minHeight: 40,
                     ),
-                    splashRadius: 18,
+                    splashRadius: 20,
                   )
                 else
                   const SizedBox(width: 14),
@@ -251,59 +251,65 @@ class _CarouselSlide extends StatelessWidget {
     return Semantics(
       button: true,
       label:
-          '${item.isExam ? '新增考试' : '新增成绩'} ${item.courseName}${visited ? '，已查看' : ''}',
+          '${item.typeLabel} ${item.courseName}${item.hasDetail ? ' ${item.detail}' : ''}${visited ? '，已查看' : ''}',
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(8),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
           child: Row(
             children: [
-              Flexible(
-                child: Text(
-                  item.courseName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: visited ? dim : primary,
-                  ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      item.typeLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        height: 1.2,
+                        color: visited ? dim : accent,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    for (final line in item.contentLines)
+                      Text(
+                        line,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          height: 1.25,
+                          fontWeight: line == item.courseName
+                              ? FontWeight.w700
+                              : FontWeight.w400,
+                          color: visited
+                              ? dim
+                              : line == item.courseName
+                              ? primary
+                              : secondary,
+                        ),
+                      ),
+                  ],
                 ),
               ),
-              if (item.hasDetail) ...[
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(
-                    item.detail,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: visited
-                          ? dim
-                          : item.isExam
-                          ? secondary
-                          : accent,
-                      fontWeight: item.isExam || visited
-                          ? FontWeight.w400
-                          : FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ],
               if (visited) ...[
                 const SizedBox(width: 6),
                 Icon(
                   Icons.check_circle_outline_rounded,
-                  size: 14,
+                  size: 16,
                   color: dim,
                 ),
               ],
               const SizedBox(width: 4),
               Icon(
                 Icons.chevron_right_rounded,
-                size: 18,
+                size: 20,
                 color: visited ? dim : accent,
               ),
             ],

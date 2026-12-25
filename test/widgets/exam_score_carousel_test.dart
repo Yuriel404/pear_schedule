@@ -60,11 +60,40 @@ void main() {
     await tester.pumpWidget(
       _host([_examItem('高等数学'), _scoreItem('线性代数', '91')]),
     );
+    expect(find.text('考试通知'), findsOneWidget);
     expect(find.textContaining('高等数学'), findsWidgets);
     // 第二页要翻页后才进入视口（PageView 懒加载）。
     await tester.pump(const Duration(seconds: 5));
     await tester.pump(const Duration(seconds: 1));
+    expect(find.text('成绩提醒'), findsOneWidget);
     expect(find.textContaining('线性代数'), findsWidgets);
+  });
+
+  testWidgets('第一行是类型，二三行是课程名与明细', (tester) async {
+    final item = _examItem('高等数学');
+    await tester.pumpWidget(_host([item]));
+    expect(find.text(item.typeLabel), findsOneWidget);
+    expect(find.text('高等数学'), findsOneWidget);
+    expect(find.text(item.detail), findsOneWidget);
+    // 文字按行纵向排列：类型在上，课程名其次，明细最下。
+    final typeTop = tester.getTopLeft(find.text(item.typeLabel)).dy;
+    final courseTop = tester.getTopLeft(find.text('高等数学')).dy;
+    final detailTop = tester.getTopLeft(find.text(item.detail)).dy;
+    expect(typeTop, lessThan(courseTop));
+    expect(courseTop, lessThan(detailTop));
+  });
+
+  testWidgets('成绩条目的第一行是成绩提醒，下方是课程名与分数', (tester) async {
+    final item = _scoreItem('线性代数', '91');
+    await tester.pumpWidget(_host([item]));
+    expect(find.text('成绩提醒'), findsOneWidget);
+    expect(find.text('线性代数'), findsOneWidget);
+    expect(find.text('91'), findsOneWidget);
+    final typeTop = tester.getTopLeft(find.text('成绩提醒')).dy;
+    final courseTop = tester.getTopLeft(find.text('线性代数')).dy;
+    final scoreTop = tester.getTopLeft(find.text('91')).dy;
+    expect(typeTop, lessThan(courseTop));
+    expect(courseTop, lessThan(scoreTop));
   });
 
   testWidgets('点击条目回调对应的条目', (tester) async {

@@ -254,6 +254,8 @@ void main() {
     test('新增考试条目带课程名与考场时间', () {
       final item = ExamScoreCarouselItem.fromExam(_exam());
       expect(item.isExam, isTrue);
+      expect(item.typeLabel, '考试通知');
+      expect(item.contentLines, [item.courseName, item.detail]);
       expect(item.courseName, '高等数学');
       expect(item.detail, contains('A101'));
       expect(item.detail, contains('2026-01-10'));
@@ -262,6 +264,8 @@ void main() {
     test('新增成绩条目带课程名与分数', () {
       final item = ExamScoreCarouselItem.fromScore(_score(score: '91'));
       expect(item.isExam, isFalse);
+      expect(item.typeLabel, '成绩提醒');
+      expect(item.contentLines, ['高等数学', '91']);
       expect(item.courseName, '高等数学');
       expect(item.detail, '91');
     });

@@ -79,6 +79,15 @@ class ExamScoreCarouselItem {
   /// 课程名后是否有可直接展示的简短信息。
   bool get hasDetail => detail.isNotEmpty;
 
+  /// 轮播第一行的类型名。
+  String get typeLabel => isExam ? '考试通知' : '成绩提醒';
+
+  /// 轮播第二、三行的内容：课程名 + 时间地点或分数，按行拆开。
+  List<String> get contentLines => [
+    courseName,
+    if (hasDetail) detail,
+  ];
+
   static String _examDetail(ExamEntry exam) {
     return [
       if (exam.examRoom.isNotEmpty) exam.examRoom,
