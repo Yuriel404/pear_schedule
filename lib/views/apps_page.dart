@@ -12,6 +12,7 @@ import '../app/feature_launcher.dart';
 import '../app/window_size.dart';
 import '../models/app_center_layout.dart';
 import '../models/exam_score_carousel_item.dart';
+import '../repositories/feature_guide_store.dart';
 import '../repositories/jwc_notices_repository.dart';
 import '../repositories/settings_repository.dart';
 import '../viewmodels/apps_view_model.dart';
@@ -23,6 +24,7 @@ import '../widgets/desktop/desktop_panel.dart';
 import '../widgets/desktop/desktop_shortcuts_dialog.dart';
 import '../widgets/desktop/sidebar_app_picker.dart';
 import '../widgets/exam_score_carousel.dart';
+import '../widgets/feature_guide_overlay.dart';
 import '../widgets/floating_nav_bar.dart';
 import '../widgets/text_fit.dart';
 
@@ -62,6 +64,10 @@ class _AppsPageState extends State<AppsPage> {
   /// 缓存的依赖作用域：dispose 时不能再通过 context 查找祖先。
   AppDependencies? _cachedScope;
 
+  /// 首次引导：`null` 未检查，`true` 正在展示。
+  bool? _showLongPressGuide;
+  final GlobalKey _firstEntryGuideKey = GlobalKey();
+
   @override
   void initState() {
     super.initState();
@@ -71,6 +77,7 @@ class _AppsPageState extends State<AppsPage> {
       if (!mounted) return;
       unawaited(_jwcNotices.checkForNewIfStale());
       unawaited(_loadCarousel());
+      unawaited(_maybeShowLongPressGuide());
     });
     // 后台同步、手动刷新或登录态变化都会让考试 / 成绩数据更新，轮播跟着重算。
     final scope = AppScope.of(context);
@@ -78,6 +85,27 @@ class _AppsPageState extends State<AppsPage> {
     scope.exams.addListener(_handleCarouselDataChanged);
     scope.scores.addListener(_handleCarouselDataChanged);
     scope.account.addListener(_handleCarouselDataChanged);
+  }
+
+  Future<void> _maybeShowLongPressGuide() async {
+    if (!mounted) return;
+    final guides = AppScope.of(context).featureGuides;
+    final seen = await guides.hasSeen(FeatureGuideStore.appsLongPress);
+    if (!mounted) return;
+    if (seen) {
+      if (_showLongPressGuide != false) {
+        setState(() => _showLongPressGuide = false);
+      }
+      return;
+    }
+    setState(() => _showLongPressGuide = true);
+  }
+
+  Future<void> _finishLongPressGuide() async {
+    final guides = AppScope.of(context).featureGuides;
+    await guides.markSeen(FeatureGuideStore.appsLongPress);
+    if (!mounted) return;
+    setState(() => _showLongPressGuide = false);
   }
 
   void _handleCarouselDataChanged() {
@@ -259,105 +287,133 @@ class _AppsPageState extends State<AppsPage> {
             _carouselItems.isNotEmpty &&
             !_carouselHiddenLocally &&
             !settings.examScoreCarouselDismissed;
-        return AppPageBody(
-          maxWidth: wide ? 1120 : 920,
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-              wide ? 28 : 20,
-              wide ? 22 : 20,
-              wide ? 28 : 20,
-              0,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _buildHeader(context, wide: wide),
-                if (_editing) _buildEditToolbar(context),
-                if (!wide && !_editing) _buildSearchField(context),
-                if (showDesktopGuide) ...[
-                  const SizedBox(height: 12),
-                  _buildDesktopGuide(context),
-                ],
-                if (showCarousel) ...[
-                  SizedBox(height: wide ? 14 : 10),
-                  ExamScoreCarousel(
-                    items: _carouselItems,
-                    visitedKeys: _carouselVisitedKeys,
-                    onTapItem: (item) => unawaited(_handleCarouselTap(item)),
-                    onShown: (item) => unawaited(_handleCarouselShown(item)),
-                    onDismiss: () => unawaited(_dismissCarousel()),
-                  ),
-                ],
-                SizedBox(height: wide ? 14 : 10),
-                Expanded(
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      return CustomScrollView(
-                        slivers: [
-                          if (filteredEntries.isEmpty)
-                            SliverToBoxAdapter(
-                              child: Padding(
-                                padding: const EdgeInsets.only(top: 48),
-                                child: Center(
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(
-                                        '没有匹配「${_query.trim()}」的功能',
-                                        style: AppType.secondary.copyWith(
-                                          color: AppColors.textSecondary(
-                                            context,
+        return Stack(
+          children: [
+            AppPageBody(
+              maxWidth: wide ? 1120 : 920,
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  wide ? 28 : 20,
+                  wide ? 22 : 20,
+                  wide ? 28 : 20,
+                  0,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _buildHeader(context, wide: wide),
+                    if (_editing) _buildEditToolbar(context),
+                    if (!wide && !_editing) _buildSearchField(context),
+                    if (showDesktopGuide) ...[
+                      const SizedBox(height: 12),
+                      _buildDesktopGuide(context),
+                    ],
+                    if (showCarousel) ...[
+                      SizedBox(height: wide ? 14 : 10),
+                      ExamScoreCarousel(
+                        items: _carouselItems,
+                        visitedKeys: _carouselVisitedKeys,
+                        onTapItem: (item) =>
+                            unawaited(_handleCarouselTap(item)),
+                        onShown: (item) =>
+                            unawaited(_handleCarouselShown(item)),
+                        onDismiss: () => unawaited(_dismissCarousel()),
+                      ),
+                    ],
+                    SizedBox(height: wide ? 14 : 10),
+                    Expanded(
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          return CustomScrollView(
+                            slivers: [
+                              if (filteredEntries.isEmpty)
+                                SliverToBoxAdapter(
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(top: 48),
+                                    child: Center(
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(
+                                            '没有匹配「${_query.trim()}」的功能',
+                                            style: AppType.secondary.copyWith(
+                                              color: AppColors.textSecondary(
+                                                context,
+                                              ),
+                                            ),
                                           ),
-                                        ),
+                                          if (query.isNotEmpty) ...[
+                                            const SizedBox(height: 4),
+                                            TextButton.icon(
+                                              onPressed: _clearSearch,
+                                              icon: const Icon(
+                                                Icons.close_rounded,
+                                                size: 16,
+                                              ),
+                                              label: const Text('清除搜索'),
+                                              style: TextButton.styleFrom(
+                                                foregroundColor:
+                                                    AppColors.accentDeep(
+                                                      context,
+                                                    ),
+                                                minimumSize: const Size(0, 36),
+                                                tapTargetSize:
+                                                    MaterialTapTargetSize
+                                                        .shrinkWrap,
+                                              ),
+                                            ),
+                                          ],
+                                        ],
                                       ),
-                                      if (query.isNotEmpty) ...[
-                                        const SizedBox(height: 4),
-                                        TextButton.icon(
-                                          onPressed: _clearSearch,
-                                          icon: const Icon(
-                                            Icons.close_rounded,
-                                            size: 16,
-                                          ),
-                                          label: const Text('清除搜索'),
-                                          style: TextButton.styleFrom(
-                                            foregroundColor:
-                                                AppColors.accentDeep(context),
-                                            minimumSize: const Size(0, 36),
-                                            tapTargetSize: MaterialTapTargetSize
-                                                .shrinkWrap,
-                                          ),
-                                        ),
-                                      ],
-                                    ],
+                                    ),
                                   ),
                                 ),
+                              if (favorites.isNotEmpty) ...[
+                                _buildSectionHeader(context, '常用'),
+                                _buildLayoutSliver(
+                                  context,
+                                  constraints,
+                                  favorites,
+                                  attachGuideKey: true,
+                                ),
+                                if (others.isNotEmpty)
+                                  _buildSectionHeader(context, '全部'),
+                              ],
+                              if (others.isNotEmpty)
+                                _buildLayoutSliver(
+                                  context,
+                                  constraints,
+                                  others,
+                                  attachGuideKey: favorites.isEmpty,
+                                ),
+                              SliverToBoxAdapter(
+                                child: SizedBox(
+                                  height: floatingNavBarInset(context) + 16,
+                                ),
                               ),
-                            ),
-                          if (favorites.isNotEmpty) ...[
-                            _buildSectionHeader(context, '常用'),
-                            _buildLayoutSliver(context, constraints, favorites),
-                            if (others.isNotEmpty)
-                              _buildSectionHeader(context, '全部'),
-                          ],
-                          if (others.isNotEmpty)
-                            _buildLayoutSliver(context, constraints, others),
-                          // 悬浮导航条不占布局空间，列表要自己把底部顶上来，
-                          // 否则滚到底时最后一行会被压在胶囊下面。
-                          // 用 SliverToBoxAdapter 而不是 SliverPadding：后者没有
-                          // 子 sliver 时不会撑出任何高度，底部留白会静默失效。
-                          SliverToBoxAdapter(
-                            child: SizedBox(
-                              height: floatingNavBarInset(context) + 16,
-                            ),
-                          ),
-                        ],
-                      );
-                    },
-                  ),
+                            ],
+                          );
+                        },
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
-          ),
+            if (_showLongPressGuide == true)
+              Positioned.fill(
+                child: FeatureGuideOverlay(
+                  steps: [
+                    FeatureGuideStep(
+                      targetKey: _firstEntryGuideKey,
+                      title: '长按功能卡片',
+                      description: '进入编辑模式，可给常用功能点星标，或切换应用中心的显示方式。',
+                    ),
+                  ],
+                  onFinished: () => unawaited(_finishLongPressGuide()),
+                ),
+              ),
+          ],
         );
       },
     );
@@ -624,14 +680,29 @@ class _AppsPageState extends State<AppsPage> {
   Widget _buildLayoutSliver(
     BuildContext context,
     BoxConstraints constraints,
-    List<FeatureEntry> entries,
-  ) {
+    List<FeatureEntry> entries, {
+    bool attachGuideKey = false,
+  }) {
     if (entries.isEmpty) return const SliverToBoxAdapter(child: SizedBox());
 
     return switch (viewModel.appCenterLayout) {
-      AppCenterLayout.card => _buildCardSliver(context, constraints, entries),
-      AppCenterLayout.grid => _buildGridSliver(context, constraints, entries),
-      AppCenterLayout.list => _buildListSliver(context, entries),
+      AppCenterLayout.card => _buildCardSliver(
+        context,
+        constraints,
+        entries,
+        attachGuideKey: attachGuideKey,
+      ),
+      AppCenterLayout.grid => _buildGridSliver(
+        context,
+        constraints,
+        entries,
+        attachGuideKey: attachGuideKey,
+      ),
+      AppCenterLayout.list => _buildListSliver(
+        context,
+        entries,
+        attachGuideKey: attachGuideKey,
+      ),
     };
   }
 
@@ -639,8 +710,9 @@ class _AppsPageState extends State<AppsPage> {
   Widget _buildCardSliver(
     BuildContext context,
     BoxConstraints constraints,
-    List<FeatureEntry> entries,
-  ) {
+    List<FeatureEntry> entries, {
+    bool attachGuideKey = false,
+  }) {
     final maxExtent = constraints.maxWidth >= 1100
         ? 250.0
         : constraints.maxWidth >= 760
@@ -670,7 +742,12 @@ class _AppsPageState extends State<AppsPage> {
         mainAxisExtent: tileHeight,
       ),
       delegate: SliverChildBuilderDelegate(
-        (context, index) => _buildCardTile(context, entries[index]),
+        (context, index) {
+          final tile = _buildCardTile(context, entries[index]);
+          return attachGuideKey && index == 0
+              ? KeyedSubtree(key: _firstEntryGuideKey, child: tile)
+              : tile;
+        },
         childCount: entries.length,
       ),
     );
@@ -680,8 +757,9 @@ class _AppsPageState extends State<AppsPage> {
   Widget _buildGridSliver(
     BuildContext context,
     BoxConstraints constraints,
-    List<FeatureEntry> entries,
-  ) {
+    List<FeatureEntry> entries, {
+    bool attachGuideKey = false,
+  }) {
     final columnCount = constraints.maxWidth >= 1000
         ? 7
         : constraints.maxWidth >= 760
@@ -723,14 +801,23 @@ class _AppsPageState extends State<AppsPage> {
         mainAxisExtent: extent,
       ),
       delegate: SliverChildBuilderDelegate(
-        (context, index) => _buildGridTile(context, entries[index]),
+        (context, index) {
+          final tile = _buildGridTile(context, entries[index]);
+          return attachGuideKey && index == 0
+              ? KeyedSubtree(key: _firstEntryGuideKey, child: tile)
+              : tile;
+        },
         childCount: entries.length,
       ),
     );
   }
 
   /// 单列列表：保留每个入口的状态文案。
-  Widget _buildListSliver(BuildContext context, List<FeatureEntry> entries) {
+  Widget _buildListSliver(
+    BuildContext context,
+    List<FeatureEntry> entries, {
+    bool attachGuideKey = false,
+  }) {
     return SliverToBoxAdapter(
       child: DecoratedBox(
         decoration: BoxDecoration(
@@ -747,7 +834,12 @@ class _AppsPageState extends State<AppsPage> {
                   indent: 62,
                   color: AppColors.divider(context),
                 ),
-              _buildListTile(context, entries[index]),
+              attachGuideKey && index == 0
+                  ? KeyedSubtree(
+                      key: _firstEntryGuideKey,
+                      child: _buildListTile(context, entries[index]),
+                    )
+                  : _buildListTile(context, entries[index]),
             ],
           ],
         ),

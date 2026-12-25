@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/app/app_scope.dart';
 import 'package:njust_schedule/models/app_center_layout.dart';
 import 'package:njust_schedule/models/dorm_energy_memo.dart';
+import 'package:njust_schedule/repositories/feature_guide_store.dart';
 import 'package:njust_schedule/services/preferences_service.dart';
 import 'package:njust_schedule/views/apps_page.dart';
 
@@ -77,6 +78,11 @@ void main() {
     await dependencies.settingsRepository.acceptCurrentPolicy(
       dataCollection: false,
     );
+    // 旧用例关注页面原有布局；首次引导另有专门用例，这里先标记已看过，避免
+    // 遮罩拦住后续点击。
+    for (final feature in FeatureGuideStore.features) {
+      await dependencies.featureGuides.markSeen(feature.key);
+    }
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:njust_schedule/app/app_scope.dart';
 import 'package:njust_schedule/data/agenda_database.dart';
+import 'package:njust_schedule/repositories/feature_guide_store.dart';
 import 'package:njust_schedule/services/preferences_service.dart';
 import 'package:njust_schedule/views/schedule_page.dart';
 
@@ -81,6 +82,10 @@ Future<AppDependencies> _pumpSchedule(
   await dependencies.settingsRepository.restore();
   await dependencies.scheduleRepository.restore();
   await dependencies.agenda.ready;
+  // 首次引导另有专门用例；这里先标记已看过，避免遮罩拦住既有交互。
+  for (final feature in FeatureGuideStore.features) {
+    await dependencies.featureGuides.markSeen(feature.key);
+  }
   await tester.pumpWidget(
     AppScope(
       dependencies: dependencies,

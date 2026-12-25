@@ -17,6 +17,8 @@ import '../app/deferred_navigation.dart';
 import '../app/motion_spec.dart';
 import '../app/window_size.dart';
 import '../models/agenda_entry.dart';
+import '../repositories/feature_guide_store.dart';
+import '../widgets/feature_guide_overlay.dart';
 import '../models/agenda_schedule_link.dart';
 import '../models/agenda_view_mode.dart';
 import '../models/course_block_data.dart';
@@ -120,6 +122,10 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
   double? _agendaButtonDragStartRight;
   double? _agendaButtonDragStartBottom;
 
+  /// 首次引导：长按拖动待办按钮。
+  bool _showAgendaGuide = false;
+  bool _agendaGuideChecked = false;
+
   /// 设置变化时重建页头（例如在设置页关闭姓名学号显示）。
   Listenable? _settings;
 
@@ -129,6 +135,9 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
     _weekPagerController = PageController(
       initialPage: viewModel.selectedWeek - ScheduleViewModel.minWeek,
     );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_maybeShowAgendaGuide());
+    });
     final account = AppScope.of(context).account;
     _account = account;
     _accountScope = account.lastLoginStudentId;
@@ -213,6 +222,26 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
 
   void _onSettingsChanged() {
     if (mounted) setState(() {});
+  }
+
+  Future<void> _maybeShowAgendaGuide() async {
+    if (_agendaGuideChecked || !mounted) return;
+    _agendaGuideChecked = true;
+    final scope = AppScope.of(context);
+    final seen = await scope.featureGuides.hasSeen(
+      FeatureGuideStore.scheduleAgendaButton,
+    );
+    if (!mounted || seen) return;
+    if (!scope.settings.scheduleAgendaButtonVisible) return;
+    setState(() => _showAgendaGuide = true);
+  }
+
+  Future<void> _finishAgendaGuide() async {
+    await AppScope.of(context).featureGuides.markSeen(
+      FeatureGuideStore.scheduleAgendaButton,
+    );
+    if (!mounted) return;
+    setState(() => _showAgendaGuide = false);
   }
 
   /// 从别的页面（尤其是「课表协作」）返回时重读一次同学课表。
@@ -2321,6 +2350,19 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                             );
                           },
                         ),
+                      ),
+                    ),
+                  if (_showAgendaGuide && showAgendaButton)
+                    Positioned.fill(
+                      child: FeatureGuideOverlay(
+                        steps: [
+                          FeatureGuideStep(
+                            targetKey: _agendaButtonKey,
+                            title: '长按拖动待办按钮',
+                            description: '按住可移动到其他位置；移出屏幕后在「更多」中恢复。',
+                          ),
+                        ],
+                        onFinished: () => unawaited(_finishAgendaGuide()),
                       ),
                     ),
                 ],

@@ -38,6 +38,7 @@ import '../widgets/desktop/desktop_panel.dart';
 import '../widgets/semester_start_date_sync.dart';
 import '../widgets/app_color_picker.dart';
 import '../widgets/account_center_card.dart';
+import '../repositories/feature_guide_store.dart';
 import '../data/legal_documents.dart';
 import '../data/theme_preset_colors.dart';
 import 'consent_document_page.dart';
@@ -47,6 +48,13 @@ import 'consent_document_page.dart';
 /// 设置页本身是长列表，行内开关无法一一建索引；先把「二级设置页」做成可搜索
 /// 的入口，用户不必记住它在第几屏。关键词覆盖同义词（主题/配色、备份/恢复等）。
 final List<SettingsSearchEntry> _settingsSearchEntries = [
+  SettingsSearchEntry(
+    label: '使用引导',
+    description: '按功能重置首次使用时的操作提示',
+    icon: Icons.lightbulb_outline_rounded,
+    keywords: const ['引导', '新手', '提示', '操作', '手势', '长按'],
+    builder: (_) => const FeatureGuideSettingsPage(),
+  ),
   SettingsSearchEntry(
     label: '备份与恢复',
     description: '导出自定义课程、备注、背景图与设置',
@@ -943,6 +951,22 @@ class _SettingsPageState extends State<SettingsPage> {
                                     builder: (_) => const BackupPage(),
                                     settings: const RouteSettings(
                                       name: '/settings/backup',
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              _buildNavCard(
+                                context,
+                                title: '使用引导',
+                                description: '按功能重置首次使用时的操作提示',
+                                onTap: () => Navigator.of(context).push(
+                                  appPageRoute<void>(
+                                    context: context,
+                                    builder: (_) =>
+                                        const FeatureGuideSettingsPage(),
+                                    settings: const RouteSettings(
+                                      name: '/settings/feature-guides',
                                     ),
                                   ),
                                 ),
@@ -2145,6 +2169,126 @@ class NavBarSettingsPage extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+class FeatureGuideSettingsPage extends StatefulWidget {
+  const FeatureGuideSettingsPage({super.key});
+
+  @override
+  State<FeatureGuideSettingsPage> createState() =>
+      _FeatureGuideSettingsPageState();
+}
+
+class _FeatureGuideSettingsPageState extends State<FeatureGuideSettingsPage> {
+  bool _loaded = false;
+  final Map<String, bool> _seen = {};
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+  }
+
+  Future<void> _load() async {
+    final store = AppScope.of(context).featureGuides;
+    for (final feature in FeatureGuideStore.features) {
+      _seen[feature.key] = await store.hasSeen(feature.key);
+    }
+    if (!mounted) return;
+    setState(() => _loaded = true);
+  }
+
+  Future<void> _reset(String feature) async {
+    await AppScope.of(context).featureGuides.reset(feature);
+    if (!mounted) return;
+    setState(() => _seen[feature] = false);
+  }
+
+  Future<void> _resetAll() async {
+    await AppScope.of(context).featureGuides.resetAll();
+    if (!mounted) return;
+    setState(() {
+      for (final feature in FeatureGuideStore.features) {
+        _seen[feature.key] = false;
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('使用引导'),
+        backgroundColor: Colors.transparent,
+      ),
+      body: ListView(
+        padding: EdgeInsets.fromLTRB(
+          16,
+          12,
+          16,
+          16 + bottomSafePadding(context),
+        ),
+        children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton(
+              onPressed: _loaded ? _resetAll : null,
+              child: const Text('全部重置'),
+            ),
+          ),
+          const SizedBox(height: 12),
+          for (final feature in FeatureGuideStore.features)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+                decoration: BoxDecoration(
+                  color: AppColors.card(context),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            feature.value,
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textPrimary(context),
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            !_loaded
+                                ? '读取中…'
+                                : (_seen[feature.key] ?? false)
+                                ? '已显示过'
+                                : '尚未显示',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppColors.textSecondary(context),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: _loaded
+                          ? () => _reset(feature.key)
+                          : null,
+                      child: const Text('重置'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

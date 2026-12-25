@@ -59,6 +59,7 @@ import '../repositories/account_repository.dart';
 import '../repositories/schedule_repository.dart';
 import '../repositories/scores_repository.dart';
 import '../repositories/evaluation_completion_store.dart';
+import '../repositories/feature_guide_store.dart';
 import '../repositories/score_simulation_repository.dart';
 import '../repositories/exams_repository.dart';
 import '../repositories/settings_repository.dart';
@@ -223,6 +224,7 @@ class AppDependencies {
     // 靠这份记录显示“已评教，成绩待公布”，换号后互不影响。
     evaluationCompletions = EvaluationCompletionStore(preferences);
     unawaited(evaluationCompletions.restore());
+    featureGuides = FeatureGuideStore(preferences);
     // 模拟成绩是独立存档：只在用户点「保存」时落盘，与真实成绩完全分开。
     scoreSimulationRepository = LocalScoreSimulationRepository(
       preferences,
@@ -899,6 +901,7 @@ class AppDependencies {
   late final ScheduleRepository scheduleRepository;
   late final ScoresRepository scoresRepository;
   late final EvaluationCompletionStore evaluationCompletions;
+  late final FeatureGuideStore featureGuides;
   late final ExamsRepository examsRepository;
   late final SessionActions session;
   late final SettingsRepository settingsRepository;

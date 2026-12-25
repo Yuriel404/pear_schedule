@@ -13,6 +13,7 @@ import '../models/agenda_recurrence.dart';
 import '../models/agenda_view_mode.dart';
 import '../models/agenda_schedule_link.dart';
 import '../models/course_block_data.dart';
+import '../repositories/feature_guide_store.dart';
 import '../viewmodels/agenda_view_model.dart';
 import '../widgets/agenda_calendar_header.dart';
 import '../widgets/agenda_course_sheet.dart';
@@ -22,6 +23,7 @@ import '../widgets/agenda_quick_add_sheet.dart';
 import '../widgets/app_dialog.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/day_agenda_view.dart';
+import '../widgets/feature_guide_overlay.dart';
 import '../widgets/reminder_permission_banner.dart';
 
 /// 日程页：日时间轴、月历 + 选中日清单、分组清单。
@@ -59,6 +61,13 @@ class _AgendaPageState extends State<AgendaPage> {
   _AgendaListFilter _listFilter = _AgendaListFilter.all;
   String _listCourseKey = '';
 
+  /// 首次引导：日视图长按拖动选择时间段。
+  final Map<int, GlobalKey> _dayRangeGuideKeys = <int, GlobalKey>{};
+  GlobalKey _dayRangeGuideKeyFor(int page) =>
+      _dayRangeGuideKeys.putIfAbsent(page, GlobalKey.new);
+  bool _showDayRangeGuide = false;
+  bool _dayRangeGuideChecked = false;
+
   /// 本次构建内按日期缓存看板数据：月历相邻月份、选中日清单会重复请求同一天。
   Map<int, AgendaDayData>? _dayDataCache;
 
@@ -83,6 +92,7 @@ class _AgendaPageState extends State<AgendaPage> {
     _agenda = agenda;
     _lastSyncedDate = date;
     agenda.addListener(_syncToSelectedDate);
+    unawaited(_maybeShowDayRangeGuide());
   }
 
   @override
@@ -91,6 +101,25 @@ class _AgendaPageState extends State<AgendaPage> {
     _dayController?.dispose();
     _weekController?.dispose();
     super.dispose();
+  }
+
+  Future<void> _maybeShowDayRangeGuide() async {
+    if (_dayRangeGuideChecked || !mounted) return;
+    _dayRangeGuideChecked = true;
+    final scope = AppScope.of(context);
+    final seen = await scope.featureGuides.hasSeen(
+      FeatureGuideStore.agendaDayRange,
+    );
+    if (!mounted || seen) return;
+    setState(() => _showDayRangeGuide = true);
+  }
+
+  Future<void> _finishDayRangeGuide() async {
+    await AppScope.of(context).featureGuides.markSeen(
+      FeatureGuideStore.agendaDayRange,
+    );
+    if (!mounted) return;
+    setState(() => _showDayRangeGuide = false);
   }
 
   // ── 日期 ↔ 分页序号 ────────────────────────────────────────────────
@@ -722,35 +751,62 @@ class _AgendaPageState extends State<AgendaPage> {
         Expanded(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: DayAgendaView(
-              key: ValueKey('agenda-day-view-$dateKey'),
-              date: date,
-              courses: courses,
-              timedEntries: timed,
-              allDayEntries: allDay,
-              previousNightEntries: viewModel.previousNightEntriesOn(date),
-              onEntryTap: (entry) => _openEditor(entry, allowDelete: true),
-              onEntryToggle: (entry) => viewModel.toggleDone(entry.id),
-              onEntryRescheduled: _rescheduleEntry,
-              onCourseTap: _showCourseSheetFor,
-              onEmptySlotTap: (minute) => _openEditor(
-                viewModel.draftEvent(date: date, startMinute: minute),
-              ),
-              onEmptyRangeSelected: (start, end) => _openEditor(
-                viewModel
-                    .draftEvent(date: date, startMinute: start)
-                    .copyWith(endMinute: end),
-              ),
-              onEmptyAllDayTap: () => _openEditor(
-                viewModel.draftEvent(date: date).copyWith(allDay: true),
-              ),
-              onAddTodo: () => _addTodoOn(viewModel, date),
-              overdueTodos: AgendaEntry.isSameDay(date, viewModel.today)
-                  ? viewModel.overdueTodoEntries
-                  : const [],
-              highlightEntryId: viewModel.highlightEntryId,
-              bottomObstruction: 72,
-              showCompleted: viewModel.showCompleted,
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: KeyedSubtree(
+                    key: _dayRangeGuideKeyFor(page),
+                    child: DayAgendaView(
+                      key: ValueKey('agenda-day-view-$dateKey'),
+                      date: date,
+                      courses: courses,
+                      timedEntries: timed,
+                      allDayEntries: allDay,
+                      previousNightEntries: viewModel.previousNightEntriesOn(
+                        date,
+                      ),
+                      onEntryTap: (entry) =>
+                          _openEditor(entry, allowDelete: true),
+                      onEntryToggle: (entry) =>
+                          viewModel.toggleDone(entry.id),
+                      onEntryRescheduled: _rescheduleEntry,
+                      onCourseTap: _showCourseSheetFor,
+                      onEmptySlotTap: (minute) => _openEditor(
+                        viewModel.draftEvent(date: date, startMinute: minute),
+                      ),
+                      onEmptyRangeSelected: (start, end) => _openEditor(
+                        viewModel
+                            .draftEvent(date: date, startMinute: start)
+                            .copyWith(endMinute: end),
+                      ),
+                      onEmptyAllDayTap: () => _openEditor(
+                        viewModel.draftEvent(date: date).copyWith(allDay: true),
+                      ),
+                      onAddTodo: () => _addTodoOn(viewModel, date),
+                      overdueTodos: AgendaEntry.isSameDay(date, viewModel.today)
+                          ? viewModel.overdueTodoEntries
+                          : const [],
+                      highlightEntryId: viewModel.highlightEntryId,
+                      bottomObstruction: 72,
+                      showCompleted: viewModel.showCompleted,
+                    ),
+                  ),
+                ),
+                if (_showDayRangeGuide && page == _dayPage)
+                  Positioned.fill(
+                    child: FeatureGuideOverlay(
+                      steps: [
+                        FeatureGuideStep(
+                          targetKey: _dayRangeGuideKeyFor(page),
+                          title: '长按拖动选择时间段',
+                          description: '在空白时间处长按并拖动，可快速选择开始和结束时间。',
+                          highlightFraction: 0.28,
+                        ),
+                      ],
+                      onFinished: () => unawaited(_finishDayRangeGuide()),
+                    ),
+                  ),
+              ],
             ),
           ),
         ),
