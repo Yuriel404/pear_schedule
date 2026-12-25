@@ -432,8 +432,8 @@ class _GitHubReleaseBackupCardState extends State<GitHubReleaseBackupCard> {
       iconColor: Theme.of(context).colorScheme.error,
       title: '清除 GitHub 授权',
       content: const Text(
-        '会清除本机保存的 GitHub 登录、刷新令牌和已选仓库。'
-        'GitHub 上已有的备份不会被删除，下次使用时需要重新授权并选择仓库。',
+        '清除本机保存的 GitHub 登录、刷新令牌和已选仓库。'
+        'GitHub 上已有的备份保留。',
       ),
       actions: [
         AppDialogAction(
@@ -755,13 +755,6 @@ class _RepositoryPicker extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 5),
-            Text(
-              '梨课程会在这个仓库中创建 Release，不会写入默认分支。',
-              style: TextStyle(
-                fontSize: 12,
-                color: AppColors.textSecondary(context),
-              ),
-            ),
             const SizedBox(height: 14),
             Container(
               margin: const EdgeInsets.only(bottom: 8),

@@ -49,11 +49,6 @@ class WidgetSettingsPage extends StatelessWidget {
               _Panel(
                 title: '桌面小组件',
                 children: [
-                  const Text(
-                    '仅读取本地已同步的课表数据，不会在后台频繁联网或登录教务。',
-                    style: TextStyle(fontSize: 12.5, height: 1.55),
-                  ),
-                  const SizedBox(height: 10),
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton.icon(
@@ -134,19 +129,17 @@ class WidgetSettingsPage extends StatelessWidget {
                       onChanged: (value) =>
                           unawaited(_setNearEndNotification(context, value)),
                       title: const Text('下课前提醒'),
-                      subtitle: const Text('默认关闭。课间休息 15 分钟内（含连堂）依然生效。'),
                     ),
                   ],
-                  Text(
-                    isAndroid
-                        ? '提醒仅在课前及下课前短暂显示，不会常驻打扰。'
-                        : '课程提醒目前仅在 Android 提供。',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      height: 1.45,
-                      color: AppColors.textSecondary(context),
+                  if (!isAndroid)
+                    Text(
+                      '课程提醒目前仅在 Android 提供。',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        height: 1.45,
+                        color: AppColors.textSecondary(context),
+                      ),
                     ),
-                  ),
                 ],
               ),
               if (kDebugMode && isAndroid) ...[

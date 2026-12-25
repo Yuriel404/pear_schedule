@@ -1635,7 +1635,7 @@ class _CustomCourseEditorFormState extends State<_CustomCourseEditorForm> {
   }
 
   String _scheduleSummary() {
-    if (_onlineCourse) return '网课按 1 节占位，不参与按时刻定位。';
+    if (_onlineCourse) return '网课';
     final end = _endMinuteResolved;
     final range = SectionClock.rangeText(_startSectionIndex, _durationSections);
     return '$range，${SectionClock.clockText(_startMinute, end)}，'

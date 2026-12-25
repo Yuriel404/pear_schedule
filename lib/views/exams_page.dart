@@ -127,7 +127,7 @@ class _ExamsPageState extends State<ExamsPage> {
       icon: Icons.delete_outline_rounded,
       iconColor: Theme.of(context).colorScheme.error,
       title: '删除这场考试？',
-      content: Text('「${exam.title}」只会从你的本机删除，不影响教务数据。'),
+      content: Text('「${exam.title}」将从本机移除。'),
       actions: [
         AppDialogAction(
           label: '取消',

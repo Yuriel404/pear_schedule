@@ -70,10 +70,7 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
     final confirmed = await showAppConfirmDialog(
       context,
       title: '确认清理',
-      message:
-          '将释放约 ${formatStorageBytes(freed)}。\n\n'
-          '这些都是可以自动恢复的内容：图片会重新下载、课表与成绩需要重新同步。'
-          '自定义课程、备注、调课、背景图与开学日期不会被清理。',
+      message: '将释放约 ${formatStorageBytes(freed)}。',
       confirmLabel: '清理',
     );
     if (!confirmed || !mounted) return;
@@ -134,14 +131,6 @@ class _StorageCleanupPageState extends State<StorageCleanupPage> {
                       for (final item in _items) _buildRow(context, item),
                     ],
                   ),
-                ),
-                const SizedBox(height: 16),
-                AppSectionCard(
-                  title: '不会被清理',
-                  description:
-                      '自定义课程、课程备注与按周备注、本地调课、教务课程的编辑覆盖、'
-                      '课表背景图、学期开始日期、显示偏好，以及账号与登录会话。'
-                      '这些是你自己的内容，只能由你在对应页面里显式删除。',
                 ),
                 const SizedBox(height: 20),
                 SizedBox(

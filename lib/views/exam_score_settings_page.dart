@@ -75,12 +75,10 @@ class _ExamScoreSettingsPageState extends State<ExamScoreSettingsPage> {
             children: [
               _SectionCard(
                 title: '新内容提醒',
-                description: '发现新的考试安排或成绩时，选择提醒方式。',
                 children: [
                   _GroupLabel('考试安排'),
                   _SwitchRow(
                     title: '弹窗提醒',
-                    subtitle: '打开应用时提醒',
                     value: settings.examAlertPopupEnabled,
                     onChanged: settings.setExamAlertPopupEnabled,
                   ),
@@ -89,25 +87,21 @@ class _ExamScoreSettingsPageState extends State<ExamScoreSettingsPage> {
                   if (!kIsWeb)
                     _SwitchRow(
                       title: '系统通知',
-                      subtitle: '通过系统通知栏提醒',
                       value: settings.examAlertNotificationEnabled,
                       onChanged: settings.setExamAlertNotificationEnabled,
                     ),
                   _GroupLabel('成绩更新'),
                   _SwitchRow(
                     title: '弹窗提醒',
-                    subtitle: '打开应用时提醒',
                     value: settings.scoreAlertPopupEnabled,
                     onChanged: settings.setScoreAlertPopupEnabled,
                   ),
                   if (!kIsWeb)
                     _SwitchRow(
                       title: '系统通知',
-                      subtitle: '通过系统通知栏提醒',
                       value: settings.scoreAlertNotificationEnabled,
                       onChanged: settings.setScoreAlertNotificationEnabled,
                     ),
-                  if (!kIsWeb) _Footnote('系统通知需要获得设备通知权限。'),
                 ],
               ),
               // 考前提醒：原生闹钟 + 系统通知，只在 Android 有实现。
@@ -116,11 +110,9 @@ class _ExamScoreSettingsPageState extends State<ExamScoreSettingsPage> {
                 const SizedBox(height: 16),
                 _SectionCard(
                   title: '考前提醒',
-                  description: '按考试时间自动提醒，应用关掉也会发出。',
                   children: [
                     _SwitchRow(
                       title: '考前提醒',
-                      subtitle: '开考前 60、30、15 分钟各提醒一次',
                       value: settings.examReminderEnabled,
                       onChanged: settings.setExamReminderEnabled,
                     ),
@@ -131,7 +123,6 @@ class _ExamScoreSettingsPageState extends State<ExamScoreSettingsPage> {
                         value: settings.examReminderDaysBefore,
                         onChanged: settings.setExamReminderDaysBefore,
                       ),
-                      _Footnote('提前提醒在当天上午 9:00 发出。系统通知需要获得设备通知权限。'),
                     ],
                   ],
                 ),
@@ -144,20 +135,15 @@ class _ExamScoreSettingsPageState extends State<ExamScoreSettingsPage> {
                 const SizedBox(height: 16),
                 _SectionCard(
                   title: '后台自动检查',
-                  description:
-                      '应用关闭后，系统将根据设备状态定期检查考试安排和成绩。'
-                      '实际检查时间由系统调度。不保证一定可用。',
                   children: [
                     _SwitchRow(
                       title: '检查考试安排',
-                      subtitle: '自动检查考试安排变更',
                       value: settings.backgroundExamCheckEnabled,
                       onChanged: (value) =>
                           _setBackgroundCheck(context, exam: value),
                     ),
                     _SwitchRow(
                       title: '检查成绩',
-                      subtitle: '自动检查成绩更新',
                       value: settings.backgroundScoreCheckEnabled,
                       onChanged: (value) =>
                           _setBackgroundCheck(context, score: value),
@@ -173,7 +159,6 @@ class _ExamScoreSettingsPageState extends State<ExamScoreSettingsPage> {
                     const SizedBox(height: 12),
                     _NavRow(
                       title: '检查记录',
-                      description: '查看历史检查时间与结果',
                       onTap: () async {
                         await Navigator.of(context).push(
                           MaterialPageRoute<void>(
@@ -202,10 +187,6 @@ class _ExamScoreSettingsPageState extends State<ExamScoreSettingsPage> {
                             : const Icon(Icons.refresh_rounded, size: 18),
                         label: Text(_checking ? '检查中…' : '立即检查'),
                       ),
-                    ),
-                    _Footnote(
-                      '后台检查仅用于发现考试安排和成绩更新。'
-                      '检查结果保存在本机，不会因启用此功能而上传为使用统计数据。',
                     ),
                   ],
                 ),
@@ -283,19 +264,16 @@ class _ExamScoreSettingsPageState extends State<ExamScoreSettingsPage> {
 class _SectionCard extends StatelessWidget {
   const _SectionCard({
     required this.title,
-    required this.description,
     required this.children,
   });
 
   final String title;
-  final String description;
   final List<Widget> children;
 
   @override
   Widget build(BuildContext context) {
     return AppSectionCard(
       title: title,
-      description: description,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: children,
@@ -330,13 +308,11 @@ class _GroupLabel extends StatelessWidget {
 class _SwitchRow extends StatelessWidget {
   const _SwitchRow({
     required this.title,
-    required this.subtitle,
     required this.value,
     required this.onChanged,
   });
 
   final String title;
-  final String subtitle;
   final bool value;
   final ValueChanged<bool> onChanged;
 
@@ -353,27 +329,13 @@ class _SwitchRow extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    color: AppColors.textPrimary(context),
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  subtitle,
-                  style: TextStyle(
-                    color: AppColors.textSecondary(context),
-                    fontSize: 12,
-                    height: 1.35,
-                  ),
-                ),
-              ],
+            child: Text(
+              title,
+              style: TextStyle(
+                color: AppColors.textPrimary(context),
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
           const SizedBox(width: 12),
@@ -440,12 +402,10 @@ class _DayChoiceRow extends StatelessWidget {
 class _NavRow extends StatelessWidget {
   const _NavRow({
     required this.title,
-    required this.description,
     required this.onTap,
   });
 
   final String title;
-  final String description;
   final VoidCallback onTap;
 
   @override
@@ -461,26 +421,13 @@ class _NavRow extends StatelessWidget {
           child: Row(
             children: [
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: TextStyle(
-                        color: AppColors.textPrimary(context),
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      description,
-                      style: TextStyle(
-                        color: AppColors.textSecondary(context),
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
+                child: Text(
+                  title,
+                  style: TextStyle(
+                    color: AppColors.textPrimary(context),
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
               Icon(
@@ -489,28 +436,6 @@ class _NavRow extends StatelessWidget {
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 卡片底部的一句小字说明：解释性内容，不参与操作，所以比开关副标题还轻一档。
-class _Footnote extends StatelessWidget {
-  const _Footnote(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: Text(
-        text,
-        style: TextStyle(
-          color: AppColors.textSecondary(context),
-          fontSize: 12,
-          height: 1.4,
         ),
       ),
     );

@@ -273,7 +273,7 @@ class _WebDavBackupCardState extends State<WebDavBackupCard> {
       icon: Icons.link_off_rounded,
       iconColor: Theme.of(context).colorScheme.error,
       title: '停止使用这个网盘',
-      content: const Text('只会清除本机保存的地址和账号密码，网盘里已有的备份不会删除。'),
+      content: const Text('清除本机保存的地址和账号密码，网盘里已有的备份保留。'),
       actions: [
         AppDialogAction(
           label: '取消',
@@ -383,7 +383,6 @@ class _WebDavBackupCardState extends State<WebDavBackupCard> {
   }
 
   Widget _buildForm(BuildContext context) {
-    final secondary = AppColors.textSecondary(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -434,11 +433,6 @@ class _WebDavBackupCardState extends State<WebDavBackupCard> {
               ),
             ],
           ],
-        ),
-        const SizedBox(height: 6),
-        Text(
-          '地址和密码只存在本机，不会上传到任何服务器。',
-          style: TextStyle(fontSize: 11, height: 1.4, color: secondary),
         ),
       ],
     );

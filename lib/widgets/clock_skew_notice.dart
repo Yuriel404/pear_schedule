@@ -111,12 +111,6 @@ class ClockSkewWarningCard extends StatelessWidget {
             clockSkewNoticeText(offset),
             style: TextStyle(fontSize: 13, height: 1.45, color: textSecondary),
           ),
-          const SizedBox(height: 8),
-          Text(
-            '偏差由最近一次 CDN 响应的时间戳测得，只影响公告这类依赖时间的提示；'
-            '系统时间改对后这张卡片会自动消失。',
-            style: TextStyle(fontSize: 12, height: 1.45, color: textSecondary),
-          ),
         ],
       ),
     );

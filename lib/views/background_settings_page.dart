@@ -35,7 +35,6 @@ class BackgroundSettingsPage extends StatelessWidget {
               ListTile(
                 leading: const Icon(Icons.image_outlined),
                 title: const Text('选择图片'),
-                subtitle: const Text('保留原始分辨率，不压缩'),
                 onTap: () =>
                     Navigator.of(context).pop(_BackgroundMediaChoice.image),
               ),
@@ -43,7 +42,6 @@ class BackgroundSettingsPage extends StatelessWidget {
                 ListTile(
                   leading: const Icon(Icons.video_library_outlined),
                   title: const Text('选择视频'),
-                  subtitle: const Text('静音循环播放，建议使用短片段'),
                   onTap: () =>
                       Navigator.of(context).pop(_BackgroundMediaChoice.video),
                 ),
@@ -252,17 +250,6 @@ class _BackgroundContent extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 16),
-          Text(
-            videoPath == null
-                ? '图片按原始文件保存，不再做尺寸或质量压缩。'
-                : '视频背景静音循环播放，离开应用时自动暂停；视频暂不参与云备份。',
-            style: TextStyle(
-              fontSize: 11.5,
-              height: 1.45,
-              color: AppColors.textSecondary(context),
-            ),
-          ),
-          const SizedBox(height: 14),
           Row(
             children: [
               Expanded(
@@ -294,16 +281,7 @@ class _BackgroundContent extends StatelessWidget {
             const SizedBox(height: 4),
             Row(
               children: [
-                Expanded(
-                  child: Text(
-                    '可拖动、双指缩放与旋转。视频建议使用短片段。',
-                    style: TextStyle(
-                      fontSize: 11,
-                      height: 1.4,
-                      color: AppColors.textSecondary(context),
-                    ),
-                  ),
-                ),
+                const Spacer(),
                 TextButton.icon(
                   onPressed: onClear,
                   icon: const Icon(Icons.delete_outline_rounded, size: 17),
@@ -524,10 +502,6 @@ class _BackgroundImageEditorState extends State<_BackgroundImageEditor> {
                         icon: const Icon(Icons.rotate_right_rounded),
                       ),
                     ],
-                  ),
-                  const Text(
-                    '拖动调整位置，双指可缩放与自由旋转',
-                    style: TextStyle(color: Colors.white60, fontSize: 12),
                   ),
                 ],
               ),

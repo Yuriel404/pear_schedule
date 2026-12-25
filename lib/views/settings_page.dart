@@ -1998,14 +1998,6 @@ class LocationDisplaySettingsPage extends StatelessWidget {
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    Text(
-                      '两个选项分别作用于课表卡片与课程详情页，互不影响。',
-                      style: TextStyle(
-                        color: AppColors.textSecondary(context),
-                        fontSize: 13,
-                      ),
-                    ),
                     const SizedBox(height: 20),
                     _buildSwitchCard(
                       context,

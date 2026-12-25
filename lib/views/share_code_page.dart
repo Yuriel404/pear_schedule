@@ -434,10 +434,7 @@ class _ShareCodePageState extends State<ShareCodePage> {
           ),
           const SizedBox(height: 14),
           const _NoticeCard(
-            text:
-                '导入的课程写入「自定义课程」，不会覆盖教务课表。'
-                '分享内容只包含课程名、教师、教室、星期、节次与周次，'
-                '不含学号、姓名与成绩。',
+            text: '导入的课程写入「自定义课程」。',
           ),
         ],
       ),

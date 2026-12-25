@@ -148,9 +148,8 @@ class _ScoreReportPageState extends State<ScoreReportPage> {
       title: saving ? '保存成绩单' : '分享成绩单',
       barrierDismissible: true,
       content: Text(
-        '${saving ? '将导出一张 PNG 图片并让你选择保存位置。' : '将导出一张 PNG 图片并打开系统分享面板。'}\n\n'
-        '$identityNote\n'
-        '数据来自本机缓存，未经教务系统核验，可能包含被修改过的内容，仅供娱乐。',
+        '${saving ? '导出 PNG 图片并选择保存位置。' : '导出 PNG 图片并打开系统分享。'}\n\n'
+        '$identityNote',
         style: const TextStyle(fontSize: 13.5, height: 1.6),
       ),
       actions: [

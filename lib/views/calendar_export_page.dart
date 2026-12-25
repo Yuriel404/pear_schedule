@@ -219,14 +219,7 @@ class _CalendarExportPageState extends State<CalendarExportPage> {
                 title: '导出',
                 subtitle: '生成 .ics 文件，可保存或交给日历应用',
                 children: [
-                  _buildNote(
-                    context,
-                    text:
-                        '“保存 .ics 文件”可选择保存位置；“用日历打开 / 分享”会先尝试'
-                        '唤起系统日历，没有可用的日历应用时再回退到分享面板。'
-                        '重复导入同一份课表会覆盖旧日程，不会叠出重复课表。',
-                  ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 4),
                   SizedBox(
                     width: double.infinity,
                     child: Builder(

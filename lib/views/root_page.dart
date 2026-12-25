@@ -751,10 +751,7 @@ class _RootPageState extends State<RootPage> with WidgetsBindingObserver {
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: const Text('把游客日程并入本账号？'),
-          content: const Text(
-            '登录前记录的日程与待办还在本机。并入后只补入本账号没有的条目，'
-            '不会覆盖已有内容。',
-          ),
+          content: const Text('只补入本账号没有的条目。'),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(false),

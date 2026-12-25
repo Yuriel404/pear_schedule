@@ -644,7 +644,6 @@ class _SemesterSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final primary = AppColors.accentDeep(context);
     final textPrimary = AppColors.textPrimary(context);
-    final textSecondary = AppColors.textSecondary(context);
     return SafeArea(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -662,11 +661,6 @@ class _SemesterSheet extends StatelessWidget {
                     fontWeight: FontWeight.w800,
                     color: textPrimary,
                   ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  '切换只影响这份报告：课表页、桌面小组件与课前提醒都不会变。',
-                  style: TextStyle(fontSize: 11.5, color: textSecondary),
                 ),
               ],
             ),
@@ -1233,8 +1227,7 @@ class _WeeklyLoadCard extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            '最轻的是第 ${report.lightestWeek} 周（${report.lightestWeekSessions} 节）；'
-            '柱子高低差得越大，说明这学期忙碌的节奏越不均匀。',
+            '最轻的是第 ${report.lightestWeek} 周（${report.lightestWeekSessions} 节）',
             style: TextStyle(
               fontSize: 11.5,
               height: 1.45,

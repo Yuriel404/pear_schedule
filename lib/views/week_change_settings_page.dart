@@ -85,9 +85,8 @@ class WeekChangeSettingsPage extends StatelessWidget {
                     const SizedBox(height: 6),
                     Text(
                       baseline == CourseWeekBaseline.current
-                          ? '与刚上完的那一周比（下一周 - 1）。'
-                          : '跳过本周，与上上周比（下一周 - 2）。'
-                                '本周临时加的课不会被当成新开课。',
+                          ? '与上一周比。'
+                          : '跳过本周，与上上周比。',
                       style: TextStyle(
                         fontSize: 11.5,
                         height: 1.45,
@@ -140,30 +139,6 @@ class WeekChangeSettingsPage extends StatelessWidget {
                     _ChangeList(diff: diff),
                   ],
                 ],
-              ),
-              const SizedBox(height: 12),
-              _Panel(
-                title: '判定规则',
-                children: [
-                  _Rule('新开课', '这门课下一周有、基准周没有。'),
-                  _Rule('已结课', '这门课基准周有、下一周没有。'),
-                  _Rule('有调整', '同一门课两边都有，但时间、地点或次数变了。'),
-                  _Rule(
-                    '下周没课',
-                    '上一周有课、下一周整周没课时，只提示「下周没有排课」；'
-                        '不推系统通知，也不会推「全部结课」。',
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Text(
-                '提醒只描述课表差异，不判断你是否需要去上课；'
-                '本地调整（自己改的时间地点）也会计入对比，并在明细里标注。',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  height: 1.5,
-                  color: AppColors.textSecondary(context),
-                ),
               ),
             ],
           ),
@@ -238,39 +213,6 @@ class _ChangeList extends StatelessWidget {
             ),
         ],
       ],
-    );
-  }
-}
-
-class _Rule extends StatelessWidget {
-  const _Rule(this.label, this.text);
-
-  final String label;
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: RichText(
-        text: TextSpan(
-          style: TextStyle(
-            fontSize: 12.5,
-            height: 1.5,
-            color: AppColors.textSecondary(context),
-          ),
-          children: [
-            TextSpan(
-              text: '$label  ',
-              style: TextStyle(
-                fontWeight: FontWeight.w600,
-                color: AppColors.textPrimary(context),
-              ),
-            ),
-            TextSpan(text: text),
-          ],
-        ),
-      ),
     );
   }
 }

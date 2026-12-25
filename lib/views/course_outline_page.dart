@@ -422,10 +422,8 @@ class _OutlineBody extends StatelessWidget {
                     !data.isOfficial
                 ? '官方完整大纲暂时不可用，当前已自动使用镜像内容。'
                 : data.isOfficial
-                ? '当前内容来自官方完整教学大纲；'
-                      '读取失败时会自动继续使用镜像内容。'
-                : '当前内容来自 kcdg.njust.store 镜像，也是默认数据源；'
-                      '如与学校系统存在差异，请以任课教师和教务要求为准。',
+                ? '官方完整教学大纲'
+                : '镜像内容',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 11.5,

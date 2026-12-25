@@ -609,16 +609,6 @@ class _AdvancedFilterSheetState extends State<_AdvancedFilterSheet> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 10),
-                  Text(
-                    '第 13、14 节与「网课」不属于这五个大节，'
-                    '只筛节次时它们不会出现在结果里。',
-                    style: TextStyle(
-                      fontSize: 12,
-                      height: 1.4,
-                      color: AppColors.textSecondary(context),
-                    ),
-                  ),
                   const SizedBox(height: 14),
                   Row(
                     children: [

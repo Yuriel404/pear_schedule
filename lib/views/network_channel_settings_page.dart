@@ -42,7 +42,6 @@ class NetworkChannelSettingsPage extends StatelessWidget {
             children: [
               _SectionCard(
                 title: '连接方式',
-                description: '切换后需要重新登录学校系统。',
                 children: [
                   Wrap(
                     spacing: 8,
@@ -73,7 +72,6 @@ class NetworkChannelSettingsPage extends StatelessWidget {
               const SizedBox(height: 16),
               _SectionCard(
                 title: '通道自检',
-                description: '向教务系统发一条读请求，分段报告结果。不改动登录状态。',
                 children: [
                   _ProbeReportView(report: probe.report),
                   const SizedBox(height: 16),
@@ -102,19 +100,16 @@ class NetworkChannelSettingsPage extends StatelessWidget {
 class _SectionCard extends StatelessWidget {
   const _SectionCard({
     required this.title,
-    required this.description,
     required this.children,
   });
 
   final String title;
-  final String description;
   final List<Widget> children;
 
   @override
   Widget build(BuildContext context) {
     return AppSectionCard(
       title: title,
-      description: description,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: children,

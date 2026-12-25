@@ -516,7 +516,6 @@ class _BackupPageState extends State<BackupPage> {
             obscureText: true,
             autofocus: true,
             labelText: '备份口令（未设置可留空）',
-            helperText: '留空将按无口令方式恢复',
           ),
         ],
       ),
@@ -667,7 +666,7 @@ class _BackupPageState extends State<BackupPage> {
               ),
               const SizedBox(height: 10),
               Text(
-                '点击生成后，在下一步设置口令。口令可留空，但会显示风险提示。',
+                '下一步设置口令。',
                 style: TextStyle(fontSize: 11.5, height: 1.5, color: secondary),
               ),
               const SizedBox(height: 12),
@@ -902,7 +901,6 @@ class _BackupPasswordDialogState extends State<_BackupPasswordDialog> {
             obscureText: true,
             autofocus: true,
             labelText: '口令（可留空）',
-            helperText: '设置后忘记口令将无法恢复',
             onChanged: (_) {
               if (_error != null) setState(() => _error = null);
             },
