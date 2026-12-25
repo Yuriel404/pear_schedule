@@ -72,12 +72,14 @@ void main() {
     required Size size,
     bool demo = false,
     List<SavedAccount> savedAccounts = const <SavedAccount>[],
+    Map<String, Object?> extraStorage = const <String, Object?>{},
   }) async {
     tester.view.physicalSize = size * 3;
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
 
     final storage = _MemoryStorage();
+    storage.values.addAll(extraStorage);
     if (savedAccounts.isNotEmpty) {
       var vault = const AccountVaultState();
       for (final account in savedAccounts) {
@@ -288,5 +290,21 @@ void main() {
     final username = tester.widget<TextField>(find.byType(TextField).first);
     expect(username.controller?.text, '923106840101');
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('个人页显示持久化的宿舍电费摘要', (tester) async {
+    await pumpLogin(
+      tester,
+      size: const Size(390, 844),
+      demo: true,
+      extraStorage: const {
+        'dorm_energy_memo':
+            '{"campus":"jiangyin","room":"10舍103","balance":80.91}',
+      },
+    );
+
+    expect(find.text('电费'), findsOneWidget);
+    expect(find.text('80.91 元'), findsOneWidget);
+    expect(find.text('10舍103'), findsOneWidget);
   });
 }

@@ -31,6 +31,7 @@ import '../background/background_sync_run_log.dart';
 import '../background/background_sync_scheduler.dart';
 import '../background/background_sync_service.dart';
 import '../background/background_sync_state.dart';
+import '../background/dorm_energy_background_refresher.dart';
 import '../services/exam_score_alerts.dart';
 import '../services/notification_service.dart';
 import '../services/today_widget_sync.dart';
@@ -772,6 +773,25 @@ class AppDependencies {
       diagnostics: diagnostics,
     );
     return service.run();
+  }
+
+  /// 前台按需刷新已记住宿舍的电费摘要。
+  ///
+  /// 复用后台的每日时段节流：上午 06:00–11:59、晚上 18:00–23:59 各最多一次，
+  /// 同一时段已经刷新过就直接跳过，不会因为反复进入个人页频繁请求学校接口。
+  Future<void> refreshDormEnergyMemoIfDue() async {
+    final hasBoundDorm =
+        settingsRepository.dormEnergyMemo != null ||
+        (settingsRepository.jiangyinDormRoom?.trim().isNotEmpty ?? false) ||
+        settingsRepository.nanjingDormKnown;
+    if (!hasBoundDorm) return;
+    final refresher = DormEnergyBackgroundRefresher(
+      storage: _preferences,
+      sessionPersistence: sessionPersistence,
+      diagnostics: diagnostics,
+    );
+    await refresher.refreshIfDue();
+    await settingsRepository.reloadDormEnergyMemo();
   }
 
   Future<void>? _backgroundSyncInitialized;

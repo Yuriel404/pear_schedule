@@ -245,20 +245,24 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
       unawaited(_rememberNanjingQuery());
       // 已经记住的宿舍：这次读取到的新余额顺手写回卡片摘要。没有定时
       // 轮询，用户下次进页面/下拉刷新时看到的才是最新值。
+      final memo = DormEnergyMemo(
+        campus: DormEnergyCampus.nanjing,
+        roomLabel: DormEnergyCampus.nanjingRoomLabel(
+          buildingLabel: _labelForRoom(room.building),
+          roomLabel: room.roomLabel,
+        ),
+        balance: reading.balanceKwh,
+      );
       if (boundRoom != null) {
         final settings = AppScope.of(context).settingsRepository;
         if (settings.dormEnergyMemo?.campus == DormEnergyCampus.nanjing) {
-          await settings.setDormEnergyMemo(
-            DormEnergyMemo(
-              campus: DormEnergyCampus.nanjing,
-              roomLabel: DormEnergyCampus.nanjingRoomLabel(
-                buildingLabel: _labelForRoom(room.building),
-                roomLabel: room.roomLabel,
-              ),
-              balance: reading.balanceKwh,
-            ),
-          );
+          await settings.setDormEnergyMemo(memo);
         }
+      }
+      // 还没有个人页摘要时，离开页面时询问是否添加；已有则不再打扰。
+      if (mounted &&
+          AppScope.of(context).settingsRepository.dormEnergyMemo == null) {
+        setState(() => _pendingRemember = memo);
       }
     } on DormEnergyException catch (error) {
       if (!mounted) return;
@@ -355,14 +359,14 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
           if (!mounted) return;
           setState(() => _remembered = true);
           unawaited(AppScope.of(context).syncBackgroundSchedule());
-          _toast('已记住该宿舍');
+          _toast('已添加到个人页面');
         } on DormEnergyException catch (error) {
           if (!mounted) return;
           _toast(error.message);
           return;
         } catch (error) {
           if (!mounted) return;
-          _toast('记住失败：$error');
+          _toast('添加失败：$error');
           return;
         } finally {
           if (mounted) setState(() => _busy = false);
@@ -588,7 +592,7 @@ class _BalanceCard extends StatelessWidget {
           ),
           const SizedBox(height: 2),
           Text(
-            room.location,
+            room.address,
             style: TextStyle(
               fontSize: 12,
               color: AppColors.textSecondary(context),

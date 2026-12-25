@@ -4,7 +4,7 @@ import 'package:njust_schedule/models/dorm_energy_memo.dart';
 import 'package:njust_schedule/widgets/dorm_energy_remember_dialog.dart';
 
 void main() {
-  testWidgets('离开时询问是否记住宿舍，记住返回 true', (tester) async {
+  testWidgets('离开时询问是否添加到个人页面，添加返回 true', (tester) async {
     var result = false;
     await tester.pumpWidget(
       MaterialApp(
@@ -32,10 +32,10 @@ void main() {
 
     await tester.tap(find.text('离开'));
     await tester.pumpAndSettle();
-    expect(find.text('记住该宿舍？'), findsOneWidget);
+    expect(find.text('添加到个人页面？'), findsOneWidget);
     expect(find.textContaining('10舍103'), findsOneWidget);
 
-    await tester.tap(find.text('记住'));
+    await tester.tap(find.text('添加'));
     await tester.pumpAndSettle();
     expect(result, isTrue);
   });

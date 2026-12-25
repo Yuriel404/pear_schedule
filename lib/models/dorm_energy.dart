@@ -73,17 +73,47 @@ class DormRoom {
       floor.isNotEmpty &&
       room.isNotEmpty;
 
-  /// 界面标题，如「27舍 孝陵卫校区 1307-C房间」。
-  String get title {
-    final parts = [_label(room), _label(building)];
-    return parts.where((part) => part.isNotEmpty).join(' ');
+  /// 界面标题：只显示房间名，如「1307-C房间」。
+  String get title => _label(room);
+
+  /// 不含房间号的地址：校区、楼栋、楼层，如「孝陵卫校区 27舍 第13层」。
+  ///
+  /// 楼栋字段里常带校区后缀（`27舍 孝陵卫校区`），这里拆出校区统一放到最前面，
+  /// 避免和楼层拼接后出现重复或顺序错乱。
+  String get address {
+    final buildingLabel = _label(building);
+    var campusLabel = _label(campus);
+    var buildingOnly = buildingLabel;
+    final suffix = _campusFromBuilding(buildingLabel);
+    if (suffix.isNotEmpty) {
+      buildingOnly = buildingLabel.substring(
+        0,
+        buildingLabel.length - suffix.length,
+      ).trim();
+      if (campusLabel.isEmpty || campusLabel == '南京理工大学') {
+        campusLabel = suffix;
+      }
+    }
+    return [
+      campusLabel,
+      buildingOnly,
+      _label(floor),
+    ].where((part) => part.isNotEmpty).join(' ');
   }
 
-  /// 楼栋与楼层，如「27舍 孝陵卫校区 第13层」。
+  /// 完整地址：校区、楼栋、楼层、房间，如「孝陵卫校区 27舍 第13层 1307-C房间」。
   String get location => [
-    _label(building),
-    _label(floor),
+    address,
+    _label(room),
   ].where((part) => part.isNotEmpty).join(' ');
+
+  /// 从楼栋展示名里提取尾部的校区名（如 `29舍 孝陵卫校区` → `孝陵卫校区`）。
+  static String _campusFromBuilding(String buildingLabel) {
+    final index = buildingLabel.lastIndexOf('校区');
+    if (index < 0) return '';
+    final start = buildingLabel.lastIndexOf(' ', index);
+    return buildingLabel.substring(start + 1).trim();
+  }
 
   String get roomLabel => _label(room);
 

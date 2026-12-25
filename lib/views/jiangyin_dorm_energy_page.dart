@@ -184,15 +184,18 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
         _loading = false;
       });
       // 已记住的宿舍：用本次接口结果刷新应用中心卡片上的余额。
+      final memo = DormEnergyMemo(
+        campus: DormEnergyCampus.jiangyin,
+        roomLabel: DormEnergyCampus.jiangyinRoomLabel(room.roomNo),
+        balance: room.balance,
+      );
       if (_settings.jiangyinDormRoom != null &&
           _settings.dormEnergyMemo?.campus == DormEnergyCampus.jiangyin) {
-        await _settings.setDormEnergyMemo(
-          DormEnergyMemo(
-            campus: DormEnergyCampus.jiangyin,
-            roomLabel: DormEnergyCampus.jiangyinRoomLabel(room.roomNo),
-            balance: room.balance,
-          ),
-        );
+        await _settings.setDormEnergyMemo(memo);
+      }
+      // 还没有个人页摘要时，离开页面时询问是否添加；已有则不再打扰。
+      if (mounted && _settings.dormEnergyMemo == null) {
+        setState(() => _pendingRemember = memo);
       }
     } on YffRoomNotFoundException {
       await _dropRoom('这间宿舍已经查不到了，请重新绑定');
@@ -533,12 +536,12 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
           await _settings.setDormEnergyMemo(memo);
         } catch (error) {
           if (!mounted) return;
-          _toast('记住失败：$error');
+          _toast('添加失败：$error');
           return;
         }
         if (!mounted) return;
         unawaited(AppScope.of(context).syncBackgroundSchedule());
-        _toast('已记住该宿舍');
+        _toast('已添加到个人页面');
       }
       if (!mounted) return;
       setState(() => _pendingRemember = null);

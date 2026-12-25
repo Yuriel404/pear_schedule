@@ -15,9 +15,12 @@ import '../app/app_typography.dart';
 import '../app/course_color_shading.dart';
 import '../app/motion_spec.dart';
 import '../app/deferred_navigation.dart';
+import '../app/feature_entries.dart';
+import '../app/feature_launcher.dart';
 import '../app/window_size.dart';
 import '../models/ehall2_personal_data.dart';
 import '../models/ecard_card_balance.dart';
+import '../models/dorm_energy_memo.dart';
 import '../models/remote_notice.dart';
 import '../models/saved_account.dart';
 import '../services/account_center_feature.dart';
@@ -564,24 +567,13 @@ class _LoginCardState extends State<LoginCard> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '开启单处登录后，同一账号在同一时间只能有一个登录会话。'
-                  '（如您账号没有开启单处登录功能，请您忽略该选项。）',
+                  '勾选后，账号已在其他设备登录时自动踢出该会话并继续登录。',
                   style: bodyStyle,
                 ),
                 const SizedBox(height: 8),
-                Text(
-                  '当您勾选强制登录选项后，若统一身份认证系统提示账号已在其他设备'
-                  '登录，梨课程会自动选择「踢出会话并继续」完成登录。',
-                  style: bodyStyle,
-                ),
+                Text('不勾选时，会弹窗询问是否踢出会话。', style: bodyStyle),
                 const SizedBox(height: 8),
-                Text('这将导致您其他设备的统一身份认证登录失效。', style: bodyStyle),
-                const SizedBox(height: 8),
-                Text(
-                  '如您不选择该选项，若统一身份认证系统提示账号已在其他设备登录，'
-                  '梨课程会展示弹窗询问是否踢出会话并继续登录。',
-                  style: bodyStyle,
-                ),
+                Text('踢出后其他设备的统一身份认证登录会失效。', style: bodyStyle),
                 const SizedBox(height: 8),
                 Text.rich(
                   TextSpan(
@@ -1525,7 +1517,7 @@ class _LoggedInPanel extends StatelessWidget {
           ),
         ),
         child: Text(
-          '当前内容全部来自本机演示数据，不会连接统一身份认证、教务处或学校其他服务。',
+          '本地演示数据',
           style: TextStyle(
             fontSize: 12,
             height: 1.5,
@@ -1717,6 +1709,7 @@ class _PersonalDataSectionState extends State<_PersonalDataSection> {
   List<Ehall2PersonalDataItem>? _items;
   EcardCardBalance? _cardBalance;
   bool _cardBalanceDone = false;
+  DormEnergyMemo? _dormMemo;
 
   Future<void> refresh({bool forceRefresh = false}) async {
     if (!mounted) return;
@@ -1737,7 +1730,27 @@ class _PersonalDataSectionState extends State<_PersonalDataSection> {
     await Future.wait([
       _loadPersonalData(forceRefresh: forceRefresh),
       _loadCardBalance(forceRefresh: forceRefresh),
+      _loadDormEnergy(),
     ]);
+  }
+
+  Future<void> _loadDormEnergy() async {
+    if (!mounted) return;
+    final dependencies = AppScope.of(context);
+    if (_dormMemo == null) {
+      setState(() {
+        _dormMemo = dependencies.settingsRepository.dormEnergyMemo;
+      });
+    }
+    try {
+      await dependencies.refreshDormEnergyMemoIfDue();
+    } catch (_) {
+      // 电费刷新失败保留持久化摘要，不影响其余个人数据。
+    }
+    if (!mounted) return;
+    setState(() {
+      _dormMemo = dependencies.settingsRepository.dormEnergyMemo;
+    });
   }
 
   Future<void> _loadPersonalData({bool forceRefresh = false}) async {
@@ -1790,6 +1803,20 @@ class _PersonalDataSectionState extends State<_PersonalDataSection> {
     ];
   }
 
+  /// 宿舍电费摘要格：优先用持久化的摘要，没有绑定时显示「未设置」。
+  static Ehall2PersonalDataItem _dormEnergyItem(DormEnergyMemo? memo) {
+    return Ehall2PersonalDataItem(
+      wid: 'dorm-energy',
+      title: '电费',
+      mainInfo: memo == null
+          ? '未设置'
+          : '${memo.balanceText} ${memo.unit}',
+      subInfo: memo?.roomLabel ?? '',
+      needRetrieve: '0',
+      extraInfo: '',
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     // 这块一旦出现就不再消失：加载中、失败都渲染同一套骨架（只是文字不同），
@@ -1819,6 +1846,7 @@ class _PersonalDataSectionState extends State<_PersonalDataSection> {
           )
         else
           item,
+      _dormEnergyItem(_dormMemo),
     ];
     return Container(
       width: double.infinity,
@@ -1875,6 +1903,12 @@ class _PersonalDataSectionState extends State<_PersonalDataSection> {
         ),
       ),
       '4' => () => _showEmailDialog(context, item),
+      'dorm-energy' => () {
+        final entry = featureEntries
+            .where((candidate) => candidate.id == 'dorm-energy')
+            .firstOrNull;
+        if (entry != null) openFeatureEntry(context, entry);
+      },
       _ => null,
     };
   }

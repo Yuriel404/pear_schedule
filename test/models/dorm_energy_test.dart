@@ -45,8 +45,9 @@ void main() {
 
     test('展示名去掉编码前缀', () {
       final room = DormRoom.fromScene(scene)!;
-      expect(room.title, '1307-C房间 27舍 孝陵卫校区');
-      expect(room.location, '27舍 孝陵卫校区 第13层');
+      expect(room.title, '1307-C房间');
+      expect(room.address, '孝陵卫校区 27舍 第13层');
+      expect(room.location, '孝陵卫校区 27舍 第13层 1307-C房间');
       expect(room.roomLabel, '1307-C房间');
     });
 

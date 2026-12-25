@@ -56,6 +56,8 @@ class Ehall2PersonalDataItem {
         return Icons.local_library_rounded;
       case '4':
         return Icons.mail_outline_rounded;
+      case 'dorm-energy':
+        return Icons.bolt_rounded;
       default:
         return Icons.widgets_rounded;
     }

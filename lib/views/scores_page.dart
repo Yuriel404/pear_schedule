@@ -358,7 +358,13 @@ class _ScoresPageState extends State<ScoresPage> {
         if (!viewModel.isGraduateAccount) ...[
           // 只固定「已勾选课程统计」；四六级成绩放在下面的滚动列表顶部，
           // 跟随学期卡片一起滚动。
-          _GlobalStatsPanel(stats: globalStats),
+          _GlobalStatsPanel(
+            stats: globalStats,
+            selectedCount: viewModel.displayScores
+                .where(viewModel.isSelected)
+                .length,
+            totalCount: viewModel.displayScores.length,
+          ),
           const SizedBox(height: 14),
         ],
         Expanded(
@@ -392,6 +398,7 @@ class _ScoresPageState extends State<ScoresPage> {
                   child: _SemesterSection(
                     semester: semester,
                     entries: entries,
+                    isLatest: semester == semesters.first,
                     isSelected: viewModel.isSelected,
                     onChanged: viewModel.setEntrySelected,
                     onEdit: _editSimulation,
@@ -410,6 +417,7 @@ class _SemesterSection extends StatelessWidget {
   const _SemesterSection({
     required this.semester,
     required this.entries,
+    required this.isLatest,
     required this.isSelected,
     required this.onChanged,
     required this.onEdit,
@@ -417,6 +425,7 @@ class _SemesterSection extends StatelessWidget {
 
   final String semester;
   final List<ScoreEntry> entries;
+  final bool isLatest;
   final bool Function(ScoreEntry entry) isSelected;
   final void Function(ScoreEntry entry, bool selected) onChanged;
   final Future<void> Function(ScoreEntry entry) onEdit;
@@ -427,9 +436,16 @@ class _SemesterSection extends StatelessWidget {
     final isGraduateAccount = viewModel.isGraduateAccount;
     final cardColor = AppColors.card(context);
     final textPrimary = AppColors.textPrimary(context);
-    final textSecondary = AppColors.textSecondary(context);
     final dividerColor = AppColors.divider(context);
     final stats = viewModel.buildStats(entries);
+    final selectedCount = entries.where(isSelected).length;
+    final credits = stats.totalCredits.toStringAsFixed(
+      stats.totalCredits % 1 == 0 ? 0 : 1,
+    );
+    final gpa = stats.gpa == null ? '--' : stats.gpa!.toStringAsFixed(2);
+    final average = stats.averageScore == null
+        ? '--'
+        : stats.averageScore!.toStringAsFixed(2);
     return Container(
       decoration: BoxDecoration(
         color: cardColor,
@@ -454,74 +470,64 @@ class _SemesterSection extends StatelessWidget {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(22),
           ),
-          initiallyExpanded: false,
+          initiallyExpanded: isLatest,
           leading: Icon(
             Icons.school_rounded,
             size: 17,
             color: AppColors.accentDeep(context),
           ),
-          title: Row(
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: Text(
-                  semester,
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: textPrimary,
-                  ),
+              Text(
+                semester,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: textPrimary,
                 ),
               ),
-              const SizedBox(width: 8),
-              Text(
-                // 「显示全部记录」时这里是记录条数，按门称呼会误导。
-                viewModel.showAllScoreRecords
-                    ? '${entries.length} 条'
-                    : '${entries.length} 门',
-                style: TextStyle(
-                  fontSize: 11,
-                  color: textSecondary,
-                  fontWeight: FontWeight.w600,
-                ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  if (!isGraduateAccount) ...[
+                    Expanded(
+                      child: _SemesterStat(
+                        label: '总学分',
+                        value: credits,
+                      ),
+                    ),
+                    Expanded(
+                      child: _SemesterStat(
+                        label: '平均分',
+                        value: average,
+                      ),
+                    ),
+                    Expanded(
+                      child: _SemesterStat(
+                        label: 'GPA',
+                        value: gpa,
+                      ),
+                    ),
+                  ],
+                  Expanded(
+                    child: _SemesterStat(
+                      label: '门数',
+                      value: selectedCount == entries.length
+                          ? '${entries.length}'
+                          : '$selectedCount/${entries.length}',
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
           children: [
-            if (!isGraduateAccount) ...[
-              // 直接展示三个统计胶囊：不再用「成绩统计」折叠行包一层，
-              // 学期卡展开后一眼就能看到总学分 / 平均分 / GPA。
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    _StatChip(
-                      label: '总学分',
-                      value: stats.totalCredits.toStringAsFixed(
-                        stats.totalCredits % 1 == 0 ? 0 : 1,
-                      ),
-                    ),
-                    _StatChip(
-                      label: '平均分',
-                      value: stats.averageScore == null
-                          ? '--'
-                          : stats.averageScore!.toStringAsFixed(2),
-                    ),
-                    _StatChip(
-                      label: 'GPA',
-                      value: stats.gpa == null
-                          ? '--'
-                          : stats.gpa!.toStringAsFixed(2),
-                    ),
-                  ],
-                ),
-              ),
+            if (!isGraduateAccount)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Divider(height: 1, thickness: 0.6, color: dividerColor),
               ),
-            ],
             for (var index = 0; index < entries.length; index++) ...[
               if (index > 0)
                 Padding(
@@ -544,6 +550,46 @@ class _SemesterSection extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _SemesterStat extends StatelessWidget {
+  const _SemesterStat({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 10.5,
+            fontWeight: FontWeight.w600,
+            color: AppColors.textSecondary(context),
+            height: 1.2,
+          ),
+        ),
+        const SizedBox(height: 1),
+        Text(
+          value,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            color: AppColors.textPrimary(context),
+            fontFeatures: const [FontFeature.tabularFigures()],
+            height: 1.2,
+          ),
+        ),
+      ],
     );
   }
 }
@@ -640,8 +686,7 @@ class _ScoreRow extends StatelessWidget {
                   height: 1.2,
                 ),
               ),
-              // 教师与课程编号同一行：编号紧跟在教师名后面，且不带书本图标，
-              // 让这一行只承担「谁教、课号是多少」两件事，不再各占一行。
+              // 课程编号在前、教师在后，同一行显示：编号带课程详情入口。
               if (hasTeacher || hasCourseCode) ...[
                 const SizedBox(height: 2),
                 Wrap(
@@ -649,6 +694,12 @@ class _ScoreRow extends StatelessWidget {
                   runSpacing: 2,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
+                    if (hasCourseCode)
+                      CourseCodeLink(
+                        courseCode: entry.courseCode,
+                        courseName: entry.title,
+                        compact: true,
+                      ),
                     if (hasTeacher)
                       Text(
                         teacher,
@@ -660,12 +711,6 @@ class _ScoreRow extends StatelessWidget {
                           color: textSecondary,
                           height: 1.2,
                         ),
-                      ),
-                    if (hasCourseCode)
-                      CourseCodeLink(
-                        courseCode: entry.courseCode,
-                        courseName: entry.title,
-                        compact: true,
                       ),
                   ],
                 ),
@@ -804,43 +849,24 @@ class _EvaluationRequirementNotice extends StatelessWidget {
   }
 }
 
-class _StatChip extends StatelessWidget {
-  const _StatChip({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-      decoration: BoxDecoration(
-        color: AppColors.cardSoft(context),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Text(
-        '$label $value',
-        style: TextStyle(
-          fontSize: 10,
-          fontWeight: FontWeight.w600,
-          fontFeatures: const [FontFeature.tabularFigures()],
-          color: AppColors.textSecondary(context),
-        ),
-      ),
-    );
-  }
-}
-
 class _GlobalStatsPanel extends StatelessWidget {
-  const _GlobalStatsPanel({required this.stats});
+  const _GlobalStatsPanel({
+    required this.stats,
+    required this.selectedCount,
+    required this.totalCount,
+  });
 
   final SemesterStats stats;
+  final int selectedCount;
+  final int totalCount;
 
   @override
   Widget build(BuildContext context) {
+    final textSecondary = AppColors.textSecondary(context);
+    final accent = AppColors.accentDeep(context);
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
       decoration: BoxDecoration(
         color: AppColors.card(context),
         borderRadius: BorderRadius.circular(AppRadius.card),
@@ -850,24 +876,42 @@ class _GlobalStatsPanel extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: Text(
-                  '已勾选课程统计',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary(context),
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'GPA',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      stats.gpa == null
+                          ? '--'
+                          : stats.gpa!.toStringAsFixed(2),
+                      style: TextStyle(
+                        fontSize: 40,
+                        height: 1.0,
+                        fontWeight: FontWeight.w800,
+                        color: accent,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              // 规则本身不常驻界面，但用户对勾选 / 综测口径有疑问时一眼能找到。
               IconButton(
                 tooltip: '统计与综测规则',
                 icon: Icon(
                   Icons.help_outline_rounded,
                   size: 18,
-                  color: AppColors.textSecondary(context),
+                  color: textSecondary,
                 ),
                 visualDensity: VisualDensity.compact,
                 constraints: const BoxConstraints.tightFor(
@@ -879,28 +923,76 @@ class _GlobalStatsPanel extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
+          const SizedBox(height: 14),
+          Row(
             children: [
-              _StatChip(
-                label: '总学分',
-                value: stats.totalCredits.toStringAsFixed(
-                  stats.totalCredits % 1 == 0 ? 0 : 1,
+              Expanded(
+                child: _StatBlock(
+                  label: '总学分',
+                  value: stats.totalCredits.toStringAsFixed(
+                    stats.totalCredits % 1 == 0 ? 0 : 1,
+                  ),
                 ),
               ),
-              _StatChip(
-                label: '平均分',
-                value: stats.averageScore == null
-                    ? '--'
-                    : stats.averageScore!.toStringAsFixed(2),
-              ),
-              _StatChip(
-                label: 'GPA',
-                value: stats.gpa == null ? '--' : stats.gpa!.toStringAsFixed(2),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _StatBlock(
+                  label: '平均分',
+                  value: stats.averageScore == null
+                      ? '--'
+                      : stats.averageScore!.toStringAsFixed(2),
+                ),
               ),
             ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            '已选 $selectedCount 门 / 全部 $totalCount 门',
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StatBlock extends StatelessWidget {
+  const _StatBlock({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppColors.cardSoft(context),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textSecondary(context),
+            ),
+          ),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textPrimary(context),
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
           ),
         ],
       ),

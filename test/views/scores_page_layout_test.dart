@@ -62,20 +62,17 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
 
-    // 顶部固定面板只保留已勾选课程统计，四六级成绩不再包含在里面。
-    expect(find.text('已勾选课程统计'), findsOneWidget);
+    // 顶部固定面板显示 GPA、总学分、平均分。四六级成绩不再包含在里面。
+    expect(find.text('GPA'), findsWidgets);
+    expect(find.text('总学分'), findsWidgets);
+    expect(find.text('平均分'), findsWidgets);
     expect(find.text('四六级成绩'), findsOneWidget);
 
-    // 展开学期卡：没有「成绩统计」折叠行，直接是三枚统计胶囊。
-    await tester.tap(find.text('2026-2027-1'));
-    await tester.pumpAndSettle();
+    // 最新学期默认展开，学期头部按四列均分显示：学分 / 平均分 / GPA / 门数。
+    expect(find.text('门数'), findsOneWidget);
 
-    expect(find.text('成绩统计'), findsNothing);
-    expect(find.textContaining('总学分'), findsNWidgets(2));
-    expect(find.textContaining('平均分'), findsNWidgets(2));
-    expect(find.textContaining('GPA'), findsNWidgets(2));
-
-    final panelTopBefore = tester.getTopLeft(find.text('已勾选课程统计')).dy;
+    final gpaLabel = find.text('GPA').first;
+    final panelTopBefore = tester.getTopLeft(gpaLabel).dy;
     final cetTopBefore = tester.getTopLeft(find.text('四六级成绩')).dy;
     expect(cetTopBefore, greaterThan(panelTopBefore));
 
@@ -83,7 +80,7 @@ void main() {
     await tester.drag(find.byType(ListView), const Offset(0, -320));
     await tester.pumpAndSettle();
 
-    final panelTopAfter = tester.getTopLeft(find.text('已勾选课程统计')).dy;
+    final panelTopAfter = tester.getTopLeft(find.text('GPA').first).dy;
     expect(panelTopAfter, moreOrLessEquals(panelTopBefore));
     final cetFinder = find.text('四六级成绩');
     if (cetFinder.evaluate().isNotEmpty) {
@@ -147,8 +144,6 @@ void main() {
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
-    await tester.tap(find.text('2026-2027-1'));
-    await tester.pumpAndSettle();
 
     expect(find.text('教务处要求每学期结课后，学生必须完成评教评课才可查看成绩'), findsOneWidget);
     expect(find.text('成绩请评教'), findsNothing);
@@ -218,8 +213,6 @@ void main() {
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
-    await tester.tap(find.text('2026-2027-1'));
-    await tester.pumpAndSettle();
 
     expect(find.textContaining('已评教，成绩待公布'), findsOneWidget);
     expect(find.textContaining('请评教'), findsNothing);
