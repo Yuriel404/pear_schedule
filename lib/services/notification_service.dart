@@ -206,17 +206,18 @@ class AppNotificationService {
         ? '梨课程-$label'
         : '梨课程-$label（${exams.length} 门）';
     final teacher = (teacherOf?.call(first) ?? '').trim();
+    final time = _examTimeWithWeekday(first);
     final body = exams.length == 1
         ? _joinParts([
             first.title,
-            first.examTime,
+            time,
             _roomOf(first),
             if (teacher.isNotEmpty) '任课教师 $teacher',
           ])
         : updated
         ? '${first.title} 等 ${exams.length} 门课程的考试安排已调整'
         : '${first.title} 等 ${exams.length} 门课程已安排考试'
-              '（${first.examTime}）';
+              '（$time）';
     return _show(
       id: updated ? examUpdateNotificationId : examNotificationId,
       channel: _examChannel,
@@ -292,6 +293,17 @@ class AppNotificationService {
   }
 
   String _roomOf(ExamEntry exam) => exam.examRoom.isEmpty ? '' : exam.examRoom;
+
+  /// 考试时间附上星期，如「2027-01-04 15:50~17:50 周一」。
+  ///
+  /// 星期由 [ExamEntry.weekdayLabel] 按本地日期推算，解析不出时只保留时间。
+  String _examTimeWithWeekday(ExamEntry exam) {
+    final time = exam.examTime.trim();
+    final weekday = exam.weekdayLabel;
+    if (time.isEmpty) return weekday;
+    if (weekday.isEmpty) return time;
+    return '$time $weekday';
+  }
 
   String _joinParts(List<String> parts) =>
       parts.where((part) => part.trim().isNotEmpty).join('  ');

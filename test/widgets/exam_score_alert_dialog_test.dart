@@ -53,6 +53,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('任课教师 张三'), findsOneWidget);
+    expect(find.text('时间 2099-12-28 14:00~16:00（周一）'), findsOneWidget);
     await tester.tap(find.text('知道了'));
     await tester.pumpAndSettle();
   });

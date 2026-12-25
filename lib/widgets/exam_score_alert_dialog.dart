@@ -45,14 +45,17 @@ Future<void> showExamAlertDialog(
 
 /// 考试提醒条目里的明细行：时间、地点、座位号与任课教师。
 ///
+/// 时间行会附上星期（由考试开始时间解析，解析不出时省略），方便快速确认。
 /// 任课教师来自课表对照表，查不到时不再多写一行「任课教师」占位。
 List<String> _examAlertLines(
   ExamEntry exam,
   String? Function(ExamEntry exam)? teacherOf,
 ) {
   final teacher = (teacherOf?.call(exam) ?? '').trim();
+  final weekday = exam.weekdayLabel;
   return [
-    if (exam.examTime.isNotEmpty) '时间 ${exam.examTime}',
+    if (exam.examTime.isNotEmpty)
+      '时间 ${exam.examTime}${weekday.isEmpty ? '' : '（$weekday）'}',
     if (exam.examRoom.isNotEmpty) '地点 ${exam.examRoom}',
     if (exam.seatNumber.isNotEmpty) '座位 ${exam.seatNumber}',
     if (teacher.isNotEmpty) '任课教师 $teacher',
