@@ -346,6 +346,38 @@ class ExamScoreAlertService {
     );
   }
 
+  /// 应用中心提醒面板：读取该学号曾在轮播里展示过的考试与成绩（已读档案）。
+  ///
+  /// 轮播条只放「新增未读」；用户关掉轮播或条目录过之后，仍需要一个入口
+  /// 主动查看过去提醒过的内容。这里按 seen 档案里的 key 反查当前数据，
+  /// 不再触发任何写入；返回结果按「未读在前、已读在后」的展示交给调用方。
+  Future<({List<ExamEntry> exams, List<ScoreEntry> scores})>
+  reviewedForCarousel(
+    List<ExamEntry> exams,
+    List<ScoreEntry> scores, {
+    String? studentId,
+  }) async {
+    final owner = _resolveStudentId(studentId);
+    final prefs = await _storage.open();
+    final examSeen = _decodeKeyArchive(
+      prefs.getString(_carouselExamSeenKey),
+    )[owner]?.toSet() ?? const <String>{};
+    final scoreSeen = _decodeKeyArchive(
+      prefs.getString(_carouselScoreSeenKey),
+    )[owner]?.toSet() ?? const <String>{};
+    final now = _now();
+    return (
+      exams: [
+        for (final exam in exams)
+          if (exam.isUpcoming(now) && examSeen.contains(_examKey(exam))) exam,
+      ],
+      scores: [
+        for (final score in scores)
+          if (scoreSeen.contains(_scoreCarouselKey(score))) score,
+      ],
+    );
+  }
+
   /// 清空全部提醒记录（换号时用）：新账号的历史不该被旧账号的记录影响。
   Future<void> reset() async {
     final prefs = await _storage.open();

@@ -131,6 +131,30 @@ void main() {
     expect(find.byIcon(Icons.check_circle_outline_rounded), findsOneWidget);
   });
 
+  testWidgets('深色模式下轮播条是深底浅字，不是浅色粉底', (tester) async {
+    final item = _examItem('高等数学');
+    final scheme = ColorScheme.fromSeed(
+      seedColor: const Color(0xFF9A8AE6),
+      brightness: Brightness.dark,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(colorScheme: scheme),
+        home: Scaffold(
+          body: ExamScoreCarousel(items: [item], onTapItem: (_) {}),
+        ),
+      ),
+    );
+    final container = tester.widget<Container>(
+      find.ancestor(of: find.byType(PageView), matching: find.byType(Container)).first,
+    );
+    final color = (container.decoration as BoxDecoration).color!;
+    expect(color.computeLuminance(), lessThan(0.2));
+    // 文字仍是浅色，保证深底可读。
+    final title = tester.widget<Text>(find.text('高等数学'));
+    expect(title.style!.color!.computeLuminance(), greaterThan(0.6));
+  });
+
   testWidgets('已查看的条目仍可再次点击进入', (tester) async {
     final item = _examItem('高等数学');
     await tester.pumpWidget(

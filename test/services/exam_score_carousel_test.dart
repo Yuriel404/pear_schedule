@@ -248,6 +248,49 @@ void main() {
       expect(carousel.length, 1);
       expect(carousel.single.courseCode, 'C002');
     });
+
+    test('轮播已展示过的考试与成绩可通过 reviewedForCarousel 重新查看', () async {
+      final service = ExamScoreAlertService(_FakePreferences(), now: () => now);
+      // 首次建立基线，不返回新增
+      await service.newExamsForCarousel([_exam()], studentId: 'A');
+      await service.newScoresForCarousel([_score()], studentId: 'A');
+      final newExams = await service.newExamsForCarousel(
+        [_exam(), _exam(code: 'C002', name: '线性代数')],
+        studentId: 'A',
+      );
+      expect(newExams.length, 1);
+      await service.markCarouselExamsShown(newExams, studentId: 'A');
+      final newScores = await service.newScoresForCarousel(
+        [_score(), _score(code: 'C002', name: '线性代数', score: '91')],
+        studentId: 'A',
+      );
+      expect(newScores.length, 1);
+      await service.markCarouselScoresShown(newScores, studentId: 'A');
+
+      final reviewed = await service.reviewedForCarousel(
+        [_exam(), _exam(code: 'C002', name: '线性代数')],
+        [_score(), _score(code: 'C002', name: '线性代数', score: '91')],
+        studentId: 'A',
+      );
+      expect(reviewed.exams.map((e) => e.courseCode), ['C001', 'C002']);
+      expect(reviewed.scores.map((s) => s.courseCode), ['C002']);
+    });
+
+    test('不同学号的已读档案互不串用', () async {
+      final service = ExamScoreAlertService(_FakePreferences(), now: () => now);
+      await service.newScoresForCarousel([_score()], studentId: 'A');
+      final added = await service.newScoresForCarousel(
+        [_score(), _score(code: 'C002', name: '线性代数', score: '91')],
+        studentId: 'A',
+      );
+      await service.markCarouselScoresShown(added, studentId: 'A');
+      final other = await service.reviewedForCarousel(
+        [_exam()],
+        [_score(), _score(code: 'C002', name: '线性代数', score: '91')],
+        studentId: 'B',
+      );
+      expect(other.scores, isEmpty);
+    });
   });
 
   group('轮播条目文案', () {

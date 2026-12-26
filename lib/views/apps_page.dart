@@ -24,6 +24,7 @@ import '../widgets/desktop/desktop_panel.dart';
 import '../widgets/desktop/desktop_shortcuts_dialog.dart';
 import '../widgets/desktop/sidebar_app_picker.dart';
 import '../widgets/exam_score_carousel.dart';
+import '../widgets/exam_score_notice_dialog.dart';
 import '../widgets/feature_guide_overlay.dart';
 import '../widgets/floating_nav_bar.dart';
 import '../widgets/text_fit.dart';
@@ -191,10 +192,8 @@ class _AppsPageState extends State<AppsPage> {
     }
   }
 
-  /// 点了轮播里的某条：跳到对应页面，但**不立刻删除**这一条。
-  ///
-  /// 先改成弱化的「已查看」样式留在轮播里，避免误触后以为提醒被吞了；
-  /// 用户可继续点开看，或点轮播右侧的关闭按钮收起整条。
+  /// 点了轮播里的某条：弹出完整信息（考试时间地点座位 / 成绩全部字段），
+  /// 看完可在弹窗里选择进入对应列表页。仍登记为已展示并弱化保留这一条。
   Future<void> _handleCarouselTap(ExamScoreCarouselItem item) async {
     final scope = AppScope.of(context);
     if (item.isExam) {
@@ -210,12 +209,101 @@ class _AppsPageState extends State<AppsPage> {
     }
     if (!mounted) return;
     setState(() => _carouselVisitedKeys.add(item.key));
+    await _showCarouselItemDetail(item);
+  }
+
+  /// 弹出单条提醒的完整详情；弹窗里可继续跳转考试安排 / 成绩学分页。
+  Future<void> _showCarouselItemDetail(ExamScoreCarouselItem item) async {
+    final scope = AppScope.of(context);
     final target = featureEntries
         .where((entry) => entry.id == (item.isExam ? 'exams' : 'scores'))
         .firstOrNull;
-    if (target != null) {
-      openFeatureEntry(context, target);
+    final teacher = item.isExam && item.exams.isNotEmpty
+        ? scope.exams.teacherOf(item.exams.first)
+        : null;
+    await showExamScoreNoticeDetail(
+      context,
+      item,
+      teacher: teacher,
+      targetLabel: item.isExam ? '查看考试安排' : '查看成绩',
+      onOpenTarget: target == null
+          ? null
+          : () {
+              if (!mounted) return;
+              openFeatureEntry(context, target);
+            },
+    );
+  }
+
+  /// 计算「已读」提醒：轮播里展示过、后来被登记为已展示的考试与成绩。
+  Future<List<ExamScoreCarouselItem>> _loadReviewedCarouselItems() async {
+    if (!mounted) return const [];
+    final scope = AppScope.of(context);
+    if (!viewModel.isLoggedIn) return const [];
+    final studentId = scope.account.lastLoginStudentId ?? '';
+    try {
+      final reviewed = await scope.alerts.reviewedForCarousel(
+        scope.exams.exams,
+        scope.scores.scores,
+        studentId: studentId,
+      );
+      final items = <ExamScoreCarouselItem>[];
+      for (final exam in reviewed.exams) {
+        items.add(ExamScoreCarouselItem.fromExam(exam));
+      }
+      for (final score in reviewed.scores) {
+        items.add(ExamScoreCarouselItem.fromScore(score));
+      }
+      return items;
+    } catch (_) {
+      return const [];
     }
+  }
+
+  /// 打开「考试与成绩提醒」面板：未读 + 已读都在这里，可手动刷新。
+  Future<void> _openNoticePanel() async {
+    final reviewed = await _loadReviewedCarouselItems();
+    if (!mounted) return;
+    final settings = AppScope.of(context).settings;
+    await showExamScoreNoticePanel(
+      context,
+      unread: _carouselItems,
+      reviewed: reviewed,
+      carouselDismissed: settings.examScoreCarouselDismissed,
+      onRefresh: _refreshCarouselFromServer,
+      onOpenItem: (item) => unawaited(_showCarouselItemDetail(item)),
+      onShowCarousel: () => unawaited(_showCarouselAgain()),
+    );
+  }
+
+  /// 主动刷新：重新拉取考试与成绩，再重算轮播。
+  Future<void> _refreshCarouselFromServer() async {
+    final scope = AppScope.of(context);
+    await scope.session.refreshExamsAndScoresQuietly();
+    if (!mounted) return;
+    await _loadCarousel();
+  }
+
+  /// 轮播被关闭后，允许用户再次主动显示提醒条。
+  ///
+  /// 恢复时把「已读」条目也一起放进轮播：它们不再算新增（不会再自动出现），
+  /// 但既然用户主动要求重新显示，就该能看到之前提醒过的内容。
+  Future<void> _showCarouselAgain() async {
+    final settings = AppScope.of(context).settings;
+    await settings.setExamScoreCarouselDismissed(false);
+    final reviewed = await _loadReviewedCarouselItems();
+    if (!mounted) return;
+    final merged = <ExamScoreCarouselItem>[..._carouselItems];
+    final keys = {for (final item in merged) item.key};
+    for (final item in reviewed) {
+      if (keys.add(item.key)) merged.add(item);
+    }
+    setState(() {
+      _carouselHiddenLocally = false;
+      if (merged.isNotEmpty) _carouselItems = merged;
+      _carouselVisitedKeys.addAll([for (final item in reviewed) item.key]);
+    });
+    if (merged.isEmpty) await _loadCarousel();
   }
 
   /// 点轮播右侧的关闭按钮：整条收起，并写入偏好，之后不再出现。
@@ -430,6 +518,7 @@ class _AppsPageState extends State<AppsPage> {
               width: 260,
               child: _buildSearchField(context, topPadding: 0),
             ),
+          _buildNoticeButton(context),
           _buildEditButton(context),
         ],
       );
@@ -444,8 +533,23 @@ class _AppsPageState extends State<AppsPage> {
             ),
           ),
         ),
+        _buildNoticeButton(context),
         _buildEditButton(context),
       ],
+    );
+  }
+
+  /// 「提醒」入口：轮播被关闭或已读之后，仍能从这里主动查看全部提醒。
+  Widget _buildNoticeButton(BuildContext context) {
+    if (_editing) return const SizedBox(width: 4);
+    return IconButton(
+      tooltip: '考试与成绩提醒',
+      onPressed: () => unawaited(_openNoticePanel()),
+      icon: Icon(
+        Icons.notifications_none_rounded,
+        color: AppColors.textSecondary(context),
+      ),
+      visualDensity: VisualDensity.compact,
     );
   }
 
