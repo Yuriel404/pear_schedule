@@ -96,6 +96,9 @@ class Ehall2PersonalDataItem {
     return wid == '4' ? '未绑定' : '暂无数据';
   }
 
+  /// 展示时是否按多行展示（宿舍电费有多间宿舍时逐行列出）。
+  bool get isMultiline => wid == 'dorm-energy';
+
   /// 界面展示的辅助信息：邮箱未绑定时补充说明；一卡通的 subInfo 是
   /// ehall2 服务端缓存这份余额的数据时间戳（非查询时间），加前缀标明。
   /// 数据为占位符「-」（该账号无对应账户数据）时不展示，避免出现

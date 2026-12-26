@@ -147,13 +147,14 @@ void main() {
   test('只记住宿舍、后台检查都关 → 仍注册电费刷新任务', () async {
     await settings.setBackgroundExamCheckEnabled(false);
     await settings.setBackgroundScoreCheckEnabled(false);
-    await settings.setDormEnergyMemo(
-      const DormEnergyMemo(
+    await settings.setDormEnergyMemos(const [
+      DormEnergyMemo(
         campus: DormEnergyCampus.jiangyin,
         roomLabel: '10舍103',
         balance: 80.91,
+        key: '10103',
       ),
-    );
+    ]);
     await controller.sync();
     expect(registered, 1);
     expect(cancelled, 0);
@@ -162,13 +163,14 @@ void main() {
   test('江阴电费不依赖教务登录，退出账号后仍可注册', () async {
     await settings.setBackgroundExamCheckEnabled(false);
     await settings.setBackgroundScoreCheckEnabled(false);
-    await settings.setDormEnergyMemo(
-      const DormEnergyMemo(
+    await settings.setDormEnergyMemos(const [
+      DormEnergyMemo(
         campus: DormEnergyCampus.jiangyin,
         roomLabel: '10舍103',
         balance: 80.91,
+        key: '10103',
       ),
-    );
+    ]);
     account.credentials = false;
     account.logged = false;
     await controller.sync();

@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import '../models/dorm_energy_memo.dart';
 import '../repositories/settings_repository.dart';
 import '../services/diagnostic_sink.dart';
@@ -27,22 +25,26 @@ class DormEnergyBackgroundOutcome {
   const DormEnergyBackgroundOutcome({
     required this.status,
     this.message = '',
-    this.memo,
+    this.memos = const [],
   });
 
   final DormEnergyBackgroundStatus status;
   final String message;
-  final DormEnergyMemo? memo;
+
+  /// 本次刷新后的全部摘要（至少为添加过的那些）。
+  final List<DormEnergyMemo> memos;
 
   bool get updated => status == DormEnergyBackgroundStatus.updated;
   bool get failed => status == DormEnergyBackgroundStatus.failed;
 }
 
-/// 后台刷新「已记住」的宿舍电费。
+/// 后台刷新「已添加」的全部宿舍电费摘要。
 ///
 /// 频率由 [slotFor] 决定：每天两个时段，各最多一次——上午 06:00–11:59、
 /// 晚上 18:00–23:59。WorkManager 每 15 分钟醒来一次，但只有落在时段里的
 /// 第一次会真的发请求；同一时段之后的唤醒直接跳过，因此一天最多两次。
+/// 一次时段内逐条刷新所有已添加宿舍：南京房间共用一次换票，
+/// 江阴每个宿舍号单独登录。
 ///
 /// 不轮询、不精确到分钟：后台任务本来就要服从系统的省电调度。
 class DormEnergyBackgroundRefresher {
@@ -51,7 +53,7 @@ class DormEnergyBackgroundRefresher {
     required SessionPersistence sessionPersistence,
     DiagnosticSink? diagnostics,
     DateTime Function()? now,
-    Future<DormEnergyMemo?> Function()? refreshNanjing,
+    Future<DormEnergyMemo?> Function(DormEnergyMemo memo)? refreshNanjing,
     Future<DormEnergyMemo?> Function(String roomNo)? refreshJiangyin,
   }) : _storage = storage,
        _sessionPersistence = sessionPersistence,
@@ -64,7 +66,7 @@ class DormEnergyBackgroundRefresher {
   final SessionPersistence _sessionPersistence;
   final DiagnosticSink? _diagnostics;
   final DateTime Function() _now;
-  final Future<DormEnergyMemo?> Function()? _refreshNanjing;
+  final Future<DormEnergyMemo?> Function(DormEnergyMemo memo)? _refreshNanjing;
   final Future<DormEnergyMemo?> Function(String roomNo)? _refreshJiangyin;
 
   static const String lastSlotStorageKey = 'dorm_energy_background_last_slot';
@@ -77,19 +79,25 @@ class DormEnergyBackgroundRefresher {
   }
 
   /// 后台 isolate 里不经过 SettingsRepository，直接读摘要判断有没有目标。
-  Future<DormEnergyMemo?> readMemo() async {
+  Future<List<DormEnergyMemo>> readMemos() async {
     final prefs = await _storage.open();
-    return DormEnergyMemo.fromJsonString(
-      prefs.getString(SettingsRepository.dormEnergyMemoStorageKey),
-    );
+    return _readMemos(prefs);
+  }
+
+  List<DormEnergyMemo> _readMemos(PreferencesService prefs) {
+    return DormEnergyMemo.listFromJsonString(
+          prefs.getString(SettingsRepository.dormEnergyMemosStorageKey),
+        ) ??
+        DormEnergyMemo.listFromJsonString(
+          prefs.getString(SettingsRepository.dormEnergyMemoStorageKey),
+        ) ??
+        const [];
   }
 
   Future<DormEnergyBackgroundOutcome> refreshIfDue() async {
     final prefs = await _storage.open();
-    final memo = DormEnergyMemo.fromJsonString(
-      prefs.getString(SettingsRepository.dormEnergyMemoStorageKey),
-    );
-    if (memo == null) {
+    final memos = DormEnergyMemo.dedupe(_readMemos(prefs));
+    if (memos.isEmpty) {
       return const DormEnergyBackgroundOutcome(
         status: DormEnergyBackgroundStatus.disabled,
       );
@@ -98,51 +106,73 @@ class DormEnergyBackgroundRefresher {
     final now = _now();
     final slot = slotFor(now);
     if (slot == null) {
-      return const DormEnergyBackgroundOutcome(
+      return DormEnergyBackgroundOutcome(
         status: DormEnergyBackgroundStatus.skipped,
         message: '不在电费刷新时段',
+        memos: memos,
       );
     }
     final slotKey = _slotKey(now, slot);
     if (prefs.getString(lastSlotStorageKey) == slotKey) {
-      return const DormEnergyBackgroundOutcome(
+      return DormEnergyBackgroundOutcome(
         status: DormEnergyBackgroundStatus.skipped,
         message: '本时段已刷新',
+        memos: memos,
       );
     }
 
-    DormEnergyMemo? updated;
+    final updated = <DormEnergyMemo>[];
+    var succeeded = 0;
+    final failures = <String>[];
     try {
-      updated = switch (memo.campus) {
-        DormEnergyCampus.nanjing => await (_refreshNanjing ?? _fetchNanjing)(),
-        DormEnergyCampus.jiangyin => await _fetchJiangyinWithDefault(
-          prefs.getString(SettingsRepository.jiangyinDormRoomStorageKey) ?? '',
-        ),
-      };
-      if (updated == null) {
-        return const DormEnergyBackgroundOutcome(
-          status: DormEnergyBackgroundStatus.skipped,
-          message: '没有可查询的宿舍',
+      for (final memo in memos) {
+        try {
+          final next = await _refreshOne(memo, prefs);
+          // 刷新结果保留原 key，避免旧摘要的 key 被改写后去重错位。
+          final merged = next == null
+              ? memo
+              : (next.key.isEmpty ? next.withKey(memo.key) : next);
+          updated.add(merged);
+          if (next != null) {
+            succeeded++;
+            _diagnostics?.add(
+              step: '后台电费刷新',
+              detail: '${merged.roomLabel} 已更新',
+            );
+          }
+        } catch (error) {
+          updated.add(memo);
+          failures.add(_cleanError(error));
+          _diagnostics?.add(
+            step: '后台电费刷新失败',
+            detail: '${memo.roomLabel}：${_cleanError(error)}',
+            isError: true,
+          );
+        }
+      }
+      if (succeeded > 0) {
+        await prefs.setString(
+          SettingsRepository.dormEnergyMemosStorageKey,
+          DormEnergyMemo.encodeList(DormEnergyMemo.dedupe(updated)),
         );
       }
-      await prefs.setString(
-        SettingsRepository.dormEnergyMemoStorageKey,
-        jsonEncode(updated.toJson()),
-      );
-      _diagnostics?.add(step: '后台电费刷新', detail: '${updated.roomLabel} 已更新');
+      if (failures.isNotEmpty && succeeded == 0) {
+        return DormEnergyBackgroundOutcome(
+          status: DormEnergyBackgroundStatus.failed,
+          message: failures.join('；'),
+          memos: updated,
+        );
+      }
+      if (failures.isNotEmpty) {
+        return DormEnergyBackgroundOutcome(
+          status: DormEnergyBackgroundStatus.updated,
+          message: failures.join('；'),
+          memos: updated,
+        );
+      }
       return DormEnergyBackgroundOutcome(
         status: DormEnergyBackgroundStatus.updated,
-        memo: updated,
-      );
-    } catch (error) {
-      final message = error
-          .toString()
-          .replaceFirst('Exception: ', '')
-          .replaceFirst('DormEnergyException: ', '');
-      _diagnostics?.add(step: '后台电费刷新失败', detail: message, isError: true);
-      return DormEnergyBackgroundOutcome(
-        status: DormEnergyBackgroundStatus.failed,
-        message: message,
+        memos: updated,
       );
     } finally {
       // 失败也记本时段：一个时段只尝试一次，避免每 15 分钟重试到触发风控。
@@ -150,12 +180,39 @@ class DormEnergyBackgroundRefresher {
     }
   }
 
-  Future<DormEnergyMemo?> _fetchNanjing() async {
+  Future<DormEnergyMemo?> _refreshOne(
+    DormEnergyMemo memo,
+    PreferencesService prefs,
+  ) async {
+    switch (memo.campus) {
+      case DormEnergyCampus.nanjing:
+        final custom = _refreshNanjing;
+        if (custom != null) return custom(memo);
+        return _fetchNanjing(memo);
+      case DormEnergyCampus.jiangyin:
+        // 摘要 key 就是江阴登录房号；旧版摘要没有 key 时退回旧的单宿舍键。
+        final roomNo = memo.key.isNotEmpty
+            ? memo.key
+            : (prefs.getString(SettingsRepository.jiangyinDormRoomStorageKey) ??
+                  '');
+        return _fetchJiangyinWithDefault(roomNo, memo);
+    }
+  }
+
+  String _cleanError(Object error) {
+    return error
+        .toString()
+        .replaceFirst('Exception: ', '')
+        .replaceFirst('DormEnergyException: ', '');
+  }
+
+  Future<DormEnergyMemo?> _fetchNanjing(DormEnergyMemo memo) async {
     final service = EcardEnergyService(
       sessionPersistence: _sessionPersistence,
       diagnostics: _diagnostics,
     );
-    final room = await service.loadBoundRoom();
+    final room = DormEnergyMemo.nanjingRoomFromKey(memo.key) ??
+        await service.loadBoundRoom();
     if (room == null) return null;
     final reading = await service.loadReading(room);
     return DormEnergyMemo(
@@ -165,10 +222,14 @@ class DormEnergyBackgroundRefresher {
         roomLabel: room.roomLabel,
       ),
       balance: reading.balanceKwh,
+      key: DormEnergyMemo.nanjingKey(room),
     );
   }
 
-  Future<DormEnergyMemo?> _fetchJiangyinWithDefault(String roomNo) async {
+  Future<DormEnergyMemo?> _fetchJiangyinWithDefault(
+    String roomNo,
+    DormEnergyMemo memo,
+  ) async {
     final normalized = roomNo.trim();
     if (normalized.isEmpty) return null;
     final custom = _refreshJiangyin;
@@ -182,6 +243,7 @@ class DormEnergyBackgroundRefresher {
         campus: DormEnergyCampus.jiangyin,
         roomLabel: DormEnergyCampus.jiangyinRoomLabel(room.roomNo),
         balance: room.balance,
+        key: normalized,
       );
     } finally {
       service.close();

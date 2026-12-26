@@ -845,43 +845,99 @@ void main() {
     });
   });
 
-  test('记住宿舍摘要可持久化，清除后恢复为未记住', () async {
+  test('宿舍摘要列表可持久化且同一间去重，清空后恢复为未添加', () async {
     final storage = _MemoryStorage();
     final first = LocalSettingsRepository(storage, ImagePickerService());
     await first.restore();
-    const memo = DormEnergyMemo(
+    const nanjing = DormEnergyMemo(
+      campus: DormEnergyCampus.nanjing,
+      roomLabel: '27舍1307-C',
+      balance: 447.12,
+      key: '0&南京理工大学|270&27舍 孝陵卫校区|013&第13层|3173&1307-C房间',
+    );
+    const living = DormEnergyMemo(
+      campus: DormEnergyCampus.nanjing,
+      roomLabel: '27舍1307客厅',
+      balance: 40.54,
+      key: '0&南京理工大学|270&27舍 孝陵卫校区|013&第13层|3175&1307客厅',
+    );
+    const jiangyin = DormEnergyMemo(
       campus: DormEnergyCampus.jiangyin,
       roomLabel: '10舍103',
       balance: 80.91,
+      key: '10103',
     );
-    await first.setDormEnergyMemo(memo);
+    await first.upsertDormEnergyMemo(nanjing);
+    await first.upsertDormEnergyMemo(living);
+    await first.upsertDormEnergyMemo(jiangyin);
 
     final restored = LocalSettingsRepository(storage, ImagePickerService());
     await restored.restore();
-    expect(restored.dormEnergyMemo?.summary, '10舍103 余额 80.91 元');
+    expect(restored.dormEnergyMemos.length, 3);
+    expect(restored.dormEnergyMemos[0].roomLabel, '27舍1307-C');
+    expect(restored.dormEnergyMemos[1].roomLabel, '27舍1307客厅');
+    expect(restored.dormEnergyMemos[2].roomLabel, '10舍103');
 
-    await restored.setDormEnergyMemo(null);
+    await restored.upsertDormEnergyMemo(
+      const DormEnergyMemo(
+        campus: DormEnergyCampus.nanjing,
+        roomLabel: '27舍1307-C',
+        balance: 500,
+        key: '0&南京理工大学|270&27舍 孝陵卫校区|013&第13层|3173&1307-C房间',
+      ),
+    );
+    expect(restored.dormEnergyMemos.length, 3);
+    expect(restored.dormEnergyMemos[0].balance, 500);
+
+    await restored.removeDormEnergyMemo(living.storageIdentity);
+    expect(restored.dormEnergyMemos.map((m) => m.roomLabel), ['27舍1307-C', '10舍103']);
+
+    await restored.setDormEnergyMemos(const []);
     final cleared = LocalSettingsRepository(storage, ImagePickerService());
     await cleared.restore();
-    expect(cleared.dormEnergyMemo, isNull);
+    expect(cleared.dormEnergyMemos, isEmpty);
   });
+
+  test('旧版单条摘要存档自动迁移为列表', () async {
+    final storage = _MemoryStorage();
+    await storage.setString(
+      SettingsRepository.dormEnergyMemoStorageKey,
+      '{"campus":"jiangyin","room":"10舍103","balance":80.91}',
+    );
+    final settings = LocalSettingsRepository(storage, ImagePickerService());
+    await settings.restore();
+    expect(settings.dormEnergyMemos.length, 1);
+    expect(settings.dormEnergyMemos.first.roomLabel, '10舍103');
+
+    await settings.upsertDormEnergyMemo(
+      const DormEnergyMemo(
+        campus: DormEnergyCampus.jiangyin,
+        roomLabel: '10舍104',
+        balance: 10,
+        key: '10104',
+      ),
+    );
+    expect(settings.dormEnergyMemos.length, 2);
+    expect(storage.getString(SettingsRepository.dormEnergyMemoStorageKey), isNull);
+  });
+
   test('后台改写摘要后前台可以重读内存', () async {
     final storage = _MemoryStorage();
     final settings = LocalSettingsRepository(storage, ImagePickerService());
     await settings.restore();
-    await settings.setDormEnergyMemo(
-      const DormEnergyMemo(
+    await settings.setDormEnergyMemos(const [
+      DormEnergyMemo(
         campus: DormEnergyCampus.nanjing,
         roomLabel: '27舍1307-C',
         balance: 447.12,
       ),
-    );
+    ]);
     await storage.setString(
-      SettingsRepository.dormEnergyMemoStorageKey,
-      '{"campus":"nanjing","room":"27舍1307-C","balance":500}',
+      SettingsRepository.dormEnergyMemosStorageKey,
+      '[{"campus":"nanjing","room":"27舍1307-C","balance":500}]',
     );
     await settings.reloadDormEnergyMemo();
-    expect(settings.dormEnergyMemo?.balance, 500);
+    expect(settings.dormEnergyMemos.single.balance, 500);
   });
 
   test('南京宿舍成功查询标记可持久化与清除', () async {

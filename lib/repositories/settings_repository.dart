@@ -80,8 +80,14 @@ enum WidgetCountdownStyle {
 }
 
 abstract class SettingsRepository extends Repository {
-  /// 宿舍电费摘要的存储键；后台 isolate 不经过仓库实例，直接按这个键读存档。
+  /// 宿舍电费摘要的存储键（旧版单条摘要，仅作迁移读取）。
   static const String dormEnergyMemoStorageKey = 'dorm_energy_memo';
+
+  /// 宿舍电费摘要列表的存储键：JSON 数组，按添加顺序排列。
+  ///
+  /// 每项形如 `{"campus":"nanjing","room":"27舍1307-C","balance":447.12,"key":"..."}`。
+  /// 后台 isolate 不经过仓库实例，直接按这个键读写。
+  static const String dormEnergyMemosStorageKey = 'dorm_energy_memos';
 
   /// 江阴宿舍号的存储键；同上。
   static const String jiangyinDormRoomStorageKey = 'jiangyin_dorm_room';
@@ -600,9 +606,15 @@ abstract class SettingsRepository extends Repository {
   String? get jiangyinDormRoom;
   Future<void> setJiangyinDormRoom(String? value);
 
-  /// 用户选择「记住该宿舍」后的摘要；null 表示未记住。
-  DormEnergyMemo? get dormEnergyMemo;
-  Future<void> setDormEnergyMemo(DormEnergyMemo? value);
+  /// 用户选择「添加到个人页面」后的全部宿舍摘要，按添加顺序；空列表表示未添加。
+  List<DormEnergyMemo> get dormEnergyMemos;
+  Future<void> setDormEnergyMemos(List<DormEnergyMemo> value);
+
+  /// 添加或更新一条宿舍摘要（按 [DormEnergyMemo.identity] 去重）。
+  Future<void> upsertDormEnergyMemo(DormEnergyMemo memo);
+
+  /// 从个人页移除一条宿舍摘要；[identity] 为 [DormEnergyMemo.identity]。
+  Future<void> removeDormEnergyMemo(String identity);
 
   /// 南京校区是否成功查询过至少一次宿舍电费。
   bool get nanjingDormKnown;
@@ -971,8 +983,8 @@ class LocalSettingsRepository extends SettingsRepository {
   /// 江阴校区宿舍电费绑定的宿舍号。空串按未绑定处理。
   String? _jiangyinDormRoom;
 
-  /// 宿舍电费「记住该宿舍」的摘要；同时决定应用中心是否直接进校区页。
-  DormEnergyMemo? _dormEnergyMemo;
+  /// 宿舍电费摘要列表；同时决定应用中心是否直接进校区页。
+  List<DormEnergyMemo> _dormEnergyMemos = const [];
 
   /// 南京校区是否成功查询过至少一次宿舍电费。
   bool _nanjingDormKnown = false;
@@ -1000,9 +1012,14 @@ class LocalSettingsRepository extends SettingsRepository {
     _floatingSnackBar = prefs.getBool(_floatingSnackBarKey) ?? true;
     final dormRoom = prefs.getString(_jiangyinDormRoomKey)?.trim() ?? '';
     _jiangyinDormRoom = dormRoom.isEmpty ? null : dormRoom;
-    _dormEnergyMemo = DormEnergyMemo.fromJsonString(
-      prefs.getString(_dormEnergyMemoKey),
-    );
+    _dormEnergyMemos =
+        DormEnergyMemo.listFromJsonString(
+          prefs.getString(_dormEnergyMemosKey),
+        ) ??
+        DormEnergyMemo.listFromJsonString(
+          prefs.getString(_dormEnergyMemoKey),
+        ) ??
+        const [];
     _nanjingDormKnown = prefs.getBool(_nanjingDormKnownKey) ?? false;
     _showSyncReadyNotice = prefs.getBool(_showSyncReadyNoticeKey) ?? true;
     _showSemesterDateMissingNotice =
@@ -2711,6 +2728,8 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _jiangyinDormRoomKey =
       SettingsRepository.jiangyinDormRoomStorageKey;
   static const _dormEnergyMemoKey = SettingsRepository.dormEnergyMemoStorageKey;
+  static const _dormEnergyMemosKey =
+      SettingsRepository.dormEnergyMemosStorageKey;
   static const _nanjingDormKnownKey =
       SettingsRepository.nanjingDormKnownStorageKey;
 
@@ -2746,34 +2765,55 @@ class LocalSettingsRepository extends SettingsRepository {
   }
 
   @override
-  DormEnergyMemo? get dormEnergyMemo => _dormEnergyMemo;
+  List<DormEnergyMemo> get dormEnergyMemos => _dormEnergyMemos;
 
   @override
-  Future<void> setDormEnergyMemo(DormEnergyMemo? value) async {
-    final encoded = value == null ? '' : jsonEncode(value.toJson());
-    final current = _dormEnergyMemo;
-    final currentEncoded = current == null ? '' : jsonEncode(current.toJson());
+  Future<void> setDormEnergyMemos(List<DormEnergyMemo> value) async {
+    final list = List<DormEnergyMemo>.unmodifiable(value);
+    final encoded = list.isEmpty ? '' : DormEnergyMemo.encodeList(list);
+    final currentEncoded = _dormEnergyMemos.isEmpty
+        ? ''
+        : DormEnergyMemo.encodeList(_dormEnergyMemos);
     if (currentEncoded == encoded) return;
     final prefs = await _storage.open();
     final saved = encoded.isEmpty
-        ? await prefs.remove(_dormEnergyMemoKey)
-        : await prefs.setString(_dormEnergyMemoKey, encoded);
+        ? await prefs.remove(_dormEnergyMemosKey)
+        : await prefs.setString(_dormEnergyMemosKey, encoded);
     if (!saved) throw StateError('宿舍电费摘要保存失败');
-    _dormEnergyMemo = value;
+    // 新键生效后清掉旧版单条存档，避免两套数据长期并存。
+    await prefs.remove(_dormEnergyMemoKey);
+    _dormEnergyMemos = list;
     notifyListeners();
   }
 
   @override
+  Future<void> upsertDormEnergyMemo(DormEnergyMemo memo) =>
+      setDormEnergyMemos(DormEnergyMemo.upsert(_dormEnergyMemos, memo));
+
+  @override
+  Future<void> removeDormEnergyMemo(String identity) => setDormEnergyMemos([
+    for (final memo in _dormEnergyMemos)
+      if (memo.storageIdentity != identity && memo.roomIdentity != identity)
+        memo,
+  ]);
+
+  @override
   Future<void> reloadDormEnergyMemo() async {
     final prefs = await _storage.open();
-    final next = DormEnergyMemo.fromJsonString(
-      prefs.getString(_dormEnergyMemoKey),
-    );
-    final current = _dormEnergyMemo;
-    final nextEncoded = next == null ? '' : jsonEncode(next.toJson());
-    final currentEncoded = current == null ? '' : jsonEncode(current.toJson());
+    final next =
+        DormEnergyMemo.listFromJsonString(
+          prefs.getString(_dormEnergyMemosKey),
+        ) ??
+        DormEnergyMemo.listFromJsonString(
+          prefs.getString(_dormEnergyMemoKey),
+        ) ??
+        const <DormEnergyMemo>[];
+    final nextEncoded = next.isEmpty ? '' : DormEnergyMemo.encodeList(next);
+    final currentEncoded = _dormEnergyMemos.isEmpty
+        ? ''
+        : DormEnergyMemo.encodeList(_dormEnergyMemos);
     if (nextEncoded == currentEncoded) return;
-    _dormEnergyMemo = next;
+    _dormEnergyMemos = List<DormEnergyMemo>.unmodifiable(next);
     notifyListeners();
   }
 }

@@ -292,19 +292,21 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('个人页显示持久化的宿舍电费摘要', (tester) async {
+  testWidgets('个人页电费格列出多间宿舍，桌面端显示全部行', (tester) async {
     await pumpLogin(
       tester,
       size: const Size(390, 844),
       demo: true,
       extraStorage: const {
-        'dorm_energy_memo':
-            '{"campus":"jiangyin","room":"10舍103","balance":80.91}',
+        'dorm_energy_memos':
+            '[{"campus":"jiangyin","room":"10舍103","balance":80.91,"key":"10103"},'
+            '{"campus":"nanjing","room":"27舍1307客厅","balance":40.54,"key":"0&南京理工大学|270&27舍 孝陵卫校区|013&第13层|3175&1307客厅"}]',
       },
     );
 
     expect(find.text('电费'), findsOneWidget);
-    expect(find.text('80.91 元'), findsOneWidget);
-    expect(find.text('10舍103'), findsOneWidget);
+    expect(find.text('2 间'), findsOneWidget);
+    expect(find.textContaining('10舍103 80.91 元'), findsOneWidget);
+    expect(find.textContaining('27舍1307客厅 40.54 度'), findsOneWidget);
   });
 }

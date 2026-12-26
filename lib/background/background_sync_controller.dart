@@ -72,11 +72,13 @@ class BackgroundSyncController {
     // 都不必发——直接把任务撤掉，等用户重新打开其中一项。
     final examEnabled = _settings.backgroundExamCheckEnabled;
     final scoreEnabled = _settings.backgroundScoreCheckEnabled;
-    final dormCampus = _settings.dormEnergyMemo?.campus;
-    final hasTarget = examEnabled || scoreEnabled || dormCampus != null;
+    final dormMemos = _settings.dormEnergyMemos;
+    final hasTarget = examEnabled || scoreEnabled || dormMemos.isNotEmpty;
     // 江阴电费只认宿舍号，不需要教务登录；南京电费复用 CAS，必须能恢复账号。
-    final needsAccount =
-        examEnabled || scoreEnabled || dormCampus == DormEnergyCampus.nanjing;
+    final hasNanjingDorm = dormMemos.any(
+      (memo) => memo.campus == DormEnergyCampus.nanjing,
+    );
+    final needsAccount = examEnabled || scoreEnabled || hasNanjingDorm;
     if (!hasTarget || (needsAccount && !usable)) {
       await _cancel();
       // 退出登录后与账号相关的状态一并清掉：下次登录的是别人时，

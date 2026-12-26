@@ -51,9 +51,11 @@ class DormEnergyPage extends StatelessWidget {
     return ListenableBuilder(
       listenable: settings,
       builder: (context, _) {
-        final memo = settings.dormEnergyMemo;
+        final memos = settings.dormEnergyMemos;
         String? subtitleFor(DormEnergyCampus campus) {
-          return memo?.campus == campus ? memo!.summary : null;
+          final rooms = memos.where((memo) => memo.campus == campus).toList();
+          if (rooms.isEmpty) return null;
+          return rooms.map((memo) => memo.summary).join('、');
         }
 
         return Scaffold(
@@ -250,10 +252,12 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
           roomLabel: room.roomLabel,
         ),
         balance: reading.balanceKwh,
+        key: DormEnergyMemo.nanjingKey(room),
       );
       // 读取到余额就写入个人页摘要，不依赖离开页面时的「添加」确认。
       // 未绑定房间时也一样：用户刚查过的房间应立刻在个人页可见。
-      await AppScope.of(context).settingsRepository.setDormEnergyMemo(memo);
+      await AppScope.of(context).settingsRepository
+          .upsertDormEnergyMemo(memo);
     } on DormEnergyException catch (error) {
       if (!mounted) return;
       setState(() {
@@ -290,6 +294,7 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
           roomLabel: picked.roomLabel,
         ),
         balance: reading.balanceKwh,
+        key: DormEnergyMemo.nanjingKey(picked),
       );
       setState(() {
         _room = picked;
@@ -326,7 +331,7 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
     if (!mounted) return;
     try {
       final settings = AppScope.of(context).settingsRepository;
-      await settings.setDormEnergyMemo(memo);
+      await settings.upsertDormEnergyMemo(memo);
     } catch (_) {
       // 摘要只是个人页的展示缓存，写档失败不打断查询结果。
     }
@@ -358,7 +363,8 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
         try {
           await service.bindRoom(room);
           if (!mounted) return;
-          await AppScope.of(context).settingsRepository.setDormEnergyMemo(memo);
+          await AppScope.of(context).settingsRepository
+              .upsertDormEnergyMemo(memo);
           if (!mounted) return;
           setState(() => _remembered = true);
           unawaited(AppScope.of(context).syncBackgroundSchedule());
@@ -416,6 +422,7 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
     final service = _service;
     if (service == null) return;
     final settings = AppScope.of(context).settingsRepository;
+    final room = _room;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -437,11 +444,24 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
     try {
       await service.unbindRoom();
       await settings.setNanjingDormKnown(false);
-      if (settings.dormEnergyMemo?.campus == DormEnergyCampus.nanjing) {
-        await settings.setDormEnergyMemo(null);
-        if (mounted) unawaited(AppScope.of(context).syncBackgroundSchedule());
+      if (room != null) {
+        final memo = DormEnergyMemo(
+          campus: DormEnergyCampus.nanjing,
+          roomLabel: DormEnergyCampus.nanjingRoomLabel(
+            buildingLabel: _labelForRoom(room.building),
+            roomLabel: room.roomLabel,
+          ),
+          balance: null,
+          key: DormEnergyMemo.nanjingKey(room),
+        );
+        await settings.removeDormEnergyMemo(memo.storageIdentity);
       }
       if (!mounted) return;
+      if (settings.dormEnergyMemos.any(
+        (memo) => memo.campus == DormEnergyCampus.nanjing,
+      )) {
+        unawaited(AppScope.of(context).syncBackgroundSchedule());
+      }
       setState(() {
         _room = null;
         _reading = null;

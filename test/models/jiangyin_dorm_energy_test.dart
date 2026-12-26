@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:njust_schedule/models/dorm_energy_memo.dart';
 import 'package:njust_schedule/models/jiangyin_dorm_energy.dart';
 
 void main() {
@@ -128,6 +129,46 @@ void main() {
     test('空房间列表返回 null', () {
       expect(JiangyinRoom.fromHomeJson({'roomList': []}, '10103'), isNull);
       expect(JiangyinRoom.fromHomeJson(const {}, '10103'), isNull);
+    });
+  });
+
+  group('江阴多房号', () {
+    test('同楼不同房号拼成独立登录号，显示成 06舍601 这类短名', () {
+      expect(joinStudentRoomNo('06', '601'), '06601');
+      expect(joinStudentRoomNo('06', '602'), '06602');
+      expect(joinStudentRoomNo('06', '603'), '06603');
+      expect(DormEnergyCampus.jiangyinRoomLabel('06-601'), '06舍601');
+      expect(DormEnergyCampus.jiangyinRoomLabel('06-603'), '06舍603');
+    });
+
+    test('同楼多间按房号并存，各自 key 为登录宿舍号', () {
+      const lists = [
+        DormEnergyMemo(
+          campus: DormEnergyCampus.jiangyin,
+          roomLabel: '06舍601',
+          balance: 285.05,
+          key: '06601',
+        ),
+        DormEnergyMemo(
+          campus: DormEnergyCampus.jiangyin,
+          roomLabel: '06舍602',
+          balance: 65.28,
+          key: '06602',
+        ),
+        DormEnergyMemo(
+          campus: DormEnergyCampus.jiangyin,
+          roomLabel: '06舍603',
+          balance: 81.76,
+          key: '06603',
+        ),
+      ];
+      final restored = DormEnergyMemo.listFromJsonString(
+        DormEnergyMemo.encodeList(lists),
+      )!;
+      expect(restored.length, 3);
+      expect(restored.map((m) => m.storageIdentity).toSet().length, 3);
+      expect(restored[0].storageIdentity, 'jiangyin:06601');
+      expect(restored[2].roomLabel, '06舍603');
     });
   });
 

@@ -308,8 +308,8 @@ class BackgroundSyncService {
           LocalSettingsRepository.backgroundScoreCheckEnabledKey,
         ) ??
         false;
-    final dormCampus = (await _dormEnergy?.readMemo())?.campus;
-    if (!examEnabled && !scoreEnabled && dormCampus == null) {
+    final dormMemos = await _dormEnergy?.readMemos() ?? const [];
+    if (!examEnabled && !scoreEnabled && dormMemos.isEmpty) {
       return BackgroundSyncOutcome(
         failure: BackgroundSyncFailure.disabled,
         ranAt: started,
@@ -321,7 +321,10 @@ class BackgroundSyncService {
 
     // 3) 恢复本地账号信息（只读存档，不联网）。
     final needsChecks = examEnabled || scoreEnabled;
-    final needsAccount = needsChecks || dormCampus == DormEnergyCampus.nanjing;
+    final hasNanjingDorm = dormMemos.any(
+      (memo) => memo.campus == DormEnergyCampus.nanjing,
+    );
+    final needsAccount = needsChecks || hasNanjingDorm;
     await _account.restore();
     if (needsAccount && !_account.canResumeSession) {
       // 用户已退出登录：静默结束，等他重新登录后再由界面重新注册任务。
@@ -347,7 +350,7 @@ class BackgroundSyncService {
     // 5) 恢复登录态：优先复用本地会话，失效时用保存的账号密码静默重登。
     //    需要验证码 / 密码失效时 login 返回 false —— 静默结束，不弹窗、不重试。
     //    江阴电费只需要宿舍号，不需要教务登录；南京电费复用同一份 CAS。
-    final needsLogin = needsChecks || dormCampus == DormEnergyCampus.nanjing;
+    final needsLogin = needsChecks || hasNanjingDorm;
     if (needsLogin) {
       _api.silentReloginCredentialsProvider = () {
         if (!_account.hasSavedCredentials) return null;
@@ -391,15 +394,21 @@ class BackgroundSyncService {
     if (_dormEnergy != null) {
       dormOutcome = await _requests.run(() => _dormEnergy.refreshIfDue());
     }
-    final dormFailedOnly =
-        !needsChecks &&
-        (dormOutcome?.status == DormEnergyBackgroundStatus.failed);
+    final failures = dormOutcome?.message ?? '';
+    final allFailed =
+        dormOutcome?.status == DormEnergyBackgroundStatus.failed;
+    final hasPartialFailure =
+        !allFailed && failures.isNotEmpty && dormOutcome?.updated == true;
+    final dormFailedOnly = !needsChecks && (allFailed || hasPartialFailure);
+    final dormMessage = failures.isEmpty
+        ? ''
+        : (allFailed ? '电费刷新失败：$failures' : '部分电费刷新失败：$failures');
     return BackgroundSyncOutcome(
       failure: dormFailedOnly
           ? BackgroundSyncFailure.server
           : BackgroundSyncFailure.none,
       ranAt: started,
-      message: dormFailedOnly ? '电费刷新失败：${dormOutcome!.message}' : '',
+      message: dormMessage,
       examChecked: examEnabled,
       scoreChecked: scoreEnabled,
       fetchedExams: examEnabled ? _fetchedExams : 0,

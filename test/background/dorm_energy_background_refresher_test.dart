@@ -53,36 +53,47 @@ class _FakeSessionPersistence implements SessionPersistence {
   Future<void> clear() async {}
 }
 
+const _nanjingRoomKey =
+    '0&南京理工大学|270&27舍 孝陵卫校区|013&第13层|3173&1307-C房间';
+const _nanjingLivingKey =
+    '0&南京理工大学|270&27舍 孝陵卫校区|013&第13层|3175&1307客厅';
+
 void main() {
-  const memo = DormEnergyMemo(
+  const cRoom = DormEnergyMemo(
     campus: DormEnergyCampus.nanjing,
     roomLabel: '27舍1307-C',
     balance: 447.12,
+    key: _nanjingRoomKey,
+  );
+  const livingRoom = DormEnergyMemo(
+    campus: DormEnergyCampus.nanjing,
+    roomLabel: '27舍1307客厅',
+    balance: 40.54,
+    key: _nanjingLivingKey,
+  );
+  const jiangyinRoom = DormEnergyMemo(
+    campus: DormEnergyCampus.jiangyin,
+    roomLabel: '10舍103',
+    balance: 80.91,
+    key: '10103',
   );
 
-  Future<DormEnergyBackgroundRefresher> build(
-    _MemoryStorage storage,
-    DateTime now, {
-    required Future<DormEnergyMemo?> Function() refresh,
+  Future<void> seed(
+    _MemoryStorage storage, {
+    required List<DormEnergyMemo> memos,
   }) async {
     await storage.setString(
-      SettingsRepository.dormEnergyMemoStorageKey,
-      '{"campus":"nanjing","room":"27舍1307-C","balance":447.12}',
-    );
-    return DormEnergyBackgroundRefresher(
-      storage: storage,
-      sessionPersistence: _FakeSessionPersistence(),
-      now: () => now,
-      refreshNanjing: refresh,
+      SettingsRepository.dormEnergyMemosStorageKey,
+      DormEnergyMemo.encodeList(memos),
     );
   }
 
-  test('没有记住宿舍时不发请求', () async {
+  test('没有添加宿舍时不发请求', () async {
     final storage = _MemoryStorage();
     final refresher = DormEnergyBackgroundRefresher(
       storage: storage,
       sessionPersistence: _FakeSessionPersistence(),
-      refreshNanjing: () async => memo,
+      refreshNanjing: (_) async => cRoom,
     );
     final outcome = await refresher.refreshIfDue();
     expect(outcome.status, DormEnergyBackgroundStatus.disabled);
@@ -90,13 +101,15 @@ void main() {
 
   test('不在上午 / 晚上时段时跳过', () async {
     final storage = _MemoryStorage();
+    await seed(storage, memos: const [cRoom]);
     var calls = 0;
-    final refresher = await build(
-      storage,
-      DateTime(2026, 12, 14, 13, 30),
-      refresh: () async {
+    final refresher = DormEnergyBackgroundRefresher(
+      storage: storage,
+      sessionPersistence: _FakeSessionPersistence(),
+      now: () => DateTime(2026, 12, 14, 13, 30),
+      refreshNanjing: (_) async {
         calls++;
-        return memo;
+        return cRoom;
       },
     );
     final outcome = await refresher.refreshIfDue();
@@ -104,85 +117,141 @@ void main() {
     expect(calls, 0);
   });
 
-  test('上午与晚上各最多一次，失败也占用本时段', () async {
+  test('一个时段逐条刷新全部宿舍：南京同套间各房间与江阴都更新且保留身份', () async {
     final storage = _MemoryStorage();
-    var calls = 0;
-    Future<DormEnergyMemo?> refresh() async {
-      calls++;
-      return memo;
-    }
+    await seed(storage, memos: const [cRoom, livingRoom, jiangyinRoom]);
+    final refreshedNanjing = <String>[];
+    final refreshedJiangyin = <String>[];
+    final refresher = DormEnergyBackgroundRefresher(
+      storage: storage,
+      sessionPersistence: _FakeSessionPersistence(),
+      now: () => DateTime(2026, 12, 14, 7),
+      refreshNanjing: (memo) async {
+        refreshedNanjing.add(memo.key);
+        return DormEnergyMemo(
+          campus: DormEnergyCampus.nanjing,
+          roomLabel: memo.roomLabel,
+          balance: memo.roomLabel == '27舍1307客厅' ? 41.0 : 450.0,
+        );
+      },
+      refreshJiangyin: (roomNo) async {
+        refreshedJiangyin.add(roomNo);
+        return const DormEnergyMemo(
+          campus: DormEnergyCampus.jiangyin,
+          roomLabel: '10舍103',
+          balance: 90.0,
+        );
+      },
+    );
 
-    final morning = await build(
-      storage,
-      DateTime(2026, 12, 14, 7),
-      refresh: refresh,
-    );
+    final first = await refresher.refreshIfDue();
+    expect(first.status, DormEnergyBackgroundStatus.updated);
+    expect(refreshedNanjing, [_nanjingRoomKey, _nanjingLivingKey]);
+    expect(refreshedJiangyin, ['10103']);
+
+    final stored = DormEnergyMemo.listFromJsonString(
+      storage.getString(SettingsRepository.dormEnergyMemosStorageKey),
+    )!;
+    expect(stored.length, 3);
+    expect(stored[0].balance, 450.0);
+    expect(stored[0].key, _nanjingRoomKey);
+    expect(stored[1].balance, 41.0);
+    expect(stored[1].key, _nanjingLivingKey);
+    expect(stored[2].balance, 90.0);
+    expect(stored[2].key, '10103');
+
     expect(
-      (await morning.refreshIfDue()).status,
-      DormEnergyBackgroundStatus.updated,
-    );
-    expect(
-      (await morning.refreshIfDue()).status,
+      (await refresher.refreshIfDue()).status,
       DormEnergyBackgroundStatus.skipped,
-    );
-    expect(calls, 1);
-
-    final evening = DormEnergyBackgroundRefresher(
-      storage: storage,
-      sessionPersistence: _FakeSessionPersistence(),
-      now: () => DateTime(2026, 12, 14, 19),
-      refreshNanjing: refresh,
-    );
-    expect(
-      (await evening.refreshIfDue()).status,
-      DormEnergyBackgroundStatus.updated,
-    );
-    expect(calls, 2);
-
-    final nextDay = DormEnergyBackgroundRefresher(
-      storage: storage,
-      sessionPersistence: _FakeSessionPersistence(),
-      now: () => DateTime(2026, 12, 15, 7),
-      refreshNanjing: refresh,
-    );
-    expect(
-      (await nextDay.refreshIfDue()).status,
-      DormEnergyBackgroundStatus.updated,
-    );
-    expect(calls, 3);
-    expect(
-      DormEnergyMemo.fromJsonString(
-        storage.getString(SettingsRepository.dormEnergyMemoStorageKey),
-      )?.summary,
-      '27舍1307-C 余额 447.12 度',
     );
   });
 
-  test('刷新失败时保留原摘要，且本时段不再重试', () async {
+  test('某条失败只保留该条旧值，其余照常更新，且本时段不再重试', () async {
     final storage = _MemoryStorage();
+    await seed(storage, memos: const [cRoom, livingRoom]);
     var calls = 0;
-    final refresher = await build(
-      storage,
-      DateTime(2026, 12, 14, 19),
-      refresh: () async {
+    final refresher = DormEnergyBackgroundRefresher(
+      storage: storage,
+      sessionPersistence: _FakeSessionPersistence(),
+      now: () => DateTime(2026, 12, 14, 19),
+      refreshNanjing: (memo) async {
         calls++;
+        if (memo.key == _nanjingLivingKey) throw Exception('network down');
+        return const DormEnergyMemo(
+          campus: DormEnergyCampus.nanjing,
+          roomLabel: '27舍1307-C',
+          balance: 460.0,
+          key: _nanjingRoomKey,
+        );
+      },
+    );
+
+    final first = await refresher.refreshIfDue();
+    expect(first.status, DormEnergyBackgroundStatus.updated);
+    expect(first.message, contains('network down'));
+    expect(calls, 2);
+
+    final stored = DormEnergyMemo.listFromJsonString(
+      storage.getString(SettingsRepository.dormEnergyMemosStorageKey),
+    )!;
+    expect(stored[0].balance, 460.0);
+    expect(stored[1].balance, 40.54);
+
+    final second = await refresher.refreshIfDue();
+    expect(second.status, DormEnergyBackgroundStatus.skipped);
+    expect(calls, 2);
+  });
+
+  test('全部失败时状态为失败并保留原摘要', () async {
+    final storage = _MemoryStorage();
+    await seed(storage, memos: const [cRoom]);
+    final refresher = DormEnergyBackgroundRefresher(
+      storage: storage,
+      sessionPersistence: _FakeSessionPersistence(),
+      now: () => DateTime(2026, 12, 14, 19),
+      refreshNanjing: (_) async {
         throw Exception('network down');
       },
     );
     final first = await refresher.refreshIfDue();
     expect(first.status, DormEnergyBackgroundStatus.failed);
     expect(first.message, contains('network down'));
-    expect(calls, 1);
     expect(
       (await refresher.refreshIfDue()).status,
       DormEnergyBackgroundStatus.skipped,
     );
-    expect(calls, 1);
-    expect(
-      DormEnergyMemo.fromJsonString(
-        storage.getString(SettingsRepository.dormEnergyMemoStorageKey),
-      )?.summary,
-      '27舍1307-C 余额 447.12 度',
+    final stored = DormEnergyMemo.listFromJsonString(
+      storage.getString(SettingsRepository.dormEnergyMemosStorageKey),
+    )!;
+    expect(stored.single.balance, 447.12);
+  });
+
+  test('旧版单条存档仍可刷新，并保留到列表', () async {
+    final storage = _MemoryStorage();
+    await storage.setString(
+      SettingsRepository.dormEnergyMemoStorageKey,
+      '{"campus":"nanjing","room":"27舍1307-C","balance":447.12}',
     );
+    var calls = 0;
+    final refresher = DormEnergyBackgroundRefresher(
+      storage: storage,
+      sessionPersistence: _FakeSessionPersistence(),
+      now: () => DateTime(2026, 12, 14, 7),
+      refreshNanjing: (memo) async {
+        calls++;
+        return DormEnergyMemo(
+          campus: DormEnergyCampus.nanjing,
+          roomLabel: memo.roomLabel,
+          balance: 455.0,
+        );
+      },
+    );
+    final outcome = await refresher.refreshIfDue();
+    expect(outcome.status, DormEnergyBackgroundStatus.updated);
+    expect(calls, 1);
+    final stored = DormEnergyMemo.listFromJsonString(
+      storage.getString(SettingsRepository.dormEnergyMemosStorageKey),
+    )!;
+    expect(stored.single.balance, 455.0);
   });
 }

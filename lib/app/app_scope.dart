@@ -783,7 +783,7 @@ class AppDependencies {
   /// 同一时段已经刷新过就直接跳过，不会因为反复进入个人页频繁请求学校接口。
   Future<void> refreshDormEnergyMemoIfDue() async {
     final hasBoundDorm =
-        settingsRepository.dormEnergyMemo != null ||
+        settingsRepository.dormEnergyMemos.isNotEmpty ||
         (settingsRepository.jiangyinDormRoom?.trim().isNotEmpty ?? false) ||
         settingsRepository.nanjingDormKnown;
     if (!hasBoundDorm) return;

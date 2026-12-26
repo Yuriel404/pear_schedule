@@ -638,14 +638,14 @@ class _FakeDormRefresher extends DormEnergyBackgroundRefresher {
   int refreshCalls = 0;
 
   @override
-  Future<DormEnergyMemo?> readMemo() async => memo;
+  Future<List<DormEnergyMemo>> readMemos() async => [memo];
 
   @override
   Future<DormEnergyBackgroundOutcome> refreshIfDue() async {
     refreshCalls++;
     return DormEnergyBackgroundOutcome(
       status: DormEnergyBackgroundStatus.updated,
-      memo: memo,
+      memos: [memo],
     );
   }
 }

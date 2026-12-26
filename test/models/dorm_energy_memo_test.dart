@@ -45,6 +45,99 @@ void main() {
     expect(DormEnergyMemo.fromJsonString('{"campus":"jiangyin"}'), isNull);
   });
 
+  test('列表 JSON 往返：多间宿舍且 key 保留，旧版单条对象也能读', () {
+    const list = [
+      DormEnergyMemo(
+        campus: DormEnergyCampus.nanjing,
+        roomLabel: '27舍1307-C',
+        balance: 447.12,
+        key: '0&南京理工大学|270&27舍 孝陵卫校区|013&第13层|3173&1307-C房间',
+      ),
+      DormEnergyMemo(
+        campus: DormEnergyCampus.nanjing,
+        roomLabel: '27舍1307客厅',
+        balance: 40.54,
+        key: '0&南京理工大学|270&27舍 孝陵卫校区|013&第13层|3175&1307客厅',
+      ),
+      DormEnergyMemo(
+        campus: DormEnergyCampus.jiangyin,
+        roomLabel: '10舍103',
+        balance: 80.91,
+        key: '10103',
+      ),
+    ];
+    final restored = DormEnergyMemo.listFromJsonString(
+      DormEnergyMemo.encodeList(list),
+    )!;
+    expect(restored.length, 3);
+    expect(restored[0].balance, 447.12);
+    expect(restored[1].roomLabel, '27舍1307客厅');
+    expect(restored[2].inlineSummary, '10舍103 80.91 元');
+
+    final legacy = DormEnergyMemo.listFromJsonString(
+      '{"campus":"jiangyin","room":"10舍103","balance":80.91}',
+    )!;
+    expect(legacy.single.roomLabel, '10舍103');
+    expect(DormEnergyMemo.listFromJsonString('not json'), isNull);
+    expect(DormEnergyMemo.listFromJsonString('[]'), isNull);
+  });
+
+  test('upsert 按 storageIdentity 合并：同房间更新余额，不同房间追加', () {
+    const c = DormEnergyMemo(
+      campus: DormEnergyCampus.nanjing,
+      roomLabel: '27舍1307-C',
+      balance: 447.12,
+      key: '0&南京理工大学|270&27舍 孝陵卫校区|013&第13层|3173&1307-C房间',
+    );
+    const living = DormEnergyMemo(
+      campus: DormEnergyCampus.nanjing,
+      roomLabel: '27舍1307客厅',
+      balance: 40.54,
+      key: '0&南京理工大学|270&27舍 孝陵卫校区|013&第13层|3175&1307客厅',
+    );
+    final two = DormEnergyMemo.upsert(const [c], living);
+    expect(two.length, 2);
+    final refreshed = DormEnergyMemo.upsert(two, c.copyWith(balance: 500));
+    expect(refreshed.length, 2);
+    expect(refreshed.first.balance, 500);
+    expect(refreshed[1].roomLabel, '27舍1307客厅');
+  });
+
+  test('列表读取与 dedupe 按房间名合并旧无 key 条目', () {
+    const raw =
+        '[{"campus":"nanjing","room":"29舍802客厅","balance":113.14},'
+        '{"campus":"nanjing","room":"29舍802客厅","balance":112.71,"key":"0&南京理工大学|290&29舍 孝陵卫校区|008&第8层|8024&802客厅"},'
+        '{"campus":"nanjing","room":"29舍802-C","balance":82.9,"key":"0&南京理工大学|290&29舍 孝陵卫校区|008&第8层|8023&802-C房间"}]';
+    final list = DormEnergyMemo.listFromJsonString(raw)!;
+    expect(list.length, 2);
+    expect(list[0].key, contains('8024'));
+    expect(list[0].balance, 112.71);
+
+    final merged = DormEnergyMemo.dedupe(const [
+      DormEnergyMemo(
+        campus: DormEnergyCampus.nanjing,
+        roomLabel: '29舍802客厅',
+        balance: 113.14,
+      ),
+      DormEnergyMemo(
+        campus: DormEnergyCampus.nanjing,
+        roomLabel: '29舍802客厅',
+        balance: 112.71,
+        key: '0&南京理工大学|290&29舍 孝陵卫校区|008&第8层|8024&802客厅',
+      ),
+    ]);
+    expect(merged.length, 1);
+    expect(merged.single.key, contains('8024'));
+  });
+
+  test('南京四级 key 可还原成 DormRoom', () {
+    final room = DormEnergyMemo.nanjingRoomFromKey(
+      '0&南京理工大学|270&27舍 孝陵卫校区|013&第13层|3173&1307-C房间',
+    )!;
+    expect(room.roomLabel, '1307-C房间');
+    expect(DormEnergyMemo.nanjingRoomFromKey('bad'), isNull);
+  });
+
   test('房间标签转换成一卡通/江阴的短名', () {
     expect(
       DormEnergyCampus.nanjingRoomLabel(

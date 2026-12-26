@@ -286,21 +286,28 @@ void main() {
     await _flushWidgetSync(tester);
   });
 
-  testWidgets('宿舍电费卡片描述跟随记住的宿舍', (tester) async {
+  testWidgets('宿舍电费卡片描述列出已添加的宿舍', (tester) async {
     final dependencies = await pumpApps(tester);
     expect(find.text('查询和充值宿舍电费'), findsOneWidget);
 
-    await dependencies.settingsRepository.setDormEnergyMemo(
-      const DormEnergyMemo(
+    await dependencies.settingsRepository.setDormEnergyMemos(const [
+      DormEnergyMemo(
         campus: DormEnergyCampus.nanjing,
         roomLabel: '27舍1307-C',
         balance: 447.12,
+        key: '0&南京理工大学|270&27舍 孝陵卫校区|013&第13层|3173&1307-C房间',
       ),
-    );
+      DormEnergyMemo(
+        campus: DormEnergyCampus.nanjing,
+        roomLabel: '27舍1307客厅',
+        balance: 40.54,
+        key: '0&南京理工大学|270&27舍 孝陵卫校区|013&第13层|3175&1307客厅',
+      ),
+    ]);
     await tester.pumpAndSettle();
-    expect(find.text('27舍1307-C 余额 447.12 度'), findsOneWidget);
+    expect(find.text('27舍1307-C、27舍1307客厅'), findsOneWidget);
 
-    await dependencies.settingsRepository.setDormEnergyMemo(null);
+    await dependencies.settingsRepository.setDormEnergyMemos(const []);
     await tester.pumpAndSettle();
     expect(find.text('查询和充值宿舍电费'), findsOneWidget);
     await _flushWidgetSync(tester);

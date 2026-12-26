@@ -1710,14 +1710,32 @@ class _PersonalDataSectionState extends State<_PersonalDataSection> {
   List<Ehall2PersonalDataItem>? _items;
   EcardCardBalance? _cardBalance;
   bool _cardBalanceDone = false;
-  DormEnergyMemo? _dormMemo;
+  List<DormEnergyMemo> _dormMemos = const [];
   SettingsRepository? _settings;
 
   void _onSettingsChanged() {
     if (!mounted) return;
-    final memo = _settings?.dormEnergyMemo;
-    if (memo == _dormMemo) return;
-    setState(() => _dormMemo = memo);
+    final memos = _settings?.dormEnergyMemos ?? const [];
+    if (_sameMemos(memos, _dormMemos)) return;
+    setState(() => _dormMemos = memos);
+  }
+
+  static bool _sameMemos(
+    List<DormEnergyMemo> a,
+    List<DormEnergyMemo> b,
+  ) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      final left = a[i];
+      final right = b[i];
+      if (left.storageIdentity != right.storageIdentity ||
+          left.roomLabel != right.roomLabel ||
+          left.balance != right.balance) {
+        return false;
+      }
+    }
+    return true;
   }
 
   Future<void> refresh({bool forceRefresh = false}) async {
@@ -1762,9 +1780,9 @@ class _PersonalDataSectionState extends State<_PersonalDataSection> {
   Future<void> _loadDormEnergy() async {
     if (!mounted) return;
     final dependencies = AppScope.of(context);
-    if (_dormMemo == null) {
+    if (_dormMemos.isEmpty) {
       setState(() {
-        _dormMemo = dependencies.settingsRepository.dormEnergyMemo;
+        _dormMemos = dependencies.settingsRepository.dormEnergyMemos;
       });
     }
     try {
@@ -1774,7 +1792,7 @@ class _PersonalDataSectionState extends State<_PersonalDataSection> {
     }
     if (!mounted) return;
     setState(() {
-      _dormMemo = dependencies.settingsRepository.dormEnergyMemo;
+      _dormMemos = dependencies.settingsRepository.dormEnergyMemos;
     });
   }
 
@@ -1828,15 +1846,15 @@ class _PersonalDataSectionState extends State<_PersonalDataSection> {
     ];
   }
 
-  /// 宿舍电费摘要格：优先用持久化的摘要，没有绑定时显示「未设置」。
-  static Ehall2PersonalDataItem _dormEnergyItem(DormEnergyMemo? memo) {
+  /// 宿舍电费摘要格：已添加的宿舍逐行展示，没有时显示「未设置」。
+  static Ehall2PersonalDataItem _dormEnergyItem(List<DormEnergyMemo> memos) {
     return Ehall2PersonalDataItem(
       wid: 'dorm-energy',
       title: '电费',
-      mainInfo: memo == null
+      mainInfo: memos.isEmpty
           ? '未设置'
-          : '${memo.balanceText} ${memo.unit}',
-      subInfo: memo?.roomLabel ?? '',
+          : '${memos.length} 间',
+      subInfo: memos.map((memo) => memo.inlineSummary).join('\n'),
       needRetrieve: '0',
       extraInfo: '',
     );
@@ -1871,7 +1889,7 @@ class _PersonalDataSectionState extends State<_PersonalDataSection> {
           )
         else
           item,
-      _dormEnergyItem(_dormMemo),
+      _dormEnergyItem(_dormMemos),
     ];
     return Container(
       width: double.infinity,
@@ -2052,10 +2070,11 @@ class _PersonalDataTile extends StatelessWidget {
           // 上下两块半屏的对齐也不会跟着跳。
           Text(
             item.displaySubInfo.isEmpty ? ' ' : item.displaySubInfo,
-            maxLines: 1,
+            maxLines: item.wid == 'dorm-energy' ? 8 : 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: 11,
+              height: 1.5,
               color: AppColors.textSecondary(context),
             ),
           ),

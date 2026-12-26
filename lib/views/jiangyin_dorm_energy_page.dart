@@ -74,6 +74,7 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
   String? _roomNo;
   bool _loading = false;
   bool _binding = false;
+  bool _switching = false;
   String? _error;
   String? _bindError;
 
@@ -158,6 +159,17 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
           await _withAuth<JiangyinRoom>(
             (token) => _service.fetchRoom(token, _roomNo!),
           );
+      // 当前房号未添加到个人页时，不写入列表；已添加的才刷新余额。
+      final roomKey = _roomNo!.trim();
+      final currentMemo = DormEnergyMemo(
+        campus: DormEnergyCampus.jiangyin,
+        roomLabel: DormEnergyCampus.jiangyinRoomLabel(room.roomNo),
+        balance: room.balance,
+        key: roomKey,
+      );
+      final known = _settings.dormEnergyMemos.any(
+        (memo) => memo.roomIdentity == currentMemo.roomIdentity,
+      );
       final year = '$_energyYear';
       final monthly = await _withAuth(
         (token) => _service.fetchMonthly(token, room.ownerDtsId, year),
@@ -183,17 +195,14 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
         _records = records;
         _loading = false;
       });
-      // 已记住的宿舍：用本次接口结果刷新应用中心卡片上的余额。
-      final memo = DormEnergyMemo(
-        campus: DormEnergyCampus.jiangyin,
-        roomLabel: DormEnergyCampus.jiangyinRoomLabel(room.roomNo),
-        balance: room.balance,
-      );
-      // 查到房间后立即写入摘要，个人页无需等到离开页面点「添加」才显示。
-      await _settings.setDormEnergyMemo(memo);
-      // 还没有记住宿舍号时，离开页面时询问是否记住；已记住则不再打扰。
-      if (mounted && _settings.jiangyinDormRoom == null) {
-        setState(() => _pendingRemember = memo);
+      if (known) {
+        await _settings.upsertDormEnergyMemo(currentMemo);
+      }
+      // 未添加过这间宿舍：离开页面时询问是否添加到个人页面。
+      if (mounted && !known) {
+        setState(() => _pendingRemember = currentMemo);
+      } else if (mounted) {
+        setState(() => _pendingRemember = null);
       }
     } on YffRoomNotFoundException {
       await _dropRoom('这间宿舍已经查不到了，请重新绑定');
@@ -410,9 +419,18 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
   }
 
   Future<void> _dropRoom(String message) async {
-    await _settings.setJiangyinDormRoom(null);
-    if (_settings.dormEnergyMemo?.campus == DormEnergyCampus.jiangyin) {
-      await _settings.setDormEnergyMemo(null);
+    final roomNo = _roomNo ?? _settings.jiangyinDormRoom;
+    if ((_settings.jiangyinDormRoom ?? '') == roomNo) {
+      await _settings.setJiangyinDormRoom(null);
+    }
+    if (roomNo != null && roomNo.trim().isNotEmpty) {
+      final memo = DormEnergyMemo(
+        campus: DormEnergyCampus.jiangyin,
+        roomLabel: DormEnergyCampus.jiangyinRoomLabel(roomNo),
+        balance: null,
+        key: roomNo.trim(),
+      );
+      await _settings.removeDormEnergyMemo(memo.storageIdentity);
       if (mounted) unawaited(AppScope.of(context).syncBackgroundSchedule());
     }
     if (!mounted) return;
@@ -428,6 +446,184 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
       _error = null;
       _bindError = message;
     });
+  }
+
+  /// 打开「已添加的宿舍」列表，选择另一间查看。
+  ///
+  /// 列表里的房号来自个人页已添加的江阴宿舍，切换只改当前查看的房号，
+  /// 不动个人页的添加状态。当前房号若未添加过，切走前会先按退出页面同样的
+  /// 询问流程处理。
+  Future<void> _showRoomSwitcher() async {
+    final current = _roomNo;
+    final rooms = [
+      for (final memo in _settings.dormEnergyMemos)
+        if (memo.campus == DormEnergyCampus.jiangyin && memo.key.isNotEmpty)
+          memo,
+    ];
+    final currentReady = rooms.any((memo) => memo.key == current);
+    final picked = await showAppSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '切换宿舍',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary(sheetContext),
+                ),
+              ),
+              const SizedBox(height: 12),
+              for (final memo in rooms)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(memo.roomLabel),
+                  trailing: memo.key == current
+                      ? Icon(
+                          Icons.check_rounded,
+                          color: AppColors.accentDeep(sheetContext),
+                        )
+                      : null,
+                  onTap: () => Navigator.of(sheetContext).pop(memo.key),
+                ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () => Navigator.of(sheetContext).pop('#add'),
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text('添加其他宿舍'),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: TextButton(
+                  onPressed: () => Navigator.of(sheetContext).pop(),
+                  child: const Text('取消'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    if (picked == '#add') {
+      await _addAnotherRoom();
+      return;
+    }
+    if (picked == current) return;
+    // 当前房号还未确认是否添加：离开前先问，避免切走后丢失「添加」机会。
+    if (_pendingRemember != null && !currentReady) {
+      final remembered = await askRememberDormEnergy(
+        context,
+        memo: _pendingRemember!,
+      );
+      if (!mounted) return;
+      if (remembered) {
+        await _rememberRoom(_pendingRemember!, current!);
+      }
+      setState(() => _pendingRemember = null);
+    }
+    await _switchRoom(picked);
+  }
+
+  /// 打开输入态查询并添加另一间江阴宿舍，已添加的宿舍保留在个人页不动。
+  Future<void> _addAnotherRoom() async {
+    final current = _roomNo;
+    if (_pendingRemember != null && !_isAdded(current)) {
+      final remembered = await askRememberDormEnergy(
+        context,
+        memo: _pendingRemember!,
+      );
+      if (!mounted) return;
+      if (remembered) {
+        await _rememberRoom(_pendingRemember!, current!);
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _pendingRemember = null;
+      _roomNo = null;
+      _token = null;
+      _room = null;
+      _series = null;
+      _seriesKey = '';
+      _records = const [];
+      _loading = false;
+      _error = null;
+      _bindError = null;
+      _building.clear();
+      _dorm.clear();
+      _teacherBuilding.clear();
+      _teacherDorm.clear();
+      _youthName.clear();
+      _youthDorm.clear();
+      _manual.clear();
+    });
+  }
+
+  bool _isAdded(String? roomNo) {
+    if (roomNo == null) return false;
+    return _settings.dormEnergyMemos.any(
+      (memo) =>
+          memo.campus == DormEnergyCampus.jiangyin && memo.key == roomNo.trim(),
+    );
+  }
+
+  Future<void> _rememberRoom(DormEnergyMemo memo, String roomNo) async {
+    await _settings.upsertDormEnergyMemo(memo);
+    final saved = _settings.jiangyinDormRoom;
+    if (saved == null || saved.trim().isEmpty) {
+      await _settings.setJiangyinDormRoom(roomNo.trim());
+    }
+    if (mounted) unawaited(AppScope.of(context).syncBackgroundSchedule());
+  }
+
+  /// 切到同一账号下另一间江阴宿舍：重新登录并拉取该房号的数据。
+  Future<void> _switchRoom(String roomNo) async {
+    if (_switching) return;
+    setState(() {
+      _switching = true;
+      _error = null;
+    });
+    try {
+      final token = await _service.login(roomNo);
+      final room = await _service.fetchRoom(token, roomNo);
+      if (!mounted) return;
+      setState(() {
+        _roomNo = roomNo;
+        _token = token;
+        _room = room;
+        _series = null;
+        _seriesKey = '';
+        _records = const [];
+        _selectedPoint = null;
+        _switching = false;
+      });
+      await _loadAll(prefetched: room);
+    } on YffRoomNotFoundException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _switching = false;
+        _error = error.message;
+        _loading = false;
+      });
+    } on YffEnergyException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _switching = false;
+        _error = error.message;
+        _loading = false;
+      });
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -522,8 +718,7 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
       if (!mounted) return;
       if (remember) {
         try {
-          await _settings.setJiangyinDormRoom(roomNo);
-          await _settings.setDormEnergyMemo(memo);
+          await _rememberRoom(memo, roomNo);
         } catch (error) {
           if (!mounted) return;
           _toast('添加失败：$error');
@@ -1081,7 +1276,11 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
                   ),
           ),
           const SizedBox(height: 16),
-          _ActionRow(onPay: _showRecharge, onClear: _confirmClearRoom),
+          _ActionRow(
+            onPay: _showRecharge,
+            onClear: _confirmClearRoom,
+            onSwitchRoom: _showRoomSwitcher,
+          ),
           const SizedBox(height: 16),
           const DormEnergyNotes(),
           const SizedBox(height: 12),
@@ -1455,10 +1654,17 @@ class _RecordRow extends StatelessWidget {
 /// 页面底部两个操作，与南京校区的排布保持一致：
 /// 第一行是充值，第二行是换绑 / 清除。
 class _ActionRow extends StatelessWidget {
-  const _ActionRow({required this.onPay, required this.onClear});
+  const _ActionRow({
+    required this.onPay,
+    required this.onClear,
+    this.onSwitchRoom,
+  });
 
   final VoidCallback onPay;
   final VoidCallback onClear;
+
+  /// 已添加多间江阴宿舍时切到另一间；没有其他房间时为 null。
+  final VoidCallback? onSwitchRoom;
 
   @override
   Widget build(BuildContext context) {
@@ -1478,6 +1684,13 @@ class _ActionRow extends StatelessWidget {
         const SizedBox(height: 8),
         Row(
           children: [
+            if (onSwitchRoom != null)
+              Expanded(
+                child: TextButton(
+                  onPressed: onSwitchRoom,
+                  child: const Text('切换宿舍'),
+                ),
+              ),
             Expanded(
               child: TextButton(onPressed: onClear, child: const Text('清除宿舍')),
             ),

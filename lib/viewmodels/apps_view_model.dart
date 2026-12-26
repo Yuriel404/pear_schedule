@@ -34,23 +34,28 @@ class AppsViewModel extends ViewModel {
   /// 余额仍以进入页面后的接口结果为准。
   String? get jiangyinDormRoom => _settings.jiangyinDormRoom;
 
-  /// 记住的宿舍电费摘要；null 表示未记住，应用中心显示通用描述。
-  DormEnergyMemo? get dormEnergyMemo => _settings.dormEnergyMemo;
+  /// 已添加到个人页的宿舍电费摘要列表；空表示未添加。
+  List<DormEnergyMemo> get dormEnergyMemos => _settings.dormEnergyMemos;
 
-  /// 南京校区是否有可直达的宿舍：记过成功查询，或旧版留下的南京摘要。
+  /// 南京校区是否有可直达的宿舍：记过成功查询，或列表里已有南京宿舍。
   bool get hasNanjingDormEnergy =>
       _settings.nanjingDormKnown ||
-      _settings.dormEnergyMemo?.campus == DormEnergyCampus.nanjing;
+      _settings.dormEnergyMemos.any(
+        (memo) => memo.campus == DormEnergyCampus.nanjing,
+      );
 
-  /// 点击「宿舍电费」默认打开的校区；两个都绑定或都没绑定为 null。
+  /// 点击「宿舍电费」默认打开的校区；两个校区都有或都没有时为 null。
   DormEnergyCampus? get defaultDormEnergyCampus =>
       resolveDefaultDormEnergyCampus(
         nanjingKnown: hasNanjingDormEnergy,
         jiangyinBound: _settings.jiangyinDormRoom != null,
       );
 
-  String get dormEnergyCardDescription =>
-      _settings.dormEnergyMemo?.summary ?? '查询和充值宿舍电费';
+  String get dormEnergyCardDescription {
+    final memos = _settings.dormEnergyMemos;
+    if (memos.isEmpty) return '查询和充值宿舍电费';
+    return memos.map((memo) => memo.roomLabel).join('、');
+  }
 
   bool get hasScoresCache => _scores.hasScoresCache;
   bool get hasSemesterStartDate => _settings.hasSemesterStartDate;
