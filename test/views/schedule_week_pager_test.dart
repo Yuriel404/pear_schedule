@@ -106,7 +106,7 @@ void main() {
     today.day,
   ).subtract(const Duration(days: 7));
 
-  testWidgets('非本周只保留状态标注，不显示「回本周」按钮', (tester) async {
+  testWidgets('非本周在周次选择器旁显示「回本周」按钮，点击回到本周', (tester) async {
     final dependencies = await _pumpSchedule(
       tester,
       const Size(390, 800),
@@ -118,35 +118,30 @@ void main() {
     final schedule = dependencies.schedule;
     expect(schedule.selectedWeek, 2);
 
-    // 当前周没有「回本周」入口，也没有「非本周」标注。
+    // 本周时没有「回本周」入口，也没有「非本周」标注。
     expect(find.text('回本周'), findsNothing);
     expect(find.text('回到本周'), findsNothing);
     expect(find.text('非本周'), findsNothing);
 
-    // 翻到下一周：只标注「非本周」，不再出现独立的回来按钮。
+    // 翻到下一周：标注「非本周」并出现「回本周」按钮。
     await tester.drag(
       find.byKey(const ValueKey('schedule-week-pager')),
       const Offset(-300, 0),
     );
     await tester.pumpAndSettle();
     expect(schedule.selectedWeek, 3);
-    expect(find.text('回本周'), findsNothing);
-    expect(find.text('回到本周'), findsNothing);
     expect(find.text('非本周'), findsOneWidget);
+    expect(find.text('回本周'), findsOneWidget);
 
-    // 回本周仍可从周次选择器完成。
-    await tester.tap(find.text('第 3 周').hitTestable());
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey('week-picker-week-2')).hitTestable(),
-    );
+    await tester.tap(find.text('回本周').hitTestable());
     await tester.pumpAndSettle();
     expect(schedule.selectedWeek, 2);
     expect(find.text('非本周'), findsNothing);
+    expect(find.text('回本周'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('宽屏工具条在非本周同样不显示「回本周」按钮', (tester) async {
+  testWidgets('宽屏工具条在非本周显示「回本周」按钮', (tester) async {
     final dependencies = await _pumpSchedule(
       tester,
       const Size(1024, 800),
@@ -161,10 +156,9 @@ void main() {
     schedule.changeWeek(1);
     await tester.pumpAndSettle();
     expect(schedule.selectedWeek, 3);
-    expect(find.text('回本周'), findsNothing);
-    expect(find.text('回到本周'), findsNothing);
-    expect(find.text('今天'), findsNothing);
     expect(find.text('非本周'), findsOneWidget);
+    expect(find.text('回本周'), findsOneWidget);
+    expect(find.text('今天'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

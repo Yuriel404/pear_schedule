@@ -19,6 +19,7 @@ class WeekSelector extends StatelessWidget {
     required this.value,
     required this.currentWeek,
     required this.onTap,
+    this.onBackToCurrent,
     this.foreground,
     this.prominent = false,
   });
@@ -31,6 +32,9 @@ class WeekSelector extends StatelessWidget {
 
   /// 打开 / 关闭周次选择条；为空表示当前不可选择。
   final VoidCallback? onTap;
+
+  /// 「回本周」：仅在当前不是本周且提供时显示在「非本周」旁边。
+  final VoidCallback? onBackToCurrent;
 
   /// 触发器前景色。为空时跟随 Hero 底色（白字 / 深字）；放在普通浅色
   /// 表面（例如桌面端顶部工具条）时由调用方传入正文色。
@@ -50,9 +54,10 @@ class WeekSelector extends StatelessWidget {
   Widget build(BuildContext context) {
     final onTrigger = foreground ?? AppColors.heroOnSurface(context);
     final stateLabel = _stateLabel;
+    final showBack = onBackToCurrent != null && stateLabel == '非本周';
     final semanticsLabel =
         '第 $value 周${stateLabel.isEmpty ? '' : '，$stateLabel'}，点击选择周次';
-    final trigger = Semantics(
+    final selector = Semantics(
       button: true,
       label: semanticsLabel,
       child: Tooltip(
@@ -131,8 +136,86 @@ class WeekSelector extends StatelessWidget {
         ),
       ),
     );
-    if (onTap != null) return trigger;
-    return Opacity(opacity: 0.55, child: trigger);
+    if (onTap == null) {
+      final locked = Opacity(opacity: 0.55, child: selector);
+      if (!showBack) return locked;
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          locked,
+          const SizedBox(width: 4),
+          _BackToCurrentChip(color: onTrigger, onTap: onBackToCurrent!),
+        ],
+      );
+    }
+    if (!showBack) return selector;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: prominent
+          ? CrossAxisAlignment.center
+          : CrossAxisAlignment.end,
+      children: [
+        selector,
+        prominent
+            ? const SizedBox(width: 4)
+            : const SizedBox(width: 2),
+        Padding(
+          padding: prominent
+              ? EdgeInsets.zero
+              : EdgeInsets.only(bottom: compact ? 4 : 5),
+          child: _BackToCurrentChip(
+            color: onTrigger,
+            onTap: onBackToCurrent!,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 「非本周」旁的小胶囊按钮：同用触发器前景色，描边透明底，和周围文字同族。
+class _BackToCurrentChip extends StatelessWidget {
+  const _BackToCurrentChip({required this.color, required this.onTap});
+
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: '回到本周',
+      excludeSemantics: true,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: const ValueKey('week-selector-back-to-current'),
+          borderRadius: BorderRadius.circular(999),
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(
+                color: color.withValues(alpha: 0.3),
+                width: 0.8,
+              ),
+            ),
+            child: Text(
+              '回本周',
+              maxLines: 1,
+              style: TextStyle(
+                color: color,
+                fontSize: 9.5,
+                fontWeight: FontWeight.w700,
+                height: 1.15,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 

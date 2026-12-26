@@ -79,6 +79,91 @@ void main() {
     expect(find.byIcon(Icons.keyboard_arrow_down_rounded), findsOneWidget);
   });
 
+  testWidgets('非本周且提供回调时在「非本周」旁显示「回本周」按钮', (tester) async {
+    var back = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: WeekSelector(
+              compact: true,
+              value: 12,
+              currentWeek: 10,
+              onTap: () {},
+              onBackToCurrent: () => back++,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('非本周'), findsOneWidget);
+    expect(find.text('回本周'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('week-selector-back-to-current')));
+    expect(back, 1);
+  });
+
+  testWidgets('本周时不显示「回本周」按钮，未传回调时不显示', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: WeekSelector(
+              compact: true,
+              value: 10,
+              currentWeek: 10,
+              onTap: () {},
+              onBackToCurrent: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('回本周'), findsNothing);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: WeekSelector(
+              compact: true,
+              value: 12,
+              currentWeek: 10,
+              onTap: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('非本周'), findsOneWidget);
+    expect(find.text('回本周'), findsNothing);
+  });
+
+  testWidgets('极简主标题的非本周同样显示「回本周」按钮', (tester) async {
+    var back = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: WeekSelector(
+              compact: true,
+              prominent: true,
+              value: 12,
+              currentWeek: 10,
+              onTap: () {},
+              onBackToCurrent: () => back++,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('回本周'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('week-selector-back-to-current')));
+    expect(back, 1);
+  });
+
   testWidgets('每页显示五个周次，左右滑动按整组吸附切换', (tester) async {
     int? selected;
     await pumpPanel(tester, onSelected: (week) => selected = week);
