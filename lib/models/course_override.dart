@@ -183,6 +183,37 @@ class CourseOverride {
   }
 }
 
+/// 一条字段差异：字段名、教务原值、本地改动后的值。
+@immutable
+class CourseOverrideChange {
+  const CourseOverrideChange({
+    required this.label,
+    required this.original,
+    required this.edited,
+  });
+
+  final String label;
+
+  /// 教务系统原值。
+  final String original;
+
+  /// 本地改动后的值。
+  final String edited;
+
+  @override
+  bool operator ==(Object other) =>
+      other is CourseOverrideChange &&
+      other.label == label &&
+      other.original == original &&
+      other.edited == edited;
+
+  @override
+  int get hashCode => Object.hash(label, original, edited);
+
+  @override
+  String toString() => '$label：$original → $edited';
+}
+
 /// 管理页用的一条记录：修改记录 + 它对应的教务原始课程块。
 @immutable
 class CourseOverrideEntry {
@@ -203,16 +234,19 @@ class CourseOverrideEntry {
 
   String get weeksLabel => WeekSpec.format(override.activeWeeks.toSet());
 
-  /// 与教务原值的差异，逐项一句话；没有差异（例如只改回原值）时返回空列表。
-  List<String> get changes {
+  /// 与教务原值的差异；没有差异（例如只改回原值）时返回空列表。
+  List<CourseOverrideChange> get changes {
     final source = original;
     if (source == null) return const [];
-    final items = <String>[];
+    final items = <CourseOverrideChange>[];
     void addText(String label, String before, String after) {
       if (before.trim() == after.trim()) return;
       items.add(
-        '$label：${before.trim().isEmpty ? '无' : before.trim()} → '
-        '${after.trim().isEmpty ? '无' : after.trim()}',
+        CourseOverrideChange(
+          label: label,
+          original: _textValue(before),
+          edited: _textValue(after),
+        ),
       );
     }
 
@@ -225,13 +259,22 @@ class CourseOverrideEntry {
       _noteLabel(override.note, override.weekNotes),
     );
     if (source.dayIndex != override.dayIndex) {
-      items.add('星期：${source.dayIndex} → ${override.dayIndex}');
+      items.add(
+        CourseOverrideChange(
+          label: '星期',
+          original: _dayLabel(source.dayIndex),
+          edited: _dayLabel(override.dayIndex),
+        ),
+      );
     }
     if (source.startSection != override.startSection ||
         source.sectionCount != override.sectionCount) {
       items.add(
-        '节次：${_sectionLabel(source.startSection, source.sectionCount)} → '
-        '${_sectionLabel(override.startSection, override.sectionCount)}',
+        CourseOverrideChange(
+          label: '节次',
+          original: _sectionLabel(source.startSection, source.sectionCount),
+          edited: _sectionLabel(override.startSection, override.sectionCount),
+        ),
       );
     }
     addText(
@@ -240,6 +283,17 @@ class CourseOverrideEntry {
       WeekSpec.format(override.activeWeeks.toSet()),
     );
     return items;
+  }
+
+  static String _textValue(String raw) {
+    final value = raw.trim();
+    return value.isEmpty ? '无' : value;
+  }
+
+  static String _dayLabel(int dayIndex) {
+    const labels = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+    if (dayIndex < 0 || dayIndex >= labels.length) return '未知';
+    return labels[dayIndex];
   }
 
   static String _noteLabel(String note, Map<int, String> weekNotes) {

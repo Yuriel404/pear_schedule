@@ -26,6 +26,7 @@ class EditedCoursesSection extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   Expanded(
                     child: Text(
@@ -37,24 +38,8 @@ class EditedCoursesSection extends StatelessWidget {
                       ),
                     ),
                   ),
-                  Text(
-                    '${entries.length} 条',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textSecondary(context),
-                    ),
-                  ),
+                  _CountBadge(count: entries.length),
                 ],
-              ),
-              const SizedBox(height: 4),
-              Text(
-                '这些课程在本地被改过。撤回后恢复为教务系统原值，备注保留。',
-                style: TextStyle(
-                  fontSize: 12,
-                  height: 1.5,
-                  color: AppColors.textSecondary(context),
-                ),
               ),
               const SizedBox(height: 10),
               for (final entry in entries)
@@ -70,6 +55,31 @@ class EditedCoursesSection extends StatelessWidget {
   }
 }
 
+class _CountBadge extends StatelessWidget {
+  const _CountBadge({required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: AppColors.accentTint(context),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        '$count 条',
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: AppColors.accentDeep(context),
+        ),
+      ),
+    );
+  }
+}
+
 class _EditedCourseCard extends StatelessWidget {
   const _EditedCourseCard({required this.entry});
 
@@ -78,6 +88,8 @@ class _EditedCourseCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final changes = entry.changes;
+    final secondary = AppColors.textSecondary(context);
+    final primary = AppColors.textPrimary(context);
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
       decoration: BoxDecoration(
@@ -101,7 +113,7 @@ class _EditedCourseCard extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
-                        color: AppColors.textPrimary(context),
+                        color: primary,
                       ),
                     ),
                     const SizedBox(height: 4),
@@ -110,7 +122,7 @@ class _EditedCourseCard extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
-                        color: AppColors.textSecondary(context),
+                        color: secondary,
                       ),
                     ),
                   ],
@@ -129,28 +141,34 @@ class _EditedCourseCard extends StatelessWidget {
             ],
           ),
           if (changes.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            for (final line in changes)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 3),
-                child: Text(
-                  line,
-                  style: TextStyle(
-                    fontSize: 12,
-                    height: 1.45,
-                    color: AppColors.textSecondary(context),
-                  ),
-                ),
+            const SizedBox(height: 10),
+            Container(
+              margin: const EdgeInsets.only(right: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: AppColors.cardSoft(context),
+                borderRadius: BorderRadius.circular(12),
               ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final change in changes)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: _ChangeRow(change: change),
+                    ),
+                ],
+              ),
+            ),
           ],
           if (!entry.applied) ...[
             const SizedBox(height: 8),
             Text(
-              '课表中已找不到这一段（可能教务调整了排课），撤回可以清理这条记录。',
+              '课表中已找不到这一段',
               style: TextStyle(
                 fontSize: 12,
                 height: 1.45,
-                color: AppColors.textSecondary(context),
+                color: secondary,
               ),
             ),
           ],
@@ -171,5 +189,60 @@ class _EditedCourseCard extends StatelessWidget {
     if (!confirmed) return;
     diagnostics.addAction('撤回课程修改', detail: entry.title);
     await schedule.removeCourseOverrideByKey(entry.override.key);
+  }
+}
+
+/// 一行差异：左侧字段名，右侧上下两行分别是教务原值与本地改后的值。
+class _ChangeRow extends StatelessWidget {
+  const _ChangeRow({required this.change});
+
+  final CourseOverrideChange change;
+
+  @override
+  Widget build(BuildContext context) {
+    final secondary = AppColors.textSecondary(context);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 64,
+          child: Text(
+            change.label,
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.45,
+              fontWeight: FontWeight.w600,
+              color: secondary,
+            ),
+          ),
+        ),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                change.original,
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.45,
+                  color: secondary,
+                  decoration: TextDecoration.lineThrough,
+                  decorationColor: secondary.withValues(alpha: 0.6),
+                ),
+              ),
+              Text(
+                change.edited,
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.45,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textPrimary(context),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
   }
 }

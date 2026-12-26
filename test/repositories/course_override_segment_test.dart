@@ -173,6 +173,11 @@ void main() {
     expect(entries.single.applied, isTrue);
     expect(entries.single.title, '高分子物理');
     expect(entries.single.changes.join('\n'), contains('上课教师'));
+    final teacherChange = entries.single.changes.singleWhere(
+      (change) => change.label == '上课教师',
+    );
+    expect(teacherChange.original, '王老师');
+    expect(teacherChange.edited, '王老师（改）');
 
     await repository.removeCourseOverrideByKey(entries.single.override.key);
     expect(repository.courseOverrideEntries, isEmpty);

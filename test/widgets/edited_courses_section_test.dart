@@ -60,8 +60,14 @@ void main() {
     expect(find.text('已编辑的教务课程'), findsOneWidget);
     expect(find.text('1 条'), findsOneWidget);
     expect(find.text('高分子物理'), findsOneWidget);
-    // 差异逐项列出：只有教师变了。
-    expect(find.textContaining('上课教师'), findsOneWidget);
+    // 差异逐项列出：只有教师变了；原值与本地值分两行展示，不用箭头串在一行。
+    expect(find.text('上课教师'), findsOneWidget);
+    expect(find.text('王老师'), findsOneWidget);
+    expect(find.text('王老师（改）'), findsOneWidget);
+    expect(find.textContaining('→'), findsNothing);
+    expect(find.textContaining('这些课程在本地被改过'), findsNothing);
+    // 卡片头显示的是本地生效后的周次。
+    expect(find.text('第 1-4 周'), findsOneWidget);
 
     await tester.tap(find.text('撤回'));
     await tester.pumpAndSettle();
