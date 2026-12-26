@@ -158,6 +158,8 @@ python tool/gen_web_icons.py   # 需要 Pillow：pip install pillow
 
 发布所需的签名密钥**不在仓库内**。新维护者必须先拿到它，否则构建出的 release 包无法安装到已有用户设备上。
 
+完整的可复用发布步骤、踩坑记录与最近一次发布的实际数据见 [`docs/发布流程.md`](docs/发布流程.md)。
+
 ### 签名密钥（固定不变）
 
 - 密钥：存放于仓库之外（备份见 `laptop-android-key.7z`，其中 `debug.keystore` 即发布密钥）
