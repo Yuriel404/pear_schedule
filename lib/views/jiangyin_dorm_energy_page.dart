@@ -35,10 +35,17 @@ import '../widgets/dorm_energy_remember_dialog.dart';
 /// 登录只要宿舍号，进入页面时静默重登（见 `docs/宿舍电费yff接口探测.md`）；
 /// 令牌不落盘，存档里只有宿舍号。
 class JiangyinDormEnergyPage extends StatefulWidget {
-  const JiangyinDormEnergyPage({super.key, this.onSwitchCampus});
+  const JiangyinDormEnergyPage({
+    super.key,
+    this.onSwitchCampus,
+    this.startAdding = false,
+  });
 
   /// 直接进入本页时回到校区选择页的入口；为 null 时说明上一页就是校区选择页。
   final VoidCallback? onSwitchCampus;
+
+  /// 从校区卡的「添加宿舍」进来：不进详情，直接停在输入态。
+  final bool startAdding;
 
   @override
   State<JiangyinDormEnergyPage> createState() => _JiangyinDormEnergyPageState();
@@ -123,6 +130,7 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
   }
 
   Future<void> _bootstrap() async {
+    if (widget.startAdding) return;
     final saved = _settings.jiangyinDormRoom;
     if (saved == null) return;
     setState(() => _roomNo = saved);
