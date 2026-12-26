@@ -62,6 +62,11 @@ class _AppsPageState extends State<AppsPage> {
   /// 轮播的「关闭」按钮写入偏好后，本地立即隐藏，不等偏好回读。
   bool _carouselHiddenLocally = false;
 
+  /// 用户主动要求显示提醒条后，这一轮锁定常驻：主题切换、页面返回、数据
+  /// 重算时都不能把提醒条再收起来。离开应用中心页面（dispose）才失效。
+  /// 这样「显示提醒条」是一次明确、可预期的动作，而不是依赖内存态碰运气。
+  bool _carouselPinned = false;
+
   /// 缓存的依赖作用域：dispose 时不能再通过 context 查找祖先。
   AppDependencies? _cachedScope;
 
@@ -86,6 +91,7 @@ class _AppsPageState extends State<AppsPage> {
     scope.exams.addListener(_handleCarouselDataChanged);
     scope.scores.addListener(_handleCarouselDataChanged);
     scope.account.addListener(_handleCarouselDataChanged);
+    scope.settings.addListener(_handleCarouselDataChanged);
   }
 
   Future<void> _maybeShowLongPressGuide() async {
@@ -151,18 +157,20 @@ class _AppsPageState extends State<AppsPage> {
     if (!mounted || request != _carouselRequest) return;
     if (items.isEmpty) {
       // 没有待展示的新增（可能刚被点开登记过，或弹窗已消费）：清掉轮播条，
-      // 不留下已读内容。
-      if (_carouselItems.isNotEmpty) {
+      // 不留下已读内容。例外：用户刚点过「显示提醒条」，本地有置顶的已读
+      // 条目，重算不能把它们吞掉，否则一换主题/一刷新就消失。
+      if (!_carouselPinned && _carouselItems.isNotEmpty) {
         setState(() => _carouselItems = const []);
       }
       return;
     }
     // 换号时清掉上一个账号的本地状态：新账号的关闭偏好是独立存的，
-    // 不能因为上一个账号点过关掉就不给新账号看。
+    // 不能因为上一个账号点过关掉就不给新账号看；置顶状态也只属于旧账号。
     final accountChanged = _carouselOwner != studentId;
     if (accountChanged) {
       _carouselVisitedKeys.clear();
       _carouselHiddenLocally = false;
+      _carouselPinned = false;
     }
     _carouselOwner = studentId;
     setState(() {
@@ -300,6 +308,7 @@ class _AppsPageState extends State<AppsPage> {
     }
     setState(() {
       _carouselHiddenLocally = false;
+      _carouselPinned = true;
       if (merged.isNotEmpty) _carouselItems = merged;
       _carouselVisitedKeys.addAll([for (final item in reviewed) item.key]);
     });
@@ -309,7 +318,10 @@ class _AppsPageState extends State<AppsPage> {
   /// 点轮播右侧的关闭按钮：整条收起，并写入偏好，之后不再出现。
   Future<void> _dismissCarousel() async {
     final settings = AppScope.of(context).settings;
-    setState(() => _carouselHiddenLocally = true);
+    setState(() {
+      _carouselHiddenLocally = true;
+      _carouselPinned = false;
+    });
     await settings.setExamScoreCarouselDismissed(true);
   }
 
@@ -320,6 +332,7 @@ class _AppsPageState extends State<AppsPage> {
     scope?.exams.removeListener(_handleCarouselDataChanged);
     scope?.scores.removeListener(_handleCarouselDataChanged);
     scope?.account.removeListener(_handleCarouselDataChanged);
+    scope?.settings.removeListener(_handleCarouselDataChanged);
     super.dispose();
   }
 
@@ -371,10 +384,10 @@ class _AppsPageState extends State<AppsPage> {
         final showDesktopGuide =
             wide && !_editing && !settings.desktopGuideDismissed;
         // 轮播是否显示：有内容、用户没点关闭、也没在本地先隐藏。
-        final showCarousel =
-            _carouselItems.isNotEmpty &&
+        // 用户主动置顶提醒条后，只受本地关闭与内容是否存在约束。
+        final showCarousel = _carouselItems.isNotEmpty &&
             !_carouselHiddenLocally &&
-            !settings.examScoreCarouselDismissed;
+            (_carouselPinned || !settings.examScoreCarouselDismissed);
         return Stack(
           children: [
             AppPageBody(

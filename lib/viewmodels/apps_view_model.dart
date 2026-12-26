@@ -52,9 +52,19 @@ class AppsViewModel extends ViewModel {
       );
 
   String get dormEnergyCardDescription {
-    final memos = _settings.dormEnergyMemos;
-    if (memos.isEmpty) return '查询和充值宿舍电费';
-    return memos.map((memo) => memo.roomLabel).join('、');
+    final picks = _settings.dormEnergyPersonalPicksSet
+        ? DormEnergyMemo.selectedForPersonal(
+            _settings.dormEnergyMemos,
+            _settings.dormEnergyPersonalPicks,
+            maxPicks: SettingsRepository.maxDormEnergyPersonalPicks,
+          )
+        : DormEnergyMemo.effectiveForPersonal(
+            _settings.dormEnergyMemos,
+            _settings.dormEnergyPersonalPicks,
+            maxPicks: SettingsRepository.maxDormEnergyPersonalPicks,
+          );
+    if (picks.isEmpty) return '查询和充值宿舍电费';
+    return picks.map((memo) => memo.roomLabel).join('、');
   }
 
   bool get hasScoresCache => _scores.hasScoresCache;

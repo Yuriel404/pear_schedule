@@ -130,6 +130,46 @@ void main() {
     expect(merged.single.key, contains('8024'));
   });
 
+  test('effectiveForPersonal：没选过时默认前两间，选过按选择（可为空）', () {
+    const a = DormEnergyMemo(
+      campus: DormEnergyCampus.jiangyin,
+      roomLabel: '06舍601',
+      balance: 285.0,
+      key: '06601',
+    );
+    const b = DormEnergyMemo(
+      campus: DormEnergyCampus.jiangyin,
+      roomLabel: '06舍602',
+      balance: 65.28,
+      key: '06602',
+    );
+    const c = DormEnergyMemo(
+      campus: DormEnergyCampus.jiangyin,
+      roomLabel: '06舍603',
+      balance: 81.76,
+      key: '06603',
+    );
+    expect(
+      DormEnergyMemo.effectiveForPersonal(const [a, b, c], const [])
+          .map((m) => m.roomLabel),
+      ['06舍601', '06舍602'],
+    );
+    expect(
+      DormEnergyMemo.effectiveForPersonal(
+        const [a, b, c],
+        const ['jiangyin:06603'],
+      ).map((m) => m.roomLabel),
+      ['06舍603'],
+    );
+    // 选过但都已被删掉：回退到前两间，个人页不空白。
+    expect(
+      DormEnergyMemo.effectiveForPersonal(
+        const [a, b],
+        const ['jiangyin:gone'],
+      ).map((m) => m.roomLabel),
+      ['06舍601', '06舍602'],
+    );
+  });
   test('南京四级 key 可还原成 DormRoom', () {
     final room = DormEnergyMemo.nanjingRoomFromKey(
       '0&南京理工大学|270&27舍 孝陵卫校区|013&第13层|3173&1307-C房间',
@@ -166,6 +206,44 @@ void main() {
     expect(
       resolveDefaultDormEnergyCampus(nanjingKnown: false, jiangyinBound: false),
       isNull,
+    );
+  });
+
+  test('selectedForPersonal 按 picks 顺序最多取两间，找不到与重复跳过', () {
+    const a = DormEnergyMemo(
+      campus: DormEnergyCampus.jiangyin,
+      roomLabel: '06舍601',
+      balance: 285.0,
+      key: '06601',
+    );
+    const b = DormEnergyMemo(
+      campus: DormEnergyCampus.jiangyin,
+      roomLabel: '06舍602',
+      balance: 65.28,
+      key: '06602',
+    );
+    const c = DormEnergyMemo(
+      campus: DormEnergyCampus.jiangyin,
+      roomLabel: '06舍603',
+      balance: 81.76,
+      key: '06603',
+    );
+    final picked = DormEnergyMemo.selectedForPersonal(
+      const [a, b, c],
+      const ['jiangyin:06603', 'jiangyin:06601', 'jiangyin:06602'],
+    );
+    expect(picked.map((m) => m.roomLabel), ['06舍603', '06舍601']);
+
+    expect(
+      DormEnergyMemo.selectedForPersonal(const [a, b], const []),
+      isEmpty,
+    );
+    expect(
+      DormEnergyMemo.selectedForPersonal(
+        const [a, b],
+        const ['jiangyin:06601', 'jiangyin:06601', 'jiangyin:unknown'],
+      ).map((m) => m.roomLabel),
+      ['06舍601'],
     );
   });
 }

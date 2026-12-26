@@ -9,6 +9,8 @@ import '../app/app_scope.dart';
 import '../widgets/app_refresh_view.dart';
 import '../models/dorm_energy.dart';
 import '../models/dorm_energy_memo.dart';
+import '../models/jiangyin_dorm_energy.dart';
+import '../repositories/settings_repository.dart';
 import '../services/ecard_energy_service.dart';
 import '../services/external_link_service.dart';
 import '../widgets/app_empty_state.dart';
@@ -17,51 +19,120 @@ import '../widgets/dorm_energy_notes.dart';
 import '../widgets/dorm_energy_remember_dialog.dart';
 import 'jiangyin_dorm_energy_page.dart';
 
-/// 宿舍电费：先选校区，再进各自的实现。
+/// 宿舍电费总览：每个校区「宿舍一 / 宿舍二」两个槽位，可编辑换房间。
 ///
 /// 南京走一卡通平台的电控数据（`docs/一卡通电费查询设计.md`）；
 /// 江阴走宿舍电费系统 yff（`docs/宿舍电费yff接口探测.md`）。
-class DormEnergyPage extends StatelessWidget {
-  const DormEnergyPage({super.key, this.initialCampus});
+///
+/// 槽位只是「默认查询显示哪间」的本地选择：南京宿舍一未编辑时沿用一卡通
+/// 「我的房间」（系统绑定），编辑后只改本地，不调用 systemBind（`sceneBind/add`）。
+class DormEnergyPage extends StatefulWidget {
+  const DormEnergyPage({super.key});
 
-  /// 已记住宿舍时由应用中心直接传进来，跳过校区选择。
-  final DormEnergyCampus? initialCampus;
+  @override
+  State<DormEnergyPage> createState() => _DormEnergyPageState();
+}
 
-  /// 已记住宿舍时直接进入对应校区页，此时用校区选择页替换当前页面，
-  /// 让用户仍能切换到另一校区。
-  void _openCampusPicker(BuildContext context) {
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute<void>(builder: (_) => const DormEnergyPage()),
-    );
+class _DormEnergyPageState extends State<DormEnergyPage> {
+  bool _loadingBound = true;
+  DormRoom? _boundRoom;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_loadingBound) return;
+    _loadBoundRoom();
+  }
+
+  Future<void> _loadBoundRoom() async {
+    if (mounted) setState(() => _loadingBound = true);
+    try {
+      final scope = AppScope.of(context);
+      final service = EcardEnergyService(
+        sessionPersistence: scope.sessionPersistence,
+        diagnostics: scope.diagnostics,
+      );
+      final bound = await service.loadBoundRoom();
+      if (!mounted) return;
+      setState(() {
+        _boundRoom = bound;
+        _loadingBound = false;
+      });
+      if (bound == null) return;
+      final reading = await service.loadReading(bound);
+      if (!mounted) return;
+      final memo = DormEnergyMemo(
+        campus: DormEnergyCampus.nanjing,
+        roomLabel: DormEnergyCampus.nanjingRoomLabel(
+          buildingLabel: _labelForRoom(bound.building),
+          roomLabel: bound.roomLabel,
+        ),
+        balance: reading.balanceKwh,
+        key: DormEnergyMemo.nanjingKey(bound),
+      );
+      final settings = AppScope.of(context).settingsRepository;
+      await settings.upsertDormEnergyMemo(memo);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _loadingBound = false);
+    }
+  }
+
+  String _labelForRoom(String raw) {
+    final index = raw.indexOf('&');
+    return index < 0 ? raw : raw.substring(index + 1);
   }
 
   @override
   Widget build(BuildContext context) {
     AppScope.maybeOf(context)?.diagnostics.addAction('打开 宿舍电费');
-    if (initialCampus == DormEnergyCampus.nanjing) {
-      return NanjingDormEnergyPage(
-        onSwitchCampus: () => _openCampusPicker(context),
-      );
-    }
-    if (initialCampus == DormEnergyCampus.jiangyin) {
-      return JiangyinDormEnergyPage(
-        onSwitchCampus: () => _openCampusPicker(context),
-      );
-    }
     final settings = AppScope.of(context).settingsRepository;
     return ListenableBuilder(
       listenable: settings,
       builder: (context, _) {
         final memos = settings.dormEnergyMemos;
-        List<DormEnergyMemo> roomsOf(DormEnergyCampus campus) => [
-          for (final memo in memos)
-            if (memo.campus == campus) memo,
-        ];
+        final slots = settings.dormEnergySlots;
+        final picks = settings.dormEnergyPersonalPicksSet
+            ? DormEnergyMemo.selectedForPersonal(
+                memos,
+                settings.dormEnergyPersonalPicks,
+                maxPicks: SettingsRepository.maxDormEnergyPersonalPicks,
+              )
+            : DormEnergyMemo.effectiveForPersonal(
+                memos,
+                settings.dormEnergyPersonalPicks,
+                maxPicks: SettingsRepository.maxDormEnergyPersonalPicks,
+              );
+        final nanjing = _CampusSlotInfo(
+          campus: DormEnergyCampus.nanjing,
+          slot1: _resolveSlot(
+            slots.nanjing.slot1,
+            memos,
+            fallbackRoom: _boundRoom,
+          ),
+          slot2: _resolveSlot(slots.nanjing.slot2, memos),
+        );
+        final jiangyin = _CampusSlotInfo(
+          campus: DormEnergyCampus.jiangyin,
+          slot1: _resolveSlot(
+            slots.jiangyin.slot1 ??
+                _jiangyinSlotIdFromRoom(settings.jiangyinDormRoom),
+            memos,
+          ),
+          slot2: _resolveSlot(slots.jiangyin.slot2, memos),
+        );
 
         return Scaffold(
           appBar: AppBar(
             title: const Text('宿舍电费'),
             backgroundColor: Colors.transparent,
+            actions: [
+              IconButton(
+                tooltip: '个人页显示设置',
+                onPressed: () => _openPersonalPicks(context),
+                icon: const Icon(Icons.tune_rounded),
+              ),
+            ],
           ),
           body: ListView(
             padding: EdgeInsets.fromLTRB(
@@ -71,35 +142,36 @@ class DormEnergyPage extends StatelessWidget {
               16 + bottomSafePadding(context),
             ),
             children: [
-              _CampusCard(
-                icon: Icons.location_city_rounded,
-                title: '南京校区',
-                rooms: roomsOf(DormEnergyCampus.nanjing),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => const NanjingDormEnergyPage(),
-                  ),
-                ),
-                onAdd: () => _addNanjingRoom(context),
-                onRemove: (memo) => _removeRoom(context, memo),
+              _PersonalPicksCard(
+                picks: picks,
+                onTap: () => _openPersonalPicks(context),
               ),
               const SizedBox(height: 12),
-              _CampusCard(
+              _SlotCampusCard(
+                icon: Icons.location_city_rounded,
+                title: '南京校区',
+                info: nanjing,
+                loadingSlot1: slots.nanjing.slot1 == null && _loadingBound,
+                onEditSlot1: () => _editSlot(context, DormEnergyCampus.nanjing, 1),
+                onEditSlot2: () => _editSlot(context, DormEnergyCampus.nanjing, 2),
+                onOpenSlot: (memo) => _openSlot(context, memo, 1),
+                onOpenSlot2: (memo) => _openSlot(context, memo, 2),
+              ),
+              const SizedBox(height: 12),
+              _SlotCampusCard(
                 icon: Icons.sailing_rounded,
                 title: '江阴校区',
-                rooms: roomsOf(DormEnergyCampus.jiangyin),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => const JiangyinDormEnergyPage(),
-                  ),
-                ),
-                onAdd: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => const JiangyinDormEnergyPage(
-                      startAdding: true,
-                    ),
-                  ),
-                ),
+                info: jiangyin,
+                loadingSlot1: false,
+                onEditSlot1: () => _editSlot(context, DormEnergyCampus.jiangyin, 1),
+                onEditSlot2: () => _editSlot(context, DormEnergyCampus.jiangyin, 2),
+                onOpenSlot: (memo) => _openSlot(context, memo, 1),
+                onOpenSlot2: (memo) => _openSlot(context, memo, 2),
+              ),
+              const SizedBox(height: 16),
+              _AddedRoomsCard(
+                memos: memos,
+                picks: {for (final m in picks) m.roomIdentity},
                 onRemove: (memo) => _removeRoom(context, memo),
               ),
             ],
@@ -109,14 +181,155 @@ class DormEnergyPage extends StatelessWidget {
     );
   }
 
-  /// 南京校区的「添加宿舍」：直接打开南京页，用户在那里选房间。
-  Future<void> _addNanjingRoom(BuildContext context) async {
+  /// 把槽位存的 identity 解析成展示条目：先在已添加列表里找，找不到返回占位。
+  _ResolvedSlot _resolveSlot(
+    String? identity,
+    List<DormEnergyMemo> memos, {
+    DormRoom? fallbackRoom,
+  }) {
+    var id = identity;
+    if (id == null || id.isEmpty) {
+      if (fallbackRoom == null || !fallbackRoom.isValid) {
+        return const _ResolvedSlot();
+      }
+      id = 'nanjing:${DormEnergyMemo.nanjingKey(fallbackRoom)}';
+    }
+    for (final memo in memos) {
+      if (memo.storageIdentity == id || memo.roomIdentity == id) {
+        return _ResolvedSlot(
+          memo: memo,
+          system: identity == null || identity.isEmpty,
+        );
+      }
+    }
+    if ((identity == null || identity.isEmpty) &&
+        fallbackRoom != null &&
+        fallbackRoom.isValid) {
+      return _ResolvedSlot(
+        memo: DormEnergyMemo(
+          campus: DormEnergyCampus.nanjing,
+          roomLabel: DormEnergyCampus.nanjingRoomLabel(
+            buildingLabel: _labelForRoom(fallbackRoom.building),
+            roomLabel: fallbackRoom.roomLabel,
+          ),
+          balance: null,
+          key: DormEnergyMemo.nanjingKey(fallbackRoom),
+        ),
+        system: true,
+      );
+    }
+    return _ResolvedSlot(pendingIdentity: id);
+  }
+
+  String? _jiangyinSlotIdFromRoom(String? roomNo) {
+    final text = roomNo?.trim() ?? '';
+    if (text.isEmpty) return null;
+    return DormEnergyMemo(
+      campus: DormEnergyCampus.jiangyin,
+      roomLabel: DormEnergyCampus.jiangyinRoomLabel(text),
+      balance: null,
+      key: text,
+    ).storageIdentity;
+  }
+
+  Future<void> _openPersonalPicks(BuildContext context) async {
     await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const NanjingDormEnergyPage()),
+      MaterialPageRoute<void>(builder: (_) => const _PersonalPicksPage()),
     );
   }
 
-  /// 从个人页列表移除一间；南京还要保留「已查到过」标记不变。
+  Future<void> _editSlot(
+    BuildContext context,
+    DormEnergyCampus campus,
+    int slot,
+  ) async {
+    final settings = AppScope.of(context).settingsRepository;
+    if (campus == DormEnergyCampus.nanjing) {
+      final scope = AppScope.of(context);
+      final service = EcardEnergyService(
+        sessionPersistence: scope.sessionPersistence,
+        diagnostics: scope.diagnostics,
+      );
+      final picked = await Navigator.of(context).push<DormRoom>(
+        MaterialPageRoute<DormRoom>(
+          builder: (_) => _DormRoomPickerPage(service: service),
+        ),
+      );
+      if (picked == null || !context.mounted) return;
+      try {
+        final reading = await service.loadReading(picked);
+        if (!context.mounted) return;
+        final memo = DormEnergyMemo(
+          campus: DormEnergyCampus.nanjing,
+          roomLabel: DormEnergyCampus.nanjingRoomLabel(
+            buildingLabel: _labelForRoom(picked.building),
+            roomLabel: picked.roomLabel,
+          ),
+          balance: reading.balanceKwh,
+          key: DormEnergyMemo.nanjingKey(picked),
+        );
+        await settings.upsertDormEnergyMemo(memo);
+        await _setSlot(campus, slot, memo.storageIdentity);
+        if (context.mounted) unawaited(AppScope.of(context).syncBackgroundSchedule());
+      } on DormEnergyException catch (error) {
+        if (context.mounted) AppToast.show(context, error.message);
+      }
+    } else {
+      final picked = await Navigator.of(context).push<JiangyinRoom>(
+        MaterialPageRoute<JiangyinRoom>(
+          builder: (_) => const JiangyinDormEnergyPage(pickOnly: true),
+        ),
+      );
+      if (picked == null || !context.mounted) return;
+      final roomNo = picked.roomNo.trim();
+      if (roomNo.isEmpty) return;
+      final memo = DormEnergyMemo(
+        campus: DormEnergyCampus.jiangyin,
+        roomLabel: DormEnergyCampus.jiangyinRoomLabel(roomNo),
+        balance: picked.balance,
+        key: picked.account.trim().isEmpty ? roomNo : picked.account.trim(),
+      );
+      await settings.upsertDormEnergyMemo(memo);
+      await _setSlot(campus, slot, memo.storageIdentity);
+      if (context.mounted) unawaited(AppScope.of(context).syncBackgroundSchedule());
+    }
+  }
+
+  Future<void> _setSlot(
+    DormEnergyCampus campus,
+    int slot,
+    String identity,
+  ) async {
+    final settings = AppScope.of(context).settingsRepository;
+    final slots = settings.dormEnergySlots;
+    final current = slots.forCampus(campus);
+    final next = slot == 1
+        ? current.copyWith(slot1: () => identity)
+        : current.copyWith(slot2: () => identity);
+    await settings.setDormEnergySlots(slots.withCampus(campus, next));
+  }
+
+  Future<void> _openSlot(
+    BuildContext context,
+    DormEnergyMemo memo,
+    int slot,
+  ) async {
+    if (memo.campus == DormEnergyCampus.nanjing) {
+      final room = DormEnergyMemo.nanjingRoomFromKey(memo.key);
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => NanjingDormEnergyPage(initialRoom: room),
+        ),
+      );
+    } else {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => JiangyinDormEnergyPage(initialRoomNo: memo.key),
+        ),
+      );
+    }
+  }
+
   Future<void> _removeRoom(
     BuildContext context,
     DormEnergyMemo memo,
@@ -124,7 +337,6 @@ class DormEnergyPage extends StatelessWidget {
     final settings = AppScope.of(context).settingsRepository;
     await settings.removeDormEnergyMemo(memo.storageIdentity);
     if (memo.campus == DormEnergyCampus.jiangyin) {
-      // 移除的是当前记住的江阴房号时，把记住的房号清掉，下次进江阴回到输入态。
       final saved = settings.jiangyinDormRoom?.trim();
       if (saved != null && saved == memo.key) {
         await settings.setJiangyinDormRoom(null);
@@ -135,23 +347,118 @@ class DormEnergyPage extends StatelessWidget {
   }
 }
 
-/// 校区卡：标题、已绑定宿舍逐行（可删除），底部「添加宿舍」。
-class _CampusCard extends StatelessWidget {
-  const _CampusCard({
+/// 一个校区的两槽位解析结果。
+class _CampusSlotInfo {
+  const _CampusSlotInfo({
+    required this.campus,
+    required this.slot1,
+    required this.slot2,
+  });
+
+  final DormEnergyCampus campus;
+  final _ResolvedSlot slot1;
+  final _ResolvedSlot slot2;
+
+  /// 宿舍一是否还在沿用一卡通系统绑定（用户没编辑过）。
+  bool get system => slot1.system;
+}
+
+class _ResolvedSlot {
+  const _ResolvedSlot({this.memo, this.system = false, this.pendingIdentity});
+
+  final DormEnergyMemo? memo;
+
+  /// 南京宿舍一未编辑时，沿用一卡通系统绑定。
+  final bool system;
+
+  /// 槽位指向的 rep 不在已添加列表里（比如被移除）。
+  final String? pendingIdentity;
+
+  bool get isSet => memo != null || system || pendingIdentity != null;
+}
+
+/// 个人页电费格当前显示哪几间（最多两间），点击进入选择页。
+class _PersonalPicksCard extends StatelessWidget {
+  const _PersonalPicksCard({required this.picks, required this.onTap});
+
+  final List<DormEnergyMemo> picks;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = AppColors.accentDeep(context);
+    return Material(
+      color: AppColors.card(context),
+      borderRadius: BorderRadius.circular(18),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+          child: Row(
+            children: [
+              Icon(Icons.tune_rounded, size: 20, color: accent),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '个人页显示',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary(context),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      picks.isEmpty
+                          ? '未选择宿舍'
+                          : picks.map((m) => m.inlineSummary).join('、'),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: AppColors.textSecondary(context),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(
+                Icons.chevron_right_rounded,
+                color: AppColors.textSecondary(context),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 校区卡：宿舍一 / 宿舍二两个槽位，各有编辑。
+class _SlotCampusCard extends StatelessWidget {
+  const _SlotCampusCard({
     required this.icon,
     required this.title,
-    required this.rooms,
-    required this.onTap,
-    required this.onAdd,
-    required this.onRemove,
+    required this.info,
+    required this.loadingSlot1,
+    required this.onEditSlot1,
+    required this.onEditSlot2,
+    required this.onOpenSlot,
+    required this.onOpenSlot2,
   });
 
   final IconData icon;
   final String title;
-  final List<DormEnergyMemo> rooms;
-  final VoidCallback onTap;
-  final VoidCallback onAdd;
-  final void Function(DormEnergyMemo memo) onRemove;
+  final _CampusSlotInfo info;
+  final bool loadingSlot1;
+  final VoidCallback onEditSlot1;
+  final VoidCallback onEditSlot2;
+  final void Function(DormEnergyMemo memo) onOpenSlot;
+  final void Function(DormEnergyMemo memo) onOpenSlot2;
 
   @override
   Widget build(BuildContext context) {
@@ -162,103 +469,329 @@ class _CampusCard extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: Column(
         children: [
-          InkWell(
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 12, 16),
-              child: Row(
-                children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: accent.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(13),
-                    ),
-                    child: Icon(icon, color: accent, size: 23),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+            child: Row(
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: accent.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(11),
                   ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Text(
-                      title,
-                      style: TextStyle(
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.textPrimary(context),
-                      ),
-                    ),
-                  ),
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    color: AppColors.textSecondary(context),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          if (rooms.isNotEmpty) ...[
-            const Divider(height: 1),
-            for (final memo in rooms)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        memo.summary,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: AppColors.textSecondary(context),
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: '移除',
-                      icon: Icon(
-                        Icons.close_rounded,
-                        size: 18,
-                        color: AppColors.textSecondary(context),
-                      ),
-                      onPressed: () => onRemove(memo),
-                    ),
-                  ],
+                  child: Icon(icon, color: accent, size: 20),
                 ),
-              ),
-          ],
-          const Divider(height: 1),
-          InkWell(
-            onTap: onAdd,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.add_rounded, size: 18, color: accent),
-                  const SizedBox(width: 4),
-                  Text(
-                    '添加宿舍',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: accent,
-                    ),
+                const SizedBox(width: 12),
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary(context),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
+          _SlotRow(
+            label: '宿舍一',
+            slot: info.slot1,
+            loading: loadingSlot1,
+            systemHint: info.system,
+            onEdit: onEditSlot1,
+            onOpen: onOpenSlot,
+          ),
+          const Divider(height: 1, indent: 16, endIndent: 16),
+          _SlotRow(
+            label: '宿舍二',
+            slot: info.slot2,
+            loading: false,
+            systemHint: false,
+            onEdit: onEditSlot2,
+            onOpen: onOpenSlot2,
+          ),
+          const SizedBox(height: 6),
         ],
       ),
     );
   }
 }
 
+class _SlotRow extends StatelessWidget {
+  const _SlotRow({
+    required this.label,
+    required this.slot,
+    required this.loading,
+    required this.systemHint,
+    required this.onEdit,
+    required this.onOpen,
+  });
+
+  final String label;
+  final _ResolvedSlot slot;
+  final bool loading;
+  final bool systemHint;
+  final VoidCallback onEdit;
+  final void Function(DormEnergyMemo memo) onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final primary = AppColors.textPrimary(context);
+    final secondary = AppColors.textSecondary(context);
+    final accent = AppColors.accentDeep(context);
+    final memo = slot.memo;
+    String? line;
+    if (loading) {
+      line = '读取中…';
+    } else if (memo != null) {
+      line = memo.summary;
+    } else if (slot.pendingIdentity != null) {
+      line = '房间已不在已添加列表';
+    } else {
+      line = '未选择';
+    }
+    return InkWell(
+      onTap: memo == null ? null : () => onOpen(memo),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 4, 8),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        label,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: accent,
+                        ),
+                      ),
+                      if (systemHint) ...[
+                        const SizedBox(width: 6),
+                        Text(
+                          '系统绑定',
+                          style: TextStyle(fontSize: 11, color: secondary),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    line,
+                    style: TextStyle(fontSize: 13, color: primary),
+                  ),
+                ],
+              ),
+            ),
+            TextButton(
+              onPressed: onEdit,
+              child: const Text('编辑'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 已添加的宿舍列表：可移除。
+class _AddedRoomsCard extends StatelessWidget {
+  const _AddedRoomsCard({
+    required this.memos,
+    required this.picks,
+    required this.onRemove,
+  });
+
+  final List<DormEnergyMemo> memos;
+  final Set<String> picks;
+  final void Function(DormEnergyMemo memo) onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final primary = AppColors.textPrimary(context);
+    final secondary = AppColors.textSecondary(context);
+    final accent = AppColors.accentDeep(context);
+    return Material(
+      color: AppColors.card(context),
+      borderRadius: BorderRadius.circular(18),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+            child: Text(
+              '已添加的宿舍',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: primary,
+              ),
+            ),
+          ),
+          if (memos.isEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+              child: Text(
+                '还没有添加宿舍；点上方校区的「编辑」选一间。',
+                style: TextStyle(fontSize: 12.5, color: secondary),
+              ),
+            ),
+          for (final memo in memos)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      memo.summary,
+                      style: TextStyle(fontSize: 12.5, color: secondary),
+                    ),
+                  ),
+                  if (picks.contains(memo.roomIdentity))
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: Text(
+                        '个人页',
+                        style: TextStyle(fontSize: 11, color: accent),
+                      ),
+                    ),
+                  IconButton(
+                    tooltip: '移除',
+                    icon: Icon(
+                      Icons.close_rounded,
+                      size: 18,
+                      color: secondary,
+                    ),
+                    onPressed: () => onRemove(memo),
+                  ),
+                ],
+              ),
+            ),
+          const SizedBox(height: 6),
+        ],
+      ),
+    );
+  }
+}
+
+/// 个人页电费格显示哪几间：从已添加的宿舍里勾选最多两间。
+class _PersonalPicksPage extends StatefulWidget {
+  const _PersonalPicksPage();
+
+  @override
+  State<_PersonalPicksPage> createState() => _PersonalPicksPageState();
+}
+
+class _PersonalPicksPageState extends State<_PersonalPicksPage> {
+  late final SettingsRepository _settings = AppScope.of(
+    context,
+  ).settingsRepository;
+  late List<String> _picks;
+
+  @override
+  void initState() {
+    super.initState();
+    _picks = _settings.dormEnergyPersonalPicksSet
+        ? List<String>.of(_settings.dormEnergyPersonalPicks)
+        : [
+            for (final memo in _settings.dormEnergyMemos
+                .take(SettingsRepository.maxDormEnergyPersonalPicks))
+              memo.storageIdentity,
+          ];
+  }
+
+  void _toggle(DormEnergyMemo memo) {
+    final id = memo.storageIdentity;
+    setState(() {
+      if (_picks.contains(id)) {
+        _picks.remove(id);
+      } else {
+        if (_picks.length >= SettingsRepository.maxDormEnergyPersonalPicks) {
+          AppToast.show(
+            context,
+            '个人页最多显示 ${SettingsRepository.maxDormEnergyPersonalPicks} 间',
+          );
+          return;
+        }
+        _picks.add(id);
+      }
+    });
+    unawaited(_settings.setDormEnergyPersonalPicks(_picks));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final secondary = AppColors.textSecondary(context);
+    return ListenableBuilder(
+      listenable: _settings,
+      builder: (context, _) {
+        final memos = _settings.dormEnergyMemos;
+        return Scaffold(
+          appBar: AppBar(
+            title: const Text('个人页显示宿舍'),
+            backgroundColor: Colors.transparent,
+          ),
+          body: ListView(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              8,
+              16,
+              16 + bottomSafePadding(context),
+            ),
+            children: [
+              Text(
+                '在个人页显示选中的宿舍，最多 '
+                '${SettingsRepository.maxDormEnergyPersonalPicks} 间。',
+                style: TextStyle(fontSize: 12.5, color: secondary),
+              ),
+              const SizedBox(height: 10),
+              if (memos.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 24),
+                  child: Center(
+                    child: Text(
+                      '还没有添加宿舍',
+                      style: TextStyle(fontSize: 13, color: secondary),
+                    ),
+                  ),
+                ),
+              for (final memo in memos)
+                CheckboxListTile(
+                  value: _picks.contains(memo.storageIdentity),
+                  onChanged: (_) => _toggle(memo),
+                  title: Text(memo.roomLabel),
+                  subtitle: Text(
+                    memo.campus == DormEnergyCampus.nanjing ? '南京校区' : '江阴校区',
+                  ),
+                  controlAffinity: ListTileControlAffinity.leading,
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
 /// 南京校区：读「我的房间」的剩余电量。
 class NanjingDormEnergyPage extends StatefulWidget {
-  const NanjingDormEnergyPage({super.key, this.onSwitchCampus});
+  const NanjingDormEnergyPage({
+    super.key,
+    this.onSwitchCampus,
+    this.initialRoom,
+  });
 
   /// 直接进入本页时回到校区选择页的入口；为 null 时说明上一页就是校区选择页。
   final VoidCallback? onSwitchCampus;
+
+  /// 从电费总览的槽位进入：直接查询这间，不读一卡通「我的房间」。
+  final DormRoom? initialRoom;
 
   @override
   State<NanjingDormEnergyPage> createState() => _NanjingDormEnergyPageState();
@@ -299,7 +832,12 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
       _error = null;
     });
     try {
-      final boundRoom = await service.loadBoundRoom();
+      final DormRoom? boundRoom;
+      if (widget.initialRoom != null) {
+        boundRoom = widget.initialRoom;
+      } else {
+        boundRoom = await service.loadBoundRoom();
+      }
       if (!mounted) return;
       // 用户明确选择「暂不记住」时，服务端没有绑定；刷新仍应保留刚查的房间，
       // 不能因为 loadBoundRoom 返回 null 就清空页面。
@@ -392,6 +930,7 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
       unawaited(_rememberNanjingQuery());
       // 查到房间后立即写入摘要，个人页无需等到离开页面点「添加」才显示。
       unawaited(_rememberNanjingMemo(memo));
+      unawaited(_selectSlotFor(memo));
       setState(() => _pendingRemember = memo);
       // 是否记住留到离开页面时再问，避免刚看到余额就被弹窗打断。
     } on DormEnergyException catch (error) {
@@ -454,6 +993,7 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
       );
       await settings.upsertDormEnergyMemo(memo);
       unawaited(_rememberNanjingQuery());
+      unawaited(_selectSlotFor(memo));
       if (mounted) unawaited(AppScope.of(context).syncBackgroundSchedule());
       if (!mounted) return;
       _toast('已添加到个人页面');
@@ -468,7 +1008,22 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
     }
   }
 
-  /// 离开页面时询问是否记住；选「记住」才在一卡通平台绑定。
+  /// 把 [memo] 填入南京的槽位：宿舍一空着填宿舍一，否则填宿舍二。
+  ///
+  /// 槽位只是本地「默认查询显示哪间」的选择，不改一卡通系统绑定。
+  Future<void> _selectSlotFor(DormEnergyMemo memo) async {
+    final settings = AppScope.of(context).settingsRepository;
+    final slots = settings.dormEnergySlots;
+    final id = memo.storageIdentity;
+    final campus = slots.nanjing;
+    if (campus.slot1 == id || campus.slot2 == id) return;
+    final next = campus.slot1 == null
+        ? campus.copyWith(slot1: () => id)
+        : campus.copyWith(slot2: () => id);
+    await settings.setDormEnergySlots(slots.withCampus(DormEnergyCampus.nanjing, next));
+  }
+
+  /// 离开页面时询问是否记住；选「记住」才记进已添加列表。
   Future<void> _handleLeave({bool switchCampus = false}) async {
     if (_handlingLeave) return;
     final memo = _pendingRemember;
@@ -486,18 +1041,15 @@ class _NanjingDormEnergyPageState extends State<NanjingDormEnergyPage> {
         if (service == null) return;
         setState(() => _busy = true);
         try {
-          await service.bindRoom(room);
+          // 只更新本地已添加列表与槽位选择；不改一卡通系统绑定。
           if (!mounted) return;
           await AppScope.of(context).settingsRepository
               .upsertDormEnergyMemo(memo);
           if (!mounted) return;
-          setState(() => _remembered = true);
+          await _selectSlotFor(memo);
+          if (!mounted) return;
           unawaited(AppScope.of(context).syncBackgroundSchedule());
           _toast('已添加到个人页面');
-        } on DormEnergyException catch (error) {
-          if (!mounted) return;
-          _toast(error.message);
-          return;
         } catch (error) {
           if (!mounted) return;
           _toast('添加失败：$error');

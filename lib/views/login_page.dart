@@ -1713,9 +1713,28 @@ class _PersonalDataSectionState extends State<_PersonalDataSection> {
   List<DormEnergyMemo> _dormMemos = const [];
   SettingsRepository? _settings;
 
+  /// 个人页只显示用户选中的（最多两间）宿舍，来自已添加列表。
+  /// 从没设置过（老用户升级）时默认显示已添加的前两间，不让个人页突然空白。
+  static List<DormEnergyMemo> _pickedDormMemos(SettingsRepository settings) {
+    if (settings.dormEnergyPersonalPicksSet) {
+      return DormEnergyMemo.selectedForPersonal(
+        settings.dormEnergyMemos,
+        settings.dormEnergyPersonalPicks,
+        maxPicks: SettingsRepository.maxDormEnergyPersonalPicks,
+      );
+    }
+    return DormEnergyMemo.effectiveForPersonal(
+      settings.dormEnergyMemos,
+      settings.dormEnergyPersonalPicks,
+      maxPicks: SettingsRepository.maxDormEnergyPersonalPicks,
+    );
+  }
+
   void _onSettingsChanged() {
     if (!mounted) return;
-    final memos = _settings?.dormEnergyMemos ?? const [];
+    final settings = _settings;
+    if (settings == null) return;
+    final memos = _pickedDormMemos(settings);
     if (_sameMemos(memos, _dormMemos)) return;
     setState(() => _dormMemos = memos);
   }
@@ -1782,7 +1801,7 @@ class _PersonalDataSectionState extends State<_PersonalDataSection> {
     final dependencies = AppScope.of(context);
     if (_dormMemos.isEmpty) {
       setState(() {
-        _dormMemos = dependencies.settingsRepository.dormEnergyMemos;
+        _dormMemos = _pickedDormMemos(dependencies.settingsRepository);
       });
     }
     try {
@@ -1792,7 +1811,7 @@ class _PersonalDataSectionState extends State<_PersonalDataSection> {
     }
     if (!mounted) return;
     setState(() {
-      _dormMemos = dependencies.settingsRepository.dormEnergyMemos;
+      _dormMemos = _pickedDormMemos(dependencies.settingsRepository);
     });
   }
 

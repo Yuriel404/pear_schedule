@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:njust_schedule/data/agenda_database.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -8,6 +10,7 @@ import 'package:njust_schedule/models/dorm_energy_memo.dart';
 import 'package:njust_schedule/repositories/feature_guide_store.dart';
 import 'package:njust_schedule/services/preferences_service.dart';
 import 'package:njust_schedule/views/apps_page.dart';
+import 'package:njust_schedule/widgets/exam_score_carousel.dart';
 
 /// 内存版存档，与 `test/repositories/settings_repository_test.dart` 里的同款。
 class _MemoryStorage implements PreferencesService {
@@ -326,6 +329,105 @@ void main() {
     await tester.tap(find.text('编辑'));
     await tester.pumpAndSettle();
     expect(find.text('侧边栏应用'), findsNothing);
+    await _flushWidgetSync(tester);
+  });
+
+  testWidgets('主题切换后应用页面仍正常显示', (tester) async {
+    final dependencies = await pumpApps(tester);
+
+    final settings = dependencies.settingsRepository;
+    await settings.setThemeMode('dark');
+    await tester.pumpAndSettle();
+    expect(find.text('应用中心'), findsOneWidget);
+    expect(settings.themeMode, 'dark');
+
+    await settings.setThemeMode('light');
+    await tester.pumpAndSettle();
+    expect(find.text('应用中心'), findsOneWidget);
+    expect(settings.themeMode, 'light');
+    await _flushWidgetSync(tester);
+  });
+
+  testWidgets('提醒条显示后切换浅色/深色主题不消失', (tester) async {
+    tester.view.physicalSize = const Size(390, 844) * 3;
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    final storage = _MemoryStorage();
+    // 预置“已读考试”轮播档案：模拟用户此前已看过提醒，再次主动显示。
+    final examKey = [
+      'C001',
+      '高等数学',
+      '2099-01-10 09:00~11:00',
+      'A101',
+    ].join('|');
+    await storage.setString(
+      'last_login_student_id',
+      'S1',
+    );
+    await storage.setString(
+      'exam_alert_carousel_exam_keys',
+      '{"S1":["$examKey"]}',
+    );
+    final examJson = {
+      'semester': '2025-2026-1',
+      'courseCode': 'C001',
+      'courseName': '高等数学',
+      'examTime': '2099-01-10 09:00~11:00',
+      'examRoom': 'A101',
+      'seatNumber': '12',
+    };
+    await storage.setString(
+      'exam_entries',
+      jsonEncode([examJson]),
+    );
+
+    final dependencies = AppDependencies(
+      storage: storage,
+      agendaDatabase: AgendaDatabase(NativeDatabase.memory()),
+    );
+    addTearDown(dependencies.dispose);
+    await dependencies.settingsRepository.restore();
+    await dependencies.settingsRepository.acceptCurrentPolicy(
+      dataCollection: false,
+    );
+    await dependencies.settingsRepository.setExamScoreCarouselDismissed(true);
+    for (final feature in FeatureGuideStore.features) {
+      await dependencies.featureGuides.markSeen(feature.key);
+    }
+    // 标记登录态：应用页轮播只在已登录时加载；并从存档恢复账号与考试数据。
+    await dependencies.account.restore();
+    dependencies.account.markSessionRestored();
+    await dependencies.examsRepository.restore();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AppScope(dependencies: dependencies, child: const AppsPage()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+
+    // 打开提醒面板，主动“显示提醒条”。
+    await tester.tap(find.byTooltip('考试与成绩提醒'));
+    await tester.pumpAndSettle();
+    expect(find.text('显示提醒条'), findsOneWidget);
+    await tester.tap(find.text('显示提醒条'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ExamScoreCarousel), findsOneWidget);
+
+    // 切到深色：提醒条必须仍然显示，不能因为主题重建被收起来。
+    await dependencies.settingsRepository.setThemeMode('dark');
+    await tester.pumpAndSettle();
+    expect(find.byType(ExamScoreCarousel), findsOneWidget);
+
+    // 再切回浅色：同样保留。
+    await dependencies.settingsRepository.setThemeMode('light');
+    await tester.pumpAndSettle();
+    expect(find.byType(ExamScoreCarousel), findsOneWidget);
     await _flushWidgetSync(tester);
   });
 }

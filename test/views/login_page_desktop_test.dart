@@ -292,7 +292,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('个人页电费格列出多间宿舍，桌面端显示全部行', (tester) async {
+  testWidgets('个人页电费格只列出已选中的宿舍', (tester) async {
     await pumpLogin(
       tester,
       size: const Size(390, 844),
@@ -301,6 +301,8 @@ void main() {
         'dorm_energy_memos':
             '[{"campus":"jiangyin","room":"10舍103","balance":80.91,"key":"10103"},'
             '{"campus":"nanjing","room":"27舍1307客厅","balance":40.54,"key":"0&南京理工大学|270&27舍 孝陵卫校区|013&第13层|3175&1307客厅"}]',
+        'dorm_energy_personal_picks':
+            '["jiangyin:10103","nanjing:0&南京理工大学|270&27舍 孝陵卫校区|013&第13层|3175&1307客厅"]',
       },
     );
 

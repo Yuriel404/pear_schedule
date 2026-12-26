@@ -157,8 +157,7 @@ class DormEnergyMemo {
   static List<DormEnergyMemo> upsert(
     List<DormEnergyMemo> current,
     DormEnergyMemo memo,
-  ) {
-    final next = List<DormEnergyMemo>.of(current);
+  ) {    final next = List<DormEnergyMemo>.of(current);
     final index = next.indexWhere(
       (item) => item.roomIdentity == memo.roomIdentity,
     );
@@ -168,6 +167,50 @@ class DormEnergyMemo {
       next.add(memo);
     }
     return next;
+  }
+
+  /// 从已添加列表中按 [picks] 选中顺序挑出「个人页显示」的宿舍，最多 [maxPicks] 间。
+  ///
+  /// [pickIds] 是 [storageIdentity] 或 [roomIdentity]（兼容旧数据）。
+  /// 选中的条目已被移出已添加列表时跳过。列表为空（老版本没这个设置）时返回空，
+  /// 个人页按 [empty] 显示「未设置」；升级后用户需要去电费页选一次。
+  static List<DormEnergyMemo> selectedForPersonal(
+    List<DormEnergyMemo> added,
+    List<String> pickIds, {
+    int maxPicks = 2,
+  }) {
+    if (added.isEmpty || pickIds.isEmpty) return const [];
+    final result = <DormEnergyMemo>[];
+    final seen = <String>{};
+    for (final id in pickIds) {
+      DormEnergyMemo? match;
+      for (final memo in added) {
+        if (memo.storageIdentity == id || memo.roomIdentity == id) {
+          match = memo;
+          break;
+        }
+      }
+      if (match == null) continue;
+      if (!seen.add(match.roomIdentity)) continue;
+      result.add(match);
+      if (result.length >= maxPicks) break;
+    }
+    return result;
+  }
+
+  /// 个人页实际显示的宿舍：用户选过就按选择；从没选过（老版本升级上来）
+  /// 就默认显示已添加列表的前两间，避免升级后个人页突然空白。
+  static List<DormEnergyMemo> effectiveForPersonal(
+    List<DormEnergyMemo> added,
+    List<String> pickIds, {
+    int maxPicks = 2,
+  }) {
+    if (added.isEmpty) return const [];
+    if (pickIds.isNotEmpty) {
+      final picked = selectedForPersonal(added, pickIds, maxPicks: maxPicks);
+      if (picked.isNotEmpty) return picked;
+    }
+    return added.take(maxPicks).toList(growable: false);
   }
 
   /// 南京房间的摘要标识：四级服务端完整值按 `|` 拼接。

@@ -39,6 +39,8 @@ class JiangyinDormEnergyPage extends StatefulWidget {
     super.key,
     this.onSwitchCampus,
     this.startAdding = false,
+    this.pickOnly = false,
+    this.initialRoomNo,
   });
 
   /// 直接进入本页时回到校区选择页的入口；为 null 时说明上一页就是校区选择页。
@@ -46,6 +48,13 @@ class JiangyinDormEnergyPage extends StatefulWidget {
 
   /// 从校区卡的「添加宿舍」进来：不进详情，直接停在输入态。
   final bool startAdding;
+
+  /// 只做「选一间宿舍」：输入并校验通过后把 [JiangyinRoom] 返回上一页，不进入详情、
+  /// 不写已添加列表、不弹「添加到个人页面」。供电费总览的编辑槽位复用。
+  final bool pickOnly;
+
+  /// 从电费总览的槽位进入：直接查看这间宿舍。
+  final String? initialRoomNo;
 
   @override
   State<JiangyinDormEnergyPage> createState() => _JiangyinDormEnergyPageState();
@@ -130,8 +139,11 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
   }
 
   Future<void> _bootstrap() async {
-    if (widget.startAdding) return;
-    final saved = _settings.jiangyinDormRoom;
+    if (widget.startAdding || widget.pickOnly) return;
+    final initial = widget.initialRoomNo?.trim();
+    final saved = (initial != null && initial.isNotEmpty)
+        ? initial
+        : _settings.jiangyinDormRoom;
     if (saved == null) return;
     setState(() => _roomNo = saved);
     await _loadAll();
@@ -373,6 +385,14 @@ class _JiangyinDormEnergyPageState extends State<JiangyinDormEnergyPage> {
       final token = await _service.login(roomNo);
       final room = await _service.fetchRoom(token, roomNo);
       if (!mounted) return;
+      if (widget.pickOnly) {
+        setState(() {
+          _roomNo = roomNo;
+          _binding = false;
+        });
+        Navigator.of(context).pop(room);
+        return;
+      }
       setState(() {
         _roomNo = roomNo;
         _token = token;

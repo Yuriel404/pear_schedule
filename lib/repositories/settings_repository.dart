@@ -9,6 +9,7 @@ import '../models/schedule_row_height_mode.dart';
 import '../models/schedule_break_band.dart';
 import '../models/nav_bar_style.dart';
 import '../models/dorm_energy_memo.dart';
+import '../models/dorm_energy_slots.dart';
 import '../models/app_center_layout.dart';
 import '../services/preferences_service.dart';
 import '../services/credential_obfuscation.dart';
@@ -88,6 +89,18 @@ abstract class SettingsRepository extends Repository {
   /// 每项形如 `{"campus":"nanjing","room":"27舍1307-C","balance":447.12,"key":"..."}`。
   /// 后台 isolate 不经过仓库实例，直接按这个键读写。
   static const String dormEnergyMemosStorageKey = 'dorm_energy_memos';
+
+  /// 个人页电费格显示哪几间的存储键：JSON 数组，存 [DormEnergyMemo.storageIdentity]，
+  /// 最多 [maxDormEnergyPersonalPicks] 项。空表示没指定（跟随列表前两间？不，
+  /// 空表示没有选择，个人页显示「未设置」）。
+  static const String dormEnergyPersonalPicksStorageKey =
+      'dorm_energy_personal_picks';
+
+  /// 个人页电费格最多显示几间宿舍。
+  static const int maxDormEnergyPersonalPicks = 2;
+
+  /// 电费页每个校区「宿舍一 / 宿舍二」两个槽位的存储键。
+  static const String dormEnergySlotsStorageKey = 'dorm_energy_slots';
 
   /// 江阴宿舍号的存储键；同上。
   static const String jiangyinDormRoomStorageKey = 'jiangyin_dorm_room';
@@ -613,8 +626,19 @@ abstract class SettingsRepository extends Repository {
   /// 添加或更新一条宿舍摘要（按 [DormEnergyMemo.identity] 去重）。
   Future<void> upsertDormEnergyMemo(DormEnergyMemo memo);
 
-  /// 从个人页移除一条宿舍摘要；[identity] 为 [DormEnergyMemo.identity]。
+  /// 从已添加列表中移除一条宿舍摘要；[identity] 为 [DormEnergyMemo.storageIdentity]。
   Future<void> removeDormEnergyMemo(String identity);
+
+  /// 个人页电费格显示哪几间：`DormEnergyMemo.storageIdentity` 列表，最多两间。
+  List<String> get dormEnergyPersonalPicks;
+
+  /// 用户是否显式设置过个人页显示哪几间（用于把「从没设置」与「清空」分开）。
+  bool get dormEnergyPersonalPicksSet;
+  Future<void> setDormEnergyPersonalPicks(List<String> picks);
+
+  /// 电费页两个校区的「宿舍一 / 宿舍二」槽位选择。
+  DormEnergySlots get dormEnergySlots;
+  Future<void> setDormEnergySlots(DormEnergySlots slots);
 
   /// 南京校区是否成功查询过至少一次宿舍电费。
   bool get nanjingDormKnown;
@@ -986,6 +1010,15 @@ class LocalSettingsRepository extends SettingsRepository {
   /// 宿舍电费摘要列表；同时决定应用中心是否直接进校区页。
   List<DormEnergyMemo> _dormEnergyMemos = const [];
 
+  /// 个人页电费格显示哪几间（storageIdentity 列表，最多两间）。
+  List<String> _dormEnergyPersonalPicks = const [];
+
+  /// 用户是否显式设置过 picks（区分「从没设置」和「清空为 0 间」）。
+  bool _dormEnergyPersonalPicksSet = false;
+
+  /// 电费页两个校区的「宿舍一 / 宿舍二」槽位。
+  DormEnergySlots _dormEnergySlots = const DormEnergySlots();
+
   /// 南京校区是否成功查询过至少一次宿舍电费。
   bool _nanjingDormKnown = false;
   @override
@@ -1020,6 +1053,14 @@ class LocalSettingsRepository extends SettingsRepository {
           prefs.getString(_dormEnergyMemoKey),
         ) ??
         const [];
+    _dormEnergyPersonalPicks = _decodeDormEnergyPicks(
+      prefs.getString(_dormEnergyPersonalPicksKey),
+    );
+    _dormEnergyPersonalPicksSet =
+        prefs.getString(_dormEnergyPersonalPicksKey) != null;
+    _dormEnergySlots = DormEnergySlots.fromJsonString(
+      prefs.getString(_dormEnergySlotsKey),
+    );
     _nanjingDormKnown = prefs.getBool(_nanjingDormKnownKey) ?? false;
     _showSyncReadyNotice = prefs.getBool(_showSyncReadyNoticeKey) ?? true;
     _showSemesterDateMissingNotice =
@@ -2730,8 +2771,90 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _dormEnergyMemoKey = SettingsRepository.dormEnergyMemoStorageKey;
   static const _dormEnergyMemosKey =
       SettingsRepository.dormEnergyMemosStorageKey;
+  static const _dormEnergyPersonalPicksKey =
+      SettingsRepository.dormEnergyPersonalPicksStorageKey;
+  static const _dormEnergySlotsKey =
+      SettingsRepository.dormEnergySlotsStorageKey;
   static const _nanjingDormKnownKey =
       SettingsRepository.nanjingDormKnownStorageKey;
+
+  /// 解个人页显示选择：只保留去重后的前两间；坏数据当作空。
+  static List<String> _decodeDormEnergyPicks(String? raw) {
+    final text = raw?.trim() ?? '';
+    if (text.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(text);
+      if (decoded is! List) return const [];
+      final picks = <String>[];
+      for (final item in decoded) {
+        final value = item?.toString().trim() ?? '';
+        if (value.isEmpty) continue;
+        if (picks.contains(value)) continue;
+        picks.add(value);
+        if (picks.length >= SettingsRepository.maxDormEnergyPersonalPicks) {
+          break;
+        }
+      }
+      return List<String>.unmodifiable(picks);
+    } on FormatException {
+      return const [];
+    }
+  }
+
+  @override
+  List<String> get dormEnergyPersonalPicks => _dormEnergyPersonalPicks;
+
+  @override
+  bool get dormEnergyPersonalPicksSet => _dormEnergyPersonalPicksSet;
+
+  @override
+  DormEnergySlots get dormEnergySlots => _dormEnergySlots;
+
+  @override
+  Future<void> setDormEnergySlots(DormEnergySlots slots) async {
+    if (slots.encode() == _dormEnergySlots.encode()) return;
+    final prefs = await _storage.open();
+    final encoded = slots.encode();
+    final saved = slots.isEmpty
+        ? await prefs.remove(_dormEnergySlotsKey)
+        : await prefs.setString(_dormEnergySlotsKey, encoded);
+    if (!saved) throw StateError('电费宿舍选择保存失败');
+    _dormEnergySlots = slots;
+    notifyListeners();
+  }
+
+  @override
+  Future<void> setDormEnergyPersonalPicks(List<String> picks) async {
+    final next = <String>[];
+    for (final item in picks) {
+      final value = item.trim();
+      if (value.isEmpty || next.contains(value)) continue;
+      next.add(value);
+      if (next.length >= SettingsRepository.maxDormEnergyPersonalPicks) break;
+    }
+    if (_sameList(_dormEnergyPersonalPicks, next) &&
+        _dormEnergyPersonalPicksSet) {
+      return;
+    }
+    final prefs = await _storage.open();
+    // 空列表也要写入 `[]`：保留「用户显式清空所有显示」与「从没设置过」的区别。
+    final saved = await prefs.setString(
+      _dormEnergyPersonalPicksKey,
+      jsonEncode(next),
+    );
+    if (!saved) throw StateError('个人页电费显示设置保存失败');
+    _dormEnergyPersonalPicks = List<String>.unmodifiable(next);
+    _dormEnergyPersonalPicksSet = true;
+    notifyListeners();
+  }
+
+  static bool _sameList(List<String> a, List<String> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
 
   @override
   String? get jiangyinDormRoom => _jiangyinDormRoom;
@@ -2791,11 +2914,29 @@ class LocalSettingsRepository extends SettingsRepository {
       setDormEnergyMemos(DormEnergyMemo.upsert(_dormEnergyMemos, memo));
 
   @override
-  Future<void> removeDormEnergyMemo(String identity) => setDormEnergyMemos([
-    for (final memo in _dormEnergyMemos)
-      if (memo.storageIdentity != identity && memo.roomIdentity != identity)
-        memo,
-  ]);
+  Future<void> removeDormEnergyMemo(String identity) async {
+    final removed = <DormEnergyMemo>[
+      for (final memo in _dormEnergyMemos)
+        if (memo.storageIdentity == identity || memo.roomIdentity == identity)
+          memo,
+    ];
+    await setDormEnergyMemos([
+      for (final memo in _dormEnergyMemos)
+        if (memo.storageIdentity != identity && memo.roomIdentity != identity)
+          memo,
+    ]);
+    if (removed.isEmpty || _dormEnergyPersonalPicks.isEmpty) return;
+    final removedIds = {
+      for (final memo in removed) ...[memo.storageIdentity, memo.roomIdentity],
+    };
+    final next = [
+      for (final pick in _dormEnergyPersonalPicks)
+        if (!removedIds.contains(pick)) pick,
+    ];
+    if (next.length != _dormEnergyPersonalPicks.length) {
+      await setDormEnergyPersonalPicks(next);
+    }
+  }
 
   @override
   Future<void> reloadDormEnergyMemo() async {
@@ -2808,12 +2949,25 @@ class LocalSettingsRepository extends SettingsRepository {
           prefs.getString(_dormEnergyMemoKey),
         ) ??
         const <DormEnergyMemo>[];
+    final nextPicksRaw = prefs.getString(_dormEnergyPersonalPicksKey);
+    final nextPicks = _decodeDormEnergyPicks(nextPicksRaw);
+    final nextPicksSet = nextPicksRaw != null;
+    final nextSlots = DormEnergySlots.fromJsonString(
+      prefs.getString(_dormEnergySlotsKey),
+    );
     final nextEncoded = next.isEmpty ? '' : DormEnergyMemo.encodeList(next);
     final currentEncoded = _dormEnergyMemos.isEmpty
         ? ''
         : DormEnergyMemo.encodeList(_dormEnergyMemos);
-    if (nextEncoded == currentEncoded) return;
+    final picksChanged =
+        !_sameList(nextPicks, _dormEnergyPersonalPicks) ||
+        nextPicksSet != _dormEnergyPersonalPicksSet;
+    final slotsChanged = nextSlots.encode() != _dormEnergySlots.encode();
+    if (nextEncoded == currentEncoded && !picksChanged && !slotsChanged) return;
     _dormEnergyMemos = List<DormEnergyMemo>.unmodifiable(next);
+    _dormEnergyPersonalPicks = List<String>.unmodifiable(nextPicks);
+    _dormEnergyPersonalPicksSet = nextPicksSet;
+    _dormEnergySlots = nextSlots;
     notifyListeners();
   }
 }

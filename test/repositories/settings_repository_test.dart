@@ -7,6 +7,7 @@ import 'package:njust_schedule/models/app_center_layout.dart';
 import 'package:njust_schedule/models/background_image_transform.dart';
 import 'package:njust_schedule/models/course_color_override.dart';
 import 'package:njust_schedule/models/dorm_energy_memo.dart';
+import 'package:njust_schedule/models/dorm_energy_slots.dart';
 import 'package:njust_schedule/repositories/settings_repository.dart';
 import 'package:njust_schedule/services/image_picker_service.dart';
 import 'package:njust_schedule/services/preferences_service.dart';
@@ -938,6 +939,87 @@ void main() {
     );
     await settings.reloadDormEnergyMemo();
     expect(settings.dormEnergyMemos.single.balance, 500);
+  });
+
+  test('个人页显示选择：最多两间、去重，持久化并随移除清理', () async {
+    final storage = _MemoryStorage();
+    final settings = LocalSettingsRepository(storage, ImagePickerService());
+    await settings.restore();
+    expect(settings.dormEnergyPersonalPicks, isEmpty);
+
+    await settings.setDormEnergyMemos(const [
+      DormEnergyMemo(
+        campus: DormEnergyCampus.jiangyin,
+        roomLabel: '06舍601',
+        balance: 285.0,
+        key: '06601',
+      ),
+      DormEnergyMemo(
+        campus: DormEnergyCampus.jiangyin,
+        roomLabel: '06舍602',
+        balance: 65.28,
+        key: '06602',
+      ),
+      DormEnergyMemo(
+        campus: DormEnergyCampus.jiangyin,
+        roomLabel: '06舍603',
+        balance: 81.76,
+        key: '06603',
+      ),
+    ]);
+    await settings.setDormEnergyPersonalPicks(const [
+      'jiangyin:06601',
+      'jiangyin:06601',
+      'jiangyin:06602',
+      'jiangyin:06603',
+    ]);
+    expect(settings.dormEnergyPersonalPicks,
+        ['jiangyin:06601', 'jiangyin:06602']);
+
+    final restored = LocalSettingsRepository(storage, ImagePickerService());
+    await restored.restore();
+    expect(restored.dormEnergyPersonalPicks.length, 2);
+
+    await restored.removeDormEnergyMemo('jiangyin:06601');
+    expect(restored.dormEnergyPersonalPicks, ['jiangyin:06602']);
+  });
+
+  test('picks 显式清空后保持为空（与从没设置区分）', () async {
+    final storage = _MemoryStorage();
+    final settings = LocalSettingsRepository(storage, ImagePickerService());
+    await settings.restore();
+    expect(settings.dormEnergyPersonalPicksSet, isFalse);
+    await settings.setDormEnergyPersonalPicks(const []);
+    expect(settings.dormEnergyPersonalPicksSet, isTrue);
+    expect(settings.dormEnergyPersonalPicks, isEmpty);
+    final restored = LocalSettingsRepository(storage, ImagePickerService());
+    await restored.restore();
+    expect(restored.dormEnergyPersonalPicksSet, isTrue);
+    expect(restored.dormEnergyPersonalPicks, isEmpty);
+  });
+
+  test('电费页槽位可持久化、可清空', () async {
+    final storage = _MemoryStorage();
+    final settings = LocalSettingsRepository(storage, ImagePickerService());
+    await settings.restore();
+    expect(settings.dormEnergySlots.isEmpty, isTrue);
+
+    await settings.setDormEnergySlots(
+      const DormEnergySlots(
+        nanjing: DormEnergyCampusSlots(slot1: 'nanjing:key1'),
+        jiangyin: DormEnergyCampusSlots(
+          slot1: 'jiangyin:06601',
+          slot2: 'jiangyin:06602',
+        ),
+      ),
+    );
+    final restored = LocalSettingsRepository(storage, ImagePickerService());
+    await restored.restore();
+    expect(restored.dormEnergySlots.nanjing.slot1, 'nanjing:key1');
+    expect(restored.dormEnergySlots.jiangyin.slot2, 'jiangyin:06602');
+
+    await restored.setDormEnergySlots(const DormEnergySlots());
+    expect(restored.dormEnergySlots.isEmpty, isTrue);
   });
 
   test('南京宿舍成功查询标记可持久化与清除', () async {
