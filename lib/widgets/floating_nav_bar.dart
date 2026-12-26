@@ -92,6 +92,14 @@ class FloatingNavBarItem {
   final String label;
 }
 
+/// 可被首次引导高亮的导航项：`key` 挂在单个 tab 的内容上，供
+/// `FeatureGuideOverlay` 定位矩形。
+class FloatingNavBarItemKeys {
+  const FloatingNavBarItemKeys(this.keys);
+
+  final List<GlobalKey> keys;
+}
+
 /// 悬浮在页面内容上方的胶囊导航条。
 ///
 /// 不用 [BottomNavigationBar]：它自带 Material 背景与矩形裁剪，套上圆角后
@@ -104,6 +112,7 @@ class FloatingNavBar extends StatelessWidget {
     required this.onTap,
     required this.items,
     this.docked = false,
+    this.itemKeys = const <GlobalKey>[],
   });
 
   final int currentIndex;
@@ -112,6 +121,9 @@ class FloatingNavBar extends StatelessWidget {
 
   /// 贴在屏幕底部的一条（无圆角、无投影、横贯整宽）。
   final bool docked;
+
+  /// 与 [items] 等长的引导定位键；为空时不附加 key。
+  final List<GlobalKey> itemKeys;
 
   @override
   Widget build(BuildContext context) {
@@ -124,6 +136,7 @@ class FloatingNavBar extends StatelessWidget {
             item: items[i],
             selected: i == currentIndex,
             onTap: () => onTap(i),
+            targetKey: i < itemKeys.length ? itemKeys[i] : null,
           ),
       ],
     );
@@ -209,6 +222,7 @@ class FloatingNavBarSlot extends StatelessWidget {
     required this.onTap,
     required this.items,
     this.docked = false,
+    this.itemKeys = const <GlobalKey>[],
   });
 
   final int currentIndex;
@@ -217,6 +231,9 @@ class FloatingNavBarSlot extends StatelessWidget {
 
   /// 贴底一条：横贯整宽、不留给四周的间距，背景铺到系统导航栏。
   final bool docked;
+
+  /// 与 [items] 等长的引导定位键。
+  final List<GlobalKey> itemKeys;
 
   @override
   Widget build(BuildContext context) {
@@ -236,6 +253,7 @@ class FloatingNavBarSlot extends StatelessWidget {
                   onTap: onTap,
                   items: items,
                   docked: true,
+                  itemKeys: itemKeys,
                 ),
               ),
             ),
@@ -259,6 +277,7 @@ class FloatingNavBarSlot extends StatelessWidget {
                     currentIndex: currentIndex,
                     onTap: onTap,
                     items: items,
+                    itemKeys: itemKeys,
                   ),
                 ),
               ),
@@ -285,11 +304,15 @@ class _NavItem extends StatefulWidget {
     required this.item,
     required this.selected,
     required this.onTap,
+    this.targetKey,
   });
 
   final FloatingNavBarItem item;
   final bool selected;
   final VoidCallback onTap;
+
+  /// 引导定位键：挂在本项可点击区域的外层。
+  final GlobalKey? targetKey;
 
   @override
   State<_NavItem> createState() => _NavItemState();
@@ -310,7 +333,8 @@ class _NavItemState extends State<_NavItem> {
     final color = selected
         ? AppColors.navSelected(context)
         : AppColors.textSecondary(context);
-    return Expanded(
+    final targetKey = widget.targetKey;
+    final Widget content = Expanded(
       child: PressScale(
         onTap: widget.onTap,
         haptic: true,
@@ -386,5 +410,8 @@ class _NavItemState extends State<_NavItem> {
         ),
       ),
     );
+    return targetKey == null
+        ? content
+        : KeyedSubtree(key: targetKey, child: content);
   }
 }

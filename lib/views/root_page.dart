@@ -16,6 +16,7 @@ import '../app/window_size.dart';
 import '../models/course_block_data.dart';
 import '../models/exam_entry.dart';
 import '../models/score_entry.dart';
+import '../repositories/feature_guide_store.dart';
 import '../viewmodels/notice_view_model.dart';
 import '../viewmodels/root_view_model.dart';
 import '../viewmodels/schedule_view_model.dart';
@@ -29,6 +30,7 @@ import '../widgets/desktop/desktop_rail.dart';
 import '../widgets/desktop/desktop_shortcuts_dialog.dart';
 import '../widgets/desktop/sidebar_app_picker.dart';
 import '../widgets/exam_score_alert_dialog.dart';
+import '../widgets/feature_guide_overlay.dart';
 import '../widgets/floating_nav_bar.dart';
 import '../widgets/notice_dialog.dart';
 import '../widgets/semester_start_date_sync.dart';
@@ -146,6 +148,17 @@ class _RootPageState extends State<RootPage> with WidgetsBindingObserver {
   /// 记录上次点击底部「课表」的时间，用于检测双击回到当前周。
   DateTime? _lastScheduleTap;
 
+  /// 首次引导：双击底部「课表」回到本周。只给手机底部导航形态用。
+  bool _showScheduleNavGuide = false;
+  bool _scheduleNavGuideChecked = false;
+
+  /// 底部导航各项的引导定位键（与 `_rootNavItems` 下标一致）。
+  final List<GlobalKey> _rootNavItemKeys = [
+    GlobalKey(),
+    GlobalKey(),
+    GlobalKey(),
+  ];
+
   /// 「个人」连点计数与上一次点击时间：隐藏入口用，超过 [_tapWindow] 重新计数。
   int _personalTapCount = 0;
   DateTime? _lastPersonalTap;
@@ -197,6 +210,8 @@ class _RootPageState extends State<RootPage> with WidgetsBindingObserver {
       // 云端校历都属于「用了才需要」的能力，在用户做出选择前拉取既没必要，
       // 也不合规。同意之后由 [_maybeStartRemotePrompts] 补上这一次。
       _maybeStartRemotePrompts();
+      // 已同意协议后不再回启动拦截页，补一次首次进入课表 tab 的引导检查。
+      unawaited(_maybeShowScheduleNavGuide());
       // 本地缓存也先过一遍：此时只为建立「已读基线」，不会弹任何东西。
       unawaited(_checkDataAlerts());
       // App 是被通知拉起来的：直接进对应页面。
@@ -539,6 +554,8 @@ class _RootPageState extends State<RootPage> with WidgetsBindingObserver {
     _maybeShowPolicyDialog();
     // 启动检查完成 / 刚同意协议，都可能让「可以拉远端内容」从假变真。
     _maybeStartRemotePrompts();
+    // 冷启动停在课表 tab 时补一次双击回本周引导；已展示过或无课表 tab 时内部跳过。
+    unawaited(_maybeShowScheduleNavGuide());
     // 状态变化（例如刚同意协议）后，若已经拿到待展示内容就补一次弹窗。
     unawaited(_presentPendingPrompt());
     // 刚登录成功时考试 / 成绩可能已经在仓库里了，但仓库自身的通知早于本页
@@ -818,6 +835,8 @@ class _RootPageState extends State<RootPage> with WidgetsBindingObserver {
       }
       // 同意之后才去拉更新与公告：应用还用不了的时候不该弹窗打扰。
       _maybeStartRemotePrompts();
+      // 刚同意协议后可能正停在课表 tab，补一次双击回本周引导检查。
+      unawaited(_maybeShowScheduleNavGuide());
     });
   }
 
@@ -1390,6 +1409,7 @@ class _RootPageState extends State<RootPage> with WidgetsBindingObserver {
           currentIndex: desktop ? _desktopIndex : viewModel.currentIndex,
           onTap: desktop ? _handleDesktopModuleTap : _handleNavTap,
           items: desktop ? _desktopNavItems : _rootNavItems,
+          navItemKeys: desktop ? const <GlobalKey>[] : _rootNavItemKeys,
           pinnedItems: pinnedItems,
           onPinnedTap: desktop
               ? (index) {
@@ -1431,7 +1451,24 @@ class _RootPageState extends State<RootPage> with WidgetsBindingObserver {
           ],
           child: desktop
               ? _buildDesktopPageStack(context)
-              : _buildPageStack(context),
+              : Stack(
+                  children: [
+                    Positioned.fill(child: _buildPageStack(context)),
+                    if (_showScheduleNavGuide && !desktop)
+                      Positioned.fill(
+                        child: FeatureGuideOverlay(
+                          steps: [
+                            FeatureGuideStep(
+                              targetKey: _rootNavItemKeys[1],
+                              title: '双击课表回本周',
+                              description: '双击底部「课表」即可回到本周。',
+                            ),
+                          ],
+                          onFinished: () => unawaited(_finishScheduleNavGuide()),
+                        ),
+                      ),
+                  ],
+                ),
         );
       },
     );
@@ -1544,10 +1581,44 @@ class _RootPageState extends State<RootPage> with WidgetsBindingObserver {
     );
   }
 
+  /// 首次进入课表 tab 时展示一次「双击底部「课表」回本周」引导。
+  ///
+  /// 只给手机底部导航形态用：桌面侧栏没有「双击课表 tab」这条手势。
+  /// 已同意协议且有课表 tab（未停留在启动拦截页）才展示，避免和启动弹窗叠在一起。
+  Future<void> _maybeShowScheduleNavGuide() async {
+    if (_scheduleNavGuideChecked || !mounted) return;
+    if (!viewModel.hasAcceptedUserAgreement) return;
+    if (viewModel.currentIndex != 1) return;
+    final scope = AppScope.of(context);
+    if (WindowWidth.of(MediaQuery.sizeOf(context).width).usesSideNavigation) {
+      return;
+    }
+    _scheduleNavGuideChecked = true;
+    final seen = await scope.featureGuides.hasSeen(
+      FeatureGuideStore.scheduleNavDoubleTap,
+    );
+    if (!mounted || seen || viewModel.currentIndex != 1) return;
+    setState(() => _showScheduleNavGuide = true);
+  }
+
+  Future<void> _finishScheduleNavGuide() async {
+    await AppScope.of(
+      context,
+    ).featureGuides.markSeen(FeatureGuideStore.scheduleNavDoubleTap);
+    if (!mounted) return;
+    setState(() => _showScheduleNavGuide = false);
+  }
+
   /// tab 页本体：访问过的页才构建，构建后由 IndexedStack 常驻，切走再回来
   /// 不丢状态；TickerMode 停掉非当前页的动画。
   Widget _buildPageStack(BuildContext context) {
     _visitedTabs.add(viewModel.currentIndex);
+    // 首次进入课表 tab 后补查引导：切到 tab 的那次点击回调里就安排检查。
+    if (viewModel.currentIndex == 1) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_maybeShowScheduleNavGuide());
+      });
+    }
     return Listener(
       // 连点「个人」的过程中，只要在页面里点了任何东西就从头数。
       behavior: HitTestBehavior.translucent,

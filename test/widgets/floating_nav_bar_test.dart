@@ -144,6 +144,34 @@ void main() {
     expect(rect.center.dy, greaterThan(700));
   });
 
+  testWidgets('可给导航项挂引导定位键', (tester) async {
+    final keys = List<GlobalKey>.generate(3, (_) => GlobalKey());
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.bottomCenter,
+            child: FloatingNavBar(
+              currentIndex: 1,
+              onTap: (_) {},
+              items: items,
+              itemKeys: keys,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    for (final key in keys) {
+      expect(key.currentContext, isNotNull);
+    }
+    expect(keys[1].currentContext, isNotNull);
+  });
+
   testWidgets('键盘升起时让位：淡出且不拦点击', (tester) async {
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1;

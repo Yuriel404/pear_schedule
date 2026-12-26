@@ -32,11 +32,15 @@ class AdaptiveNavShell extends StatelessWidget {
     this.onPreviousWeek,
     this.onNextWeek,
     this.onToday,
+    this.navItemKeys = const <GlobalKey>[],
   });
 
   final int currentIndex;
   final ValueChanged<int> onTap;
   final List<FloatingNavBarItem> items;
+
+  /// 与 [items] 等长的导航项定位键，供首次引导高亮指定 tab。
+  final List<GlobalKey> navItemKeys;
 
   /// 固定在桌面侧栏「我的应用」里的应用；窄屏形态不渲染。
   final List<FloatingNavBarItem> pinnedItems;
@@ -155,6 +159,7 @@ class AdaptiveNavShell extends StatelessWidget {
                   currentIndex: currentIndex,
                   onTap: onTap,
                   items: items,
+                  itemKeys: navItemKeys,
                 ),
         ),
       ),

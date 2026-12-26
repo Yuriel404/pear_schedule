@@ -14,10 +14,12 @@ class FeatureGuideStore {
   static const String appsLongPress = 'apps_long_press_edit';
   static const String scheduleAgendaButton = 'schedule_agenda_button_drag';
   static const String agendaDayRange = 'agenda_day_range_select';
+  static const String scheduleNavDoubleTap = 'schedule_nav_double_tap_today';
 
   static const List<MapEntry<String, String>> features = [
     MapEntry(appsLongPress, '应用中心：长按卡片进入编辑'),
     MapEntry(scheduleAgendaButton, '课表：长按拖动待办按钮'),
+    MapEntry(scheduleNavDoubleTap, '课表：双击底部「课表」回到本周'),
     MapEntry(agendaDayRange, '日程：长按拖动选择时间段'),
   ];
 
