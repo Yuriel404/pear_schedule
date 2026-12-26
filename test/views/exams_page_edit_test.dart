@@ -283,6 +283,8 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('座位号'), findsOneWidget);
     expect(find.text('23'), findsOneWidget);
+    // 窄屏下倒计时也不溢出（外层 FittedBox 收进剩余宽度）。
+    expect(find.textContaining('还有 '), findsWidgets);
 
     await tester.pumpWidget(const SizedBox.shrink());
     dependencies.dispose();

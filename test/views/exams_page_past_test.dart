@@ -43,11 +43,19 @@ void main() {
       examRoom: 'B202',
       seatNumber: '2',
     );
+    final soon = ExamEntry(
+      semester: '2026-2027-1',
+      courseCode: 'T003',
+      courseName: '今天开考的课',
+      examTime: stamp(now.add(const Duration(days: 1))),
+      examRoom: 'C303',
+      seatNumber: '3',
+    );
 
     final storage = _MemoryStorage();
     await storage.setString(
       LocalExamsRepository.storageKey,
-      jsonEncode([past.toJson(), future.toJson()]),
+      jsonEncode([past.toJson(), future.toJson(), soon.toJson()]),
     );
     final dependencies = AppDependencies(storage: storage);
     await dependencies.examsRepository.restore();
@@ -73,8 +81,14 @@ void main() {
     expect(pastStyle?.color, isNot(futureStyle?.color));
     expect(find.text('已结束'), findsOneWidget);
 
+    // 倒计时：列表顶部汇总卡取最近一场还没考完的考试（明天开考），
+    // 未来的卡片显示自己的天数；已考完的卡片不显示倒计时。
+    expect(find.text('还有 1 天'), findsWidgets);
+    expect(find.text('还有 3 天'), findsOneWidget);
+    expect(find.text('还有 9 天'), findsNothing);
+
     // 座位号、教室不随已结束降级：对比度与字重和未来考试一致。
-    final pastSeat = tester.widget<Text>(find.text('1'));
+    final pastSeat = tester.widget<Text>(find.text('1').first);
     final futureSeat = tester.widget<Text>(find.text('2'));
     expect(pastSeat.style?.color, futureSeat.style?.color);
     expect(pastSeat.style?.fontWeight, FontWeight.w700);

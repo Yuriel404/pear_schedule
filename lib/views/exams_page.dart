@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../app/app_colors.dart';
 import '../app/app_dimens.dart';
 import '../app/app_scope.dart';
+import '../app/app_typography.dart';
 import '../data/exam_score_disclaimer.dart';
 import '../viewmodels/exams_view_model.dart';
 import '../widgets/app_page_body.dart';
@@ -215,6 +216,10 @@ class _ExamsPageState extends State<ExamsPage> {
       );
     }
 
+    final nearest = _nearestUpcoming(exams, now);
+    final nearestDays = nearest == null
+        ? null
+        : _daysUntil(exam: nearest, now: now);
     return ListView(
       // 底部多留一截：右下角的「新增考试」是悬浮按钮，不留白时最后一张卡
       // 会被它压住——用户能滚动，但滚到底也看不全，等于永远少一条。
@@ -288,6 +293,18 @@ class _ExamsPageState extends State<ExamsPage> {
                   ],
                 ),
               ),
+              if (nearest != null && nearestDays != null) ...[
+                const SizedBox(width: 12),
+                // 窄屏上整块收进剩余宽度，不让学期名被挤成省略号之外。
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 110),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: _ExamCountdown(days: nearestDays),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -362,6 +379,11 @@ class _ExamCard extends StatelessWidget {
         ? AppColors.textSecondary(context)
         : AppColors.textPrimary(context);
     final timeLabel = _examTimeLabel(exam);
+    final countdownDays = _daysUntil(
+      exam: exam,
+      now: DateTime.now(),
+      isPast: isPast,
+    );
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
@@ -403,6 +425,12 @@ class _ExamCard extends StatelessWidget {
                           const Padding(
                             padding: EdgeInsets.only(top: 1),
                             child: _ExamPastBadge(),
+                          ),
+                        ] else if (countdownDays != null) ...[
+                          const SizedBox(width: 8),
+                          Padding(
+                            padding: const EdgeInsets.only(top: 1),
+                            child: _ExamCountdownBadge(days: countdownDays),
                           ),
                         ],
                       ],
@@ -606,6 +634,117 @@ class _ExamMetric extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// 距离开考还有几天：按自然日算，今天开考就是「还有 0 天」。
+///
+/// 时间解析不出来时返回 null，界面不显示倒计时——宁可少一个数字，
+/// 也不要给用户一个猜出来的天数。
+int? _daysUntil({
+  required ExamEntry exam,
+  required DateTime now,
+  bool isPast = false,
+}) {
+  if (isPast) {
+    return null;
+  }
+  final start = exam.timeRange?.start;
+  if (start == null) {
+    return null;
+  }
+  final today = DateTime(now.year, now.month, now.day);
+  final day = DateTime(start.year, start.month, start.day);
+  final days = day.difference(today).inDays;
+  return days < 0 ? null : days;
+}
+
+/// 最近一场还没考完的考试。列表已按时间排好，取第一个还能考的即可。
+ExamEntry? _nearestUpcoming(List<ExamEntry> exams, DateTime now) {
+  for (final exam in exams) {
+    if (exam.isUpcoming(now)) {
+      return exam;
+    }
+  }
+  return null;
+}
+
+/// 页面顶部汇总卡右侧的倒计时：数字大、单位小，一眼看到「还有 x 天」。
+class _ExamCountdown extends StatelessWidget {
+  const _ExamCountdown({required this.days});
+
+  final int days;
+
+  @override
+  Widget build(BuildContext context) {
+    // 外层是「还有 N 天」的整句语义，读屏一次读完整；
+    // 数字与单位都用 FittedBox 收进可用宽度，窄屏不给这一行留出溢出。
+    final numberStyle = AppType.number.copyWith(
+      fontSize: 30,
+      height: 1.05,
+      color: AppColors.accentDeep(context),
+    );
+    final unitStyle = TextStyle(
+      fontSize: 13,
+      fontWeight: FontWeight.w600,
+      color: AppColors.accentDeep(context),
+    );
+    return Semantics(
+      label: '还有 $days 天',
+      excludeSemantics: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Text(
+                '还有',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textSecondary(context),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Text('$days', maxLines: 1, style: numberStyle),
+              const SizedBox(width: 3),
+              Text('天', style: unitStyle),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 考试卡片标题右侧的倒计时小标签，与「已结束」标签同一位置。
+class _ExamCountdownBadge extends StatelessWidget {
+  const _ExamCountdownBadge({required this.days});
+
+  final int days;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: AppColors.accentTint(context),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        '还有 $days 天',
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          height: 1.2,
+          color: AppColors.accentDeep(context),
+        ),
+      ),
     );
   }
 }
