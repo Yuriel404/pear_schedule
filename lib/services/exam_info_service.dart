@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 
+import 'exam_info_key.g.dart';
 import 'exam_info_key_codec.dart';
 import 'managed_http_client.dart';
 
@@ -148,9 +149,9 @@ class ExamInfoService {
     if (cached != null) {
       return cached;
     }
-    final decoded = decodeExamInfoKey(
-      const String.fromEnvironment('EXAM_INFO_KEY'),
-    );
+    // 混淆后的密钥直接写在源码生成的常量里（见 exam_info_key.g.dart），
+    // 不再依赖构建期 --dart-define 注入。
+    final decoded = decodeExamInfoKey(kEncodedExamInfoKey);
     _cachedEnvSecret = decoded;
     return decoded;
   }

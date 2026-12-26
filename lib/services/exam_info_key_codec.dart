@@ -4,8 +4,8 @@ import 'package:crypto/crypto.dart';
 
 /// 考试信息服务密钥的编解码。
 ///
-/// 明文密钥不写进仓库：`tool/exam_info_key.local` 由发布脚本读取后编码成
-/// 十六进制串，通过 `--dart-define=EXAM_INFO_KEY=<hex>` 注入；运行时再由
+/// 明文密钥不写进仓库：`tool/exam_info_key.local` 经 `tool/gen_exam_info_key.dart`
+/// 编码成十六进制串写入 `lib/services/exam_info_key.g.dart`，运行时由
 /// [decodeExamInfoKey] 还原成明文参与 HMAC 签名。
 ///
 /// 这层变换只是让产物里不出现明文密钥，**不是加密**：算法随开源代码公开，

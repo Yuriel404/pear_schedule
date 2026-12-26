@@ -4,6 +4,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:njust_schedule/services/exam_info_key.g.dart';
 import 'package:njust_schedule/services/exam_info_key_codec.dart';
 import 'package:njust_schedule/services/exam_info_service.dart';
 
@@ -40,6 +41,12 @@ void main() {
     test('中文与符号也能还原', () {
       const text = '密钥-测试_2026';
       expect(decodeExamInfoKey(encodeExamInfoKey(text)), text);
+    });
+
+    test('写入源码的混淆密钥可直接解码，App 不再依赖构建期注入', () {
+      final decoded = decodeExamInfoKey(kEncodedExamInfoKey);
+      expect(decoded, isNotEmpty);
+      expect(const ExamInfoService().isConfigured, isTrue);
     });
   });
 
