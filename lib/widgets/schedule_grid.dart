@@ -1011,20 +1011,70 @@ class ScheduleGridState extends State<ScheduleGrid> {
     );
   }
 
-  /// 为每个课程计算重叠层号：与它重叠且在它之前的课程数量。
+  /// 详情面板里重叠课程的上下顺序。
   ///
-  /// 互相重叠的课程一定拿到不同层号，逐层错开后下层卡片不会被完全盖住。
-  List<int> _overlapLayers() {
+  /// 与 [_showCourseDetails] 同一套：默认按时长 → 起始节 → 课程名排，
+  /// 再套上用户在该重叠组合里拖过的存档顺序。课表格子的重叠错位复用这份
+  /// 顺序，保证「详情里排在上面的课，在格子里也是更靠前的那张卡」。
+  List<CourseBlockData> _orderedRelatedCourses(
+    BuildContext context,
+    List<CourseBlockData> related,
+  ) {
+    if (related.length < 2) {
+      return related;
+    }
+    final saved =
+        AppScope.of(context).settings.courseOverlapOrders[
+            courseOverlapGroupKey(related)];
+    return applyCourseOverlapOrder(related, saved);
+  }
+
+  /// 为每个课程计算重叠层号（`widget.courses` 的下标 → 层号）。
+  ///
+  /// 互相重叠的课程先在详情顺序里排出先后：排在前面的层号小、后画的在更
+  /// 上层，和详情面板里「上面的课在上」一致。逐层错开后下层卡片也不会被
+  /// 完全盖住。
+  List<int> _overlapLayers(BuildContext context) {
     final layers = List<int>.filled(widget.courses.length, 0);
-    for (var index = 0; index < widget.courses.length; index++) {
-      final course = widget.courses[index];
-      var layer = 0;
-      for (var previous = 0; previous < index; previous++) {
-        if (widget.courses[previous].overlapsWith(course)) {
-          layer++;
+    var index = 0;
+    while (index < widget.courses.length) {
+      // 按重叠连通分量分组：只和同组课程互相计数，跨组课程互不影响。
+      final group = <int>[index];
+      var cursor = 0;
+      while (cursor < group.length) {
+        final current = group[cursor++];
+        for (var next = index + 1; next < widget.courses.length; next++) {
+          if (group.contains(next)) continue;
+          if (widget.courses[current].overlapsWith(widget.courses[next])) {
+            group.add(next);
+          }
         }
       }
-      layers[index] = layer;
+      final ordered = _orderedRelatedCourses(context, [
+        for (final i in group) widget.courses[i],
+      ]);
+      final rankByIdentity = <String, int>{};
+      for (var order = 0; order < ordered.length; order++) {
+        rankByIdentity.putIfAbsent(
+          courseOrderIdentity(ordered[order]),
+          () => order,
+        );
+      }
+      for (final i in group) {
+        final course = widget.courses[i];
+        final rank = rankByIdentity[courseOrderIdentity(course)] ?? 0;
+        var layer = 0;
+        for (final j in group) {
+          if (j == i) continue;
+          final other = widget.courses[j];
+          if (_sameCourseIdentity(course, other)) continue;
+          if (!other.overlapsWith(course)) continue;
+          final otherRank = rankByIdentity[courseOrderIdentity(other)] ?? 0;
+          if (otherRank < rank || (otherRank == rank && j < i)) layer++;
+        }
+        layers[i] = layer;
+      }
+      index++;
     }
     return layers;
   }
@@ -1677,7 +1727,7 @@ class ScheduleGridState extends State<ScheduleGrid> {
         );
         // 重叠课程逐层错开几像素，保证下层卡片始终露出一角可点可见。
         // 设置里关掉后回到原始的完全重叠排布。
-        final overlapLayers = _overlapLayers();
+        final overlapLayers = _overlapLayers(context);
         // 落在午休 / 晚休格子里的卡片按半格摆位置，不再沿用按节次算的重叠层：
         // 错开几像素会让它偏离上半 / 下半格。同半格里挤了多张时才按先后错位，
         // 否则后画的会把先画的完全盖住。
