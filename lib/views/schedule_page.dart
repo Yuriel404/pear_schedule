@@ -114,6 +114,10 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
   late final PageController _weekPagerController;
   bool _weekSyncScheduled = false;
 
+  /// 程序化跨多周翻页动画进行中：期间 PageView 会逐页触发 `onPageChanged`，
+  /// 不能让它回写 viewModel（否则会触发新的同步、打断本次动画）。
+  bool _weekPagerAnimating = false;
+
   final GlobalKey _agendaButtonKey = GlobalKey();
   bool _draggingAgendaButton = false;
   bool _agendaButtonEditing = false;
@@ -425,29 +429,58 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
 
   void _syncWeekPager() {
     if (_dayMode || viewModel.showWholeSemester) return;
+    if (_weekPagerAnimating) return;
     final controller = _weekPagerController;
     if (!controller.hasClients) return;
     final target = viewModel.selectedWeek - ScheduleViewModel.minWeek;
     final current = controller.page?.round();
     if (current == target) return;
-    if (!MotionSpec.reduced(context) &&
-        current != null &&
-        (target - current).abs() <= 1) {
+    if (!MotionSpec.reduced(context) && current != null) {
+      // 跨一周：沿用既有的一次性 220ms 翻页。
+      // 跨多周（如「回本周」）：同样让整页滑动翻过去，不做瞬时跳页；
+      // 页数越多时长略增，但封顶，避免 20 多周拖太久。
+      final distance = (target - current).abs();
+      final duration = distance <= 1
+          ? MotionSpec.state
+          : Duration(
+              milliseconds:
+                  (MotionSpec.state.inMilliseconds +
+                          (distance - 1) * _syncWeekPagerMsPerExtraPage)
+                      .clamp(MotionSpec.state.inMilliseconds,
+                          _syncWeekPagerMaxMs)
+                      .toInt(),
+            );
+      _weekPagerAnimating = true;
       unawaited(
-        controller.animateToPage(
-          target,
-          duration: MotionSpec.state,
-          curve: MotionSpec.decelerate,
-        ),
+        controller
+            .animateToPage(
+              target,
+              duration: duration,
+              curve: MotionSpec.decelerate,
+            )
+            .whenComplete(() {
+              _weekPagerAnimating = false;
+              // 动画期间被挡下的选中周变更，在动画结束后再对齐一次。
+              if (mounted) _onScheduleChanged();
+            }),
       );
       return;
     }
     controller.jumpToPage(target);
   }
 
+  /// 跨多周动画时，每多一周增加的毫秒数。
+  static const int _syncWeekPagerMsPerExtraPage = 28;
+
+  /// 跨多周动画时长的上限（毫秒）。
+  static const int _syncWeekPagerMaxMs = 520;
+
   /// 用户跟手翻到另一周：翻页本身已经给出方向与进度，这里只把选中周、
   /// 选中课程和读屏播报同步过去。
   void _onWeekPageChanged(int page) {
+    // 程序化跨多周翻页时，中间页也会触发 onPageChanged；此时选中周已经
+    // 是目标周，不再回写，避免把动画打断。
+    if (_weekPagerAnimating) return;
     final week = ScheduleViewModel.minWeek + page;
     if (week == viewModel.selectedWeek) return;
     viewModel.selectWeek(week);

@@ -262,4 +262,43 @@ void main() {
     expect(panel, findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('距本周超过两周时点「回本周」也有翻页动画（不瞬跳）', (tester) async {
+    final dependencies = await _pumpSchedule(
+      tester,
+      const Size(390, 800),
+      seed: {
+        'user_agreement_accepted': true,
+        'semester_start_date': _dateKey(start),
+      },
+    );
+    final schedule = dependencies.schedule;
+    // 先跳到第 10 周（距本周第 2 周差 8 周）。
+    schedule.selectWeek(10);
+    await tester.pumpAndSettle();
+    expect(schedule.selectedWeek, 10);
+    expect(find.text('回本周'), findsOneWidget);
+
+    final pager = tester.widget<PageView>(
+      find.byKey(const ValueKey('schedule-week-pager')),
+    );
+    final controller = pager.controller!;
+    final before = controller.page!.round();
+    expect(before, 9);
+
+    await tester.tap(find.text('回本周').hitTestable());
+    // 动画进行中：页面应是中间值，而不是已经落在目标页。
+    await tester.pump();
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+    final mid = controller.page!;
+    expect(mid, lessThan(before.toDouble()));
+    expect(mid, greaterThan(1.0));
+
+    await tester.pumpAndSettle();
+    expect(controller.page!.round(), 1);
+    expect(schedule.selectedWeek, 2);
+    expect(tester.takeException(), isNull);
+  });
 }
