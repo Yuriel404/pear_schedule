@@ -290,6 +290,27 @@ void main() {
       expect(body['order'], {'QSRQ': 'desc'});
     });
 
+    test('研究生秋学期 / 春学期先归一成 -1 / -2 再作为 XNXQH 请求', () async {
+      final cases = {
+        '2026-2027秋学期': ('2026-2027-1', '2026-08-24'),
+        '2025-2026春学期': ('2025-2026-2', '2026-02-23'),
+      };
+      for (final entry in cases.entries) {
+        late http.Request captured;
+        final service = RemoteContentService(
+          client: MockClient((request) async {
+            captured = request;
+            return jsonResponse(payload(entry.value.$2, term: entry.value.$1));
+          }),
+          clock: fixedClock(),
+        );
+        final date = await service.fetchTeachingWeekStartDate(entry.key);
+        expect(date, isNotNull);
+        final body = jsonDecode(captured.body) as Map<String, Object?>;
+        expect(body['XNXQH'], entry.value.$1);
+      }
+    });
+
     test('业务码不是 10000、结构不对、HTML、网络异常一律 null 不抛', () async {
       final cases = <RemoteContentService>[
         RemoteContentService(

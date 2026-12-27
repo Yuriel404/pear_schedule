@@ -756,5 +756,32 @@ void main() {
       expect(p, isNotNull);
       expect(p!.kind, SemesterSyncKind.autoAdopt);
     });
+
+    test('研究生秋学期与本科 -1 是同一学期：云端 + 智慧理工正常同步', () async {
+      final fixture = await _fixture(
+        _catalog,
+        ehall2Date: DateTime(2026, 8, 24),
+      );
+      final p = await _plan(fixture, '2026-2027秋学期');
+      expect(p, isNotNull);
+      expect(p!.kind, SemesterSyncKind.autoAdopt);
+      expect(p.cloudDate, DateTime(2026, 8, 24));
+      expect(p.ehall2Date, DateTime(2026, 8, 24));
+      final post = fixture.requests.firstWhere(
+        (request) => request.method == 'POST',
+      );
+      final body = jsonDecode(post.body) as Map<String, Object?>;
+      expect(body['XNXQH'], '2026-2027-1');
+    });
+
+    test('研究生秋学期在云端不可用时仍由智慧理工兜底，不判为 unavailable', () async {
+      final fixture = await _fixture(<String, Object?>{
+        'broken': true,
+      }, ehall2Date: DateTime(2026, 8, 24));
+      final p = await _plan(fixture, '2026-2027秋学期');
+      expect(p, isNotNull);
+      expect(p!.kind, SemesterSyncKind.autoAdopt);
+      expect(p.ehall2Date, DateTime(2026, 8, 24));
+    });
   });
 }

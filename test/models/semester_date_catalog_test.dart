@@ -26,6 +26,11 @@ void main() {
       expect(catalog.dateOf('2026-2027学年第1学期'), DateTime(2026, 8, 24));
     });
 
+    test('研究生门户的秋 / 春学期能命中 -1 / -2 条目', () {
+      expect(catalog.dateOf('2026-2027秋学期'), DateTime(2026, 8, 24));
+      expect(catalog.dateOf('2026-2027春学期'), DateTime(2026, 9, 14));
+    });
+
     test('没有的学期返回 null，而不是抛异常', () {
       expect(catalog.dateOf('2025-2026-2'), isNull);
     });
@@ -82,6 +87,13 @@ void main() {
       expect(normalizeTermKey(' 2026-2027-1 '), '2026-2027-1');
     });
 
+    test('研究生门户的秋学期 / 春学期映射到 -1 / -2', () {
+      expect(normalizeTermKey('2026-2027秋学期'), '2026-2027-1');
+      expect(normalizeTermKey('2026-2027春学期'), '2026-2027-2');
+      expect(normalizeTermKey('2026-2027学年秋季学期'), '2026-2027-1');
+      expect(normalizeTermKey('2026—2027 春季'), '2026-2027-2');
+    });
+
     test('不认识的写法原样保留，仍能精确匹配', () {
       expect(normalizeTermKey('2026秋季'), '2026秋季');
     });
@@ -114,8 +126,14 @@ void main() {
 
     test('先出现的条目优先，合并不会覆盖云端已有学期', () {
       final merged = SemesterDateCatalog.fromEntries([
-        SemesterDateEntry(term: '2026-2027-1', startDate: DateTime(2026, 8, 24)),
-        SemesterDateEntry(term: '2026-2027-1', startDate: DateTime(2026, 8, 31)),
+        SemesterDateEntry(
+          term: '2026-2027-1',
+          startDate: DateTime(2026, 8, 24),
+        ),
+        SemesterDateEntry(
+          term: '2026-2027-1',
+          startDate: DateTime(2026, 8, 31),
+        ),
       ]);
       expect(merged.dateOf('2026-2027-1'), DateTime(2026, 8, 24));
     });
@@ -135,6 +153,8 @@ void main() {
     test('可读名称 / 斜杠写法同样能推断', () {
       expect(inferAcademicYearForTerm('2026-2027学年第1学期'), 2026);
       expect(inferAcademicYearForTerm('2026/2027/2'), 2027);
+      expect(inferAcademicYearForTerm('2026-2027秋学期'), 2026);
+      expect(inferAcademicYearForTerm('2026-2027春学期'), 2027);
     });
 
     test('识别不出学期标识时返回 null', () {

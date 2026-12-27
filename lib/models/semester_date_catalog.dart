@@ -209,7 +209,8 @@ class SemesterDateCatalog {
 /// 都会归一到 `2026-2027-1`。
 ///
 /// 教务系统本科返回的是 `xnxq01id` 的值，研究生返回的是可读文本，
-/// 后台维护校历时写哪种都不影响匹配。
+/// 后台维护校历时写哪种都不影响匹配。研究生门户的 `2026-2027秋学期` /
+/// `2026-2027春学期` 与本科的 `-1` / `-2` 是同一学期，这里一并归一。
 String normalizeTermKey(String raw) {
   var text = raw.trim().toLowerCase();
   if (text.isEmpty) return '';
@@ -218,6 +219,13 @@ String normalizeTermKey(String raw) {
   final standard = RegExp(r'^(\d{4})-(\d{4})-0?([1-4])$').firstMatch(text);
   if (standard != null) {
     return '${standard.group(1)}-${standard.group(2)}-${standard.group(3)}';
+  }
+  final seasonal = RegExp(
+    r'^(\d{4})-?(\d{4})(?:学年)?(秋|春)(?:季)?(?:学期)?$',
+  ).firstMatch(text);
+  if (seasonal != null) {
+    final season = seasonal.group(3) == '秋' ? '1' : '2';
+    return '${seasonal.group(1)}-${seasonal.group(2)}-$season';
   }
   final readable = RegExp(
     r'^(\d{4})-?(\d{4}).*?([1-4])(?:学期)?$',

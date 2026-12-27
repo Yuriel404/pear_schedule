@@ -137,8 +137,11 @@ class RemoteContentService {
   /// 只用已正式发布的学期行：`QSRQ` 晚于今天的行是后台预填数据，可能与
   /// 官方校历不符，直接忽略。口径见 `docs/ehall2-teaching-week-api.md`。
   Future<DateTime?> fetchTeachingWeekStartDate(String semester) async {
-    final term = semester.trim();
-    if (term.isEmpty) return null;
+    final raw = semester.trim();
+    if (raw.isEmpty) return null;
+    // 接口只认本科口径的 `2026-2027-1`；研究生门户的「秋学期 / 春学期」
+    // 归一成 -1 / -2 后再查询，避免拿着可读名称查不到任何行。
+    final term = normalizeTermKey(raw);
     final payload = await _postJson(teachingWeekUri, '智慧理工教学周历', {
       'XNXQH': term,
       'page': 1,
