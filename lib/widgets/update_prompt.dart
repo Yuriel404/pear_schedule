@@ -29,6 +29,7 @@ Future<void> showAppUpdatePrompt(
       update: update,
       onInstall: notices.canInstall ? notices.installPendingUpdate : null,
       downloadProgress: notices.downloadProgress,
+      onOpenLink: (url) => dependencies.links.open(url),
     );
     if (!context.mounted) return;
     await notices.markUpdateShown();

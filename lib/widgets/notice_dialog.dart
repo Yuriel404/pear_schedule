@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
 import '../models/remote_notice.dart';
+import 'markdown_lite.dart';
 
 /// 公告弹窗：一次展示本次所有未读公告。
 ///
@@ -104,9 +105,17 @@ class _NoticeItem extends StatelessWidget {
         ),
         if (notice.body.isNotEmpty) ...[
           const SizedBox(height: 8),
-          Text(
-            notice.body,
-            style: TextStyle(fontSize: 14, height: 1.55, color: textSecondary),
+          SelectionArea(
+            child: MarkdownLite(
+              notice.body,
+              baseSize: 14,
+              color: textSecondary,
+              onLinkTap: openLink == null
+                  ? null
+                  : (uri) {
+                      openLink(uri.toString());
+                    },
+            ),
           ),
         ],
         if (url != null && openLink != null) ...[

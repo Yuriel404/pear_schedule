@@ -686,6 +686,7 @@ class _RootPageState extends State<RootPage> with WidgetsBindingObserver {
           update: update,
           onInstall: _notices.canInstall ? _notices.installPendingUpdate : null,
           downloadProgress: _notices.downloadProgress,
+          onOpenLink: (url) => dependencies.links.open(url),
         );
         if (!mounted) return;
         await _notices.markUpdateShown();

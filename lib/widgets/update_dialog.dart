@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import '../app/app_colors.dart';
 import '../models/remote_notice.dart';
 import '../models/update_progress.dart';
+import '../services/external_link_service.dart';
+import 'markdown_lite.dart';
 import 'update_progress_view.dart';
 
 /// 检测到新版本时的弹窗：只讲"更新了什么"，以及要不要现在装。
@@ -17,6 +19,7 @@ Future<bool> showUpdateDialog(
   required RemoteUpdate update,
   Future<String> Function()? onInstall,
   ValueListenable<UpdateProgress?>? downloadProgress,
+  Future<bool> Function(String url)? onOpenLink,
 }) async {
   final installed = await showDialog<bool>(
     context: context,
@@ -24,6 +27,7 @@ Future<bool> showUpdateDialog(
       update: update,
       onInstall: onInstall,
       downloadProgress: downloadProgress,
+      onOpenLink: onOpenLink,
     ),
   );
   return installed ?? false;
@@ -34,6 +38,7 @@ class _UpdateDialog extends StatefulWidget {
     required this.update,
     this.onInstall,
     this.downloadProgress,
+    this.onOpenLink,
   });
 
   final RemoteUpdate update;
@@ -41,6 +46,9 @@ class _UpdateDialog extends StatefulWidget {
 
   /// 下载进度（含速度）；为 null 时显示不确定进度条。
   final ValueListenable<UpdateProgress?>? downloadProgress;
+
+  /// 打开更新说明里的链接；为空时链接不可点。
+  final Future<bool> Function(String url)? onOpenLink;
 
   @override
   State<_UpdateDialog> createState() => _UpdateDialogState();
@@ -63,6 +71,15 @@ class _UpdateDialogState extends State<_UpdateDialog> {
       _installing = false;
       _result = message;
     });
+  }
+
+  Future<void> _openLink(Uri uri) async {
+    final onOpenLink = widget.onOpenLink;
+    if (onOpenLink != null) {
+      await onOpenLink(uri.toString());
+      return;
+    }
+    await ExternalLinkService().open(uri);
   }
 
   @override
@@ -88,9 +105,13 @@ class _UpdateDialogState extends State<_UpdateDialog> {
             if (update.notes.isEmpty)
               Text('本次更新未提供说明。', style: TextStyle(color: textSecondary))
             else
-              Text(
-                update.notes,
-                style: TextStyle(height: 1.5, color: textSecondary),
+              SelectionArea(
+                child: MarkdownLite(
+                  update.notes,
+                  baseSize: 14,
+                  color: textSecondary,
+                  onLinkTap: _openLink,
+                ),
               ),
             if (_installing) ...[
               const SizedBox(height: 16),

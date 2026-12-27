@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
@@ -6,16 +7,72 @@ import '../app/app_colors.dart';
 ///
 /// 支持：标题（`#`~`####`）、无序列表（含 2 空格缩进的二级项与续行）、引用（`>`）、
 /// 表格（`| a | b |` 加分隔行）、分隔线（`---`），以及行内 `**粗体**` / `` `代码` `` /
-/// `[文字](链接)`。
+/// `[文字](链接)`。传入 [onLinkTap] 时，行内链接可点击；否则只渲染成带下划线的文字。
 ///
 /// 刻意**不引入第三方 markdown 依赖**：输入是受控的自家文件，语法面很小，自己渲染
 /// 反而更省心，也能精确控制字号、配色与嵌套缩进。
-class MarkdownLite extends StatelessWidget {
-  const MarkdownLite(this.data, {super.key, this.baseSize = 12, this.color});
+class MarkdownLite extends StatefulWidget {
+  const MarkdownLite(
+    this.data, {
+    super.key,
+    this.baseSize = 12,
+    this.color,
+    this.onLinkTap,
+  });
 
   final String data;
   final double baseSize;
   final Color? color;
+
+  /// 点击行内链接 `[文字](url)` 时触发；为空时链接不可点。
+  final ValueChanged<Uri>? onLinkTap;
+
+  @override
+  State<MarkdownLite> createState() => _MarkdownLiteState();
+}
+
+class _MarkdownLiteState extends State<MarkdownLite> {
+  final Map<String, TapGestureRecognizer> _recognizers = {};
+
+  String get data => widget.data;
+  double get baseSize => widget.baseSize;
+  Color? get color => widget.color;
+
+  @override
+  void dispose() {
+    for (final recognizer in _recognizers.values) {
+      recognizer.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(covariant MarkdownLite oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.onLinkTap != widget.onLinkTap) {
+      _disposeRecognizers();
+    }
+  }
+
+  void _disposeRecognizers() {
+    for (final recognizer in _recognizers.values) {
+      recognizer.dispose();
+    }
+    _recognizers.clear();
+  }
+
+  TapGestureRecognizer? _recognizerFor(String url) {
+    if (widget.onLinkTap == null) return null;
+    final uri = Uri.tryParse(url);
+    if (uri == null) return null;
+    return _recognizers.putIfAbsent(url, () {
+      return TapGestureRecognizer()
+        ..onTap = () {
+          final handler = widget.onLinkTap;
+          if (handler != null) handler(uri);
+        };
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -47,8 +104,8 @@ class MarkdownLite extends StatelessWidget {
     if (block is MarkdownLiteHeading) {
       return Padding(
         padding: EdgeInsets.only(top: block.level <= 2 ? 14 : 10, bottom: 4),
-        child: RichText(
-          text: TextSpan(
+        child: Text.rich(
+          TextSpan(
             style: TextStyle(
               color: titleColor,
               fontSize: baseSize + (4 - block.level).clamp(0, 4).toDouble(),
@@ -121,8 +178,8 @@ class MarkdownLite extends StatelessWidget {
     Color textColor,
     Color codeBackground,
   ) {
-    return RichText(
-      text: TextSpan(
+    return Text.rich(
+      TextSpan(
         style: TextStyle(color: textColor, fontSize: baseSize, height: 1.5),
         children: _inline(context, text, codeBackground),
       ),
@@ -153,8 +210,8 @@ class MarkdownLite extends StatelessWidget {
                   for (var c = 0; c < table.rows[r].length; c++) ...[
                     if (c > 0) const SizedBox(width: 10),
                     Expanded(
-                      child: RichText(
-                        text: TextSpan(
+                      child: Text.rich(
+                        TextSpan(
                           style: TextStyle(
                             color: r == 0 ? titleColor : textColor,
                             fontSize: baseSize,
@@ -182,12 +239,12 @@ class MarkdownLite extends StatelessWidget {
   }
 
   /// 行内语法：`**粗体**` / `` `代码` `` / `[文字](链接)`；其余原样。
-  List<TextSpan> _inline(
+  List<InlineSpan> _inline(
     BuildContext context,
     String text,
     Color codeBackground,
   ) {
-    final spans = <TextSpan>[];
+    final spans = <InlineSpan>[];
     final pattern = RegExp(r'(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\))');
     var index = 0;
     for (final match in pattern.allMatches(text)) {
@@ -213,14 +270,17 @@ class MarkdownLite extends StatelessWidget {
           ),
         );
       } else {
-        final label = RegExp(r'^\[([^\]]+)\]').firstMatch(token)?.group(1);
+        final link = RegExp(r'^\[([^\]]+)\]\(([^)]+)\)$').firstMatch(token);
+        final label = link?.group(1) ?? token;
+        final url = link?.group(2);
         spans.add(
           TextSpan(
-            text: label ?? token,
+            text: label,
             style: TextStyle(
               color: AppColors.accentDeep(context),
               decoration: TextDecoration.underline,
             ),
+            recognizer: url == null ? null : _recognizerFor(url),
           ),
         );
       }
