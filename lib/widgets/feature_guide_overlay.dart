@@ -43,12 +43,21 @@ class FeatureGuideOverlay extends StatefulWidget {
     required this.onFinished,
     this.onSkip,
     this.maxScrollAttempts = 3,
+    this.bottomObstruction = 0,
   });
 
   final List<FeatureGuideStep> steps;
   final VoidCallback onFinished;
   final VoidCallback? onSkip;
   final int maxScrollAttempts;
+
+  /// 底部被悬浮导航条（及其下方的系统导航栏）压住的高度。
+  ///
+  /// overlay 铺在页面内容之上，而悬浮导航条在 Scaffold 的 bottomNavigationBar
+  /// 插槽里、叠在内容之上：卡片若还按屏幕底边算位置，就会被应用自己的导航条
+  /// 盖住。调用方（在底部有悬浮导航条的页面）传入
+  /// `floatingNavBarCoverHeight(context)`，卡片底部位置据此抬高。
+  final double bottomObstruction;
 
   @override
   State<FeatureGuideOverlay> createState() => _FeatureGuideOverlayState();
@@ -137,11 +146,57 @@ class _FeatureGuideOverlayState extends State<FeatureGuideOverlay> {
         );
       }
     }
-    // 目标在屏幕下半部时，卡片放在目标上方，避免遮挡被指引的控件。
+    // 卡片位置跟着目标走（浮动），并避开底部悬浮导航条：
+    //
+    // - 目标在上半部：卡片放在目标下方，底部不越过导航条；
+    // - 目标在下半部：卡片放在目标上方；
+    // - 找不到目标：退回屏幕下方，同样避让底部遮挡。
+    //
+    // overlay 铺在整块可用内容上（根页面的 body 打开了 extendBody，底部导航条
+    // 浮在内容之上），按屏幕底边写死 bottom 的卡片在悬浮导航条或系统三键
+    // 导航栏开启时会被遮住，所以这里统一用「可用底边 = 高度 - 遮挡」来算。
+    final obstruction = widget.bottomObstruction;
+    final availableBottom = (overlaySize.height - obstruction).clamp(
+      0.0,
+      overlaySize.height,
+    );
+    final card = _GuideCard(
+      step: step,
+      index: _index,
+      total: widget.steps.length,
+      targetRect: targetRect,
+      onNext: _next,
+      onSkip: widget.onSkip ?? widget.onFinished,
+    );
     final targetInLowerHalf =
-        targetRect != null &&
-        targetRect.center.dy > overlaySize.height * 0.55;
-    // 目标整体在上部时卡片放下面，反之放下面会遮住目标。
+        targetRect != null && targetRect.center.dy > availableBottom * 0.55;
+    Widget positionedCard;
+    if (targetRect == null) {
+      positionedCard = Positioned(
+        left: 16,
+        right: 16,
+        bottom: (obstruction + 24).clamp(0.0, overlaySize.height),
+        child: _bounded(card, availableBottom - 24),
+      );
+    } else if (targetInLowerHalf) {
+      // 目标在下半部：卡片放目标上方，底部离目标留一点间距。
+      final bottom = overlaySize.height - targetRect.top + 16;
+      positionedCard = Positioned(
+        left: 16,
+        right: 16,
+        bottom: bottom,
+        child: _bounded(card, targetRect.top - 32),
+      );
+    } else {
+      // 目标在上半部：卡片放目标下方，最多到导航条上沿。
+      final top = targetRect.bottom + 16;
+      positionedCard = Positioned(
+        left: 16,
+        right: 16,
+        top: top,
+        child: _bounded(card, availableBottom - top - 12),
+      );
+    }
     return Material(
       color: Colors.transparent,
       child: Stack(
@@ -170,36 +225,19 @@ class _FeatureGuideOverlayState extends State<FeatureGuideOverlay> {
                 ),
               ),
             ),
-          if (targetInLowerHalf)
-            Positioned(
-              left: 16,
-              right: 16,
-              top: 32,
-              child: _GuideCard(
-                step: step,
-                index: _index,
-                total: widget.steps.length,
-                targetRect: targetRect,
-                onNext: _next,
-                onSkip: widget.onSkip ?? widget.onFinished,
-              ),
-            )
-          else
-            Positioned(
-              left: 16,
-              right: 16,
-              bottom: 24,
-              child: _GuideCard(
-                step: step,
-                index: _index,
-                total: widget.steps.length,
-                targetRect: targetRect,
-                onNext: _next,
-                onSkip: widget.onSkip ?? widget.onFinished,
-              ),
-            ),
+          positionedCard,
         ],
       ),
+    );
+  }
+
+  /// 给卡片一个可用高度上限：空间不足时内部可滚动，卡片不会顶出屏幕或被
+  /// 导航条盖住。上限过小时仍保留一个可读的最小高度。
+  Widget _bounded(Widget card, double maxHeight) {
+    final limit = maxHeight < 120 ? 120.0 : maxHeight;
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: limit),
+      child: SingleChildScrollView(child: card),
     );
   }
 }

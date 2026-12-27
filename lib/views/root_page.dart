@@ -1457,6 +1457,7 @@ class _RootPageState extends State<RootPage> with WidgetsBindingObserver {
                     if (_showScheduleNavGuide && !desktop)
                       Positioned.fill(
                         child: FeatureGuideOverlay(
+                          bottomObstruction: floatingNavBarCoverHeight(context),
                           steps: [
                             FeatureGuideStep(
                               targetKey: _rootNavItemKeys[1],

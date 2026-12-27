@@ -504,6 +504,9 @@ class _AppsPageState extends State<AppsPage> {
             if (_showLongPressGuide == true)
               Positioned.fill(
                 child: FeatureGuideOverlay(
+                  // 根页面打开了 extendBody，底部胶囊导航条浮在内容之上；
+                  // 卡片底部按导航条遮挡高度抬高，避免被自己的 navbar 盖住。
+                  bottomObstruction: floatingNavBarCoverHeight(context),
                   steps: [
                     FeatureGuideStep(
                       targetKey: _firstEntryGuideKey,

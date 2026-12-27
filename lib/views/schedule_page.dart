@@ -2392,6 +2392,7 @@ class _SchedulePageState extends State<SchedulePage> with RouteAware {
                   if (_showAgendaGuide && showAgendaButton)
                     Positioned.fill(
                       child: FeatureGuideOverlay(
+                        bottomObstruction: floatingNavBarCoverHeight(context),
                         steps: [
                           FeatureGuideStep(
                             targetKey: _agendaButtonKey,
