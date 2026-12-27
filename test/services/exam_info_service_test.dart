@@ -140,6 +140,33 @@ void main() {
     });
   });
 
+  group('座位记录的时间文本', () {
+    ExamSeatHit hit({String start = '16:00', String end = '18:00'}) =>
+        ExamSeatHit(
+          course: '综合英语',
+          examDate: '2026-12-27',
+          examStart: start,
+          examEnd: end,
+          location: '第 I 教学楼',
+          roomNo: '第8考场',
+          room: 'I-106',
+          seat: '32',
+          name: '张三',
+        );
+
+    test('起止时刻齐全时拼成 YYYY-MM-DD HH:MM~HH:MM', () {
+      expect(hit().examTimeText, '2026-12-27 16:00~18:00');
+    });
+
+    test('缺结束时刻时只拼开始时刻', () {
+      expect(hit(end: '').examTimeText, '2026-12-27 16:00');
+    });
+
+    test('缺开始时刻时只留日期', () {
+      expect(hit(start: '').examTimeText, '2026-12-27');
+    });
+  });
+
   group('请求签名与解析', () {
     test('按约定生成 HMAC-SHA256 签名、解析命中并缓存结果', () async {
       const secret = 'test-exam-info-secret';
@@ -200,6 +227,7 @@ void main() {
       expect(hits.single.noticeUrl, 'https://gs.njust.edu.cn/n1');
       expect(captured.url.path, '/api/v1/seat');
       expect(captured.url.queryParameters['sid'], 'sid-test-hmac-1');
+      expect(hits.single.examTimeText, '2026-12-13 08:25');
 
       // 5 分钟缓存生效：同一学号再次查询不再发请求。
       await service.fetchSeats('sid-test-hmac-1');

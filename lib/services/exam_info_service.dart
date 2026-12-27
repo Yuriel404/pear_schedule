@@ -20,6 +20,8 @@ class ExamSeatHit {
     required this.room,
     required this.seat,
     required this.name,
+    this.examEnd = '',
+    this.teacher = '',
     this.noticeId = '',
     this.noticeUrl = '',
     this.sourceUrl = '',
@@ -33,6 +35,12 @@ class ExamSeatHit {
 
   /// 开始时刻，`HH:MM`。
   final String examStart;
+
+  /// 结束时刻，`HH:MM`。缺失时为空串。
+  final String examEnd;
+
+  /// 任课教师 / 监考教师。缺失时为空串。
+  final String teacher;
 
   /// 楼栋，例如 `第 I 教学楼`。
   final String location;
@@ -64,15 +72,37 @@ class ExamSeatHit {
       course: text('course'),
       examDate: text('exam_date'),
       examStart: text('exam_start'),
+      examEnd: text('exam_end'),
       location: text('location'),
       roomNo: text('room_no'),
       room: text('room'),
       seat: text('seat'),
       name: text('name'),
+      teacher: text('teacher'),
       noticeId: text('notice_id'),
       noticeUrl: text('notice_url'),
       sourceUrl: text('source_url'),
     );
+  }
+
+  /// 组合成 App 通用考试时间文本：`YYYY-MM-DD HH:MM~HH:MM`。
+  ///
+  /// 只有开始时刻时退化为 `YYYY-MM-DD HH:MM`；没有开始时刻只有日期时用日期。
+  /// [parseExamTimeRange] 对这两种都有兜底。
+  String get examTimeText {
+    final date = examDate.trim();
+    final start = examStart.trim();
+    final end = examEnd.trim();
+    if (date.isEmpty) {
+      return end.isEmpty ? start : '$start~$end';
+    }
+    if (start.isEmpty) {
+      return date;
+    }
+    if (end.isEmpty) {
+      return '$date $start';
+    }
+    return '$date $start~$end';
   }
 
   /// 课程名归一：全角罗马数字转 ASCII，去掉空白与各类括号，转大写。

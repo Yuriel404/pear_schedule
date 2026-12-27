@@ -21,6 +21,11 @@ import '../widgets/data_disclaimer_gate.dart';
 import '../widgets/exam_editor_dialog.dart';
 import '../widgets/list_skeleton.dart';
 
+/// 研究生院官网「通知公告」列表。研究生部分考试（如综合英语）只在官网通知与
+/// 签到单里发布，门户「学期考试信息查询」并不收录，考试页要给出直达入口。
+const String _graduateOfficialNoticeUrl =
+    'https://gs.njust.edu.cn/tzgg/list.htm';
+
 class ExamsPage extends StatefulWidget {
   const ExamsPage({super.key});
   @override
@@ -107,6 +112,23 @@ class _ExamsPageState extends State<ExamsPage> {
     final error = session.error;
     if (error != null) {
       AppToast.show(context, '刷新失败：$error', error: true);
+    }
+  }
+
+  /// 打开研究生院官网通知公告列表：研究生部分考试只在该处发布。
+  Future<void> _openGraduateOfficial() async {
+    final uri = Uri.tryParse(_graduateOfficialNoticeUrl);
+    if (uri == null) {
+      return;
+    }
+    var opened = false;
+    try {
+      opened = await ExternalLinkService().open(uri);
+    } catch (_) {
+      opened = false;
+    }
+    if (!opened && mounted) {
+      AppToast.show(context, '没有可用的浏览器打开这个链接', error: true);
     }
   }
 
@@ -208,11 +230,20 @@ class _ExamsPageState extends State<ExamsPage> {
     }
 
     if (exams.isEmpty) {
-      return AppEmptyState(
-        icon: Icons.fact_check_outlined,
-        title: '暂无考试安排',
-        message: '${viewModel.semesterName ?? '当前学期'} 暂时没有可展示的考试记录。',
-        scrollable: true,
+      return ListView(
+        padding: const EdgeInsets.only(bottom: 88),
+        children: [
+          if (viewModel.isGraduateAccount) ...[
+            _GraduateOfficialBanner(onOpenOfficial: _openGraduateOfficial),
+            const SizedBox(height: 18),
+          ],
+          AppEmptyState(
+            icon: Icons.fact_check_outlined,
+            title: '暂无考试安排',
+            message: '${viewModel.semesterName ?? '当前学期'} 暂时没有可展示的考试记录。',
+            scrollable: false,
+          ),
+        ],
       );
     }
 
@@ -225,6 +256,10 @@ class _ExamsPageState extends State<ExamsPage> {
       // 会被它压住——用户能滚动，但滚到底也看不全，等于永远少一条。
       padding: const EdgeInsets.only(bottom: 88),
       children: [
+        if (viewModel.isGraduateAccount) ...[
+          _GraduateOfficialBanner(onOpenOfficial: _openGraduateOfficial),
+          const SizedBox(height: 18),
+        ],
         if (!viewModel.isLoggedIn)
           Container(
             margin: const EdgeInsets.only(bottom: 18),
@@ -810,6 +845,79 @@ class _ExamEditedFlag extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// 研究生考试页的特别提示：部分考试只在研究生院官网通知与签到单里发布。
+///
+/// 研究生门户的「学期考试信息查询」只收录统一排考的课程，像综合英语这类
+/// 由研究生院官网另行发通知的考试不在其中；这里给出特别提示与官网直达入口。
+class _GraduateOfficialBanner extends StatelessWidget {
+  const _GraduateOfficialBanner({required this.onOpenOfficial});
+
+  final VoidCallback onOpenOfficial;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.accentTint(context),
+        borderRadius: BorderRadius.circular(AppRadius.card),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.info_outline_rounded,
+                size: 18,
+                color: AppColors.accentDeep(context),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                '特别提示',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.accentDeep(context),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '研究生部分考试（如综合英语）只在研究生院官网通知与签到单中发布，'
+            '请以研究生院官网通知为准。',
+            style: TextStyle(
+              fontSize: 13,
+              height: 1.45,
+              color: AppColors.textPrimary(context),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton.tonalIcon(
+              onPressed: onOpenOfficial,
+              icon: const Icon(Icons.open_in_new_rounded, size: 16),
+              label: const Text('查看官网'),
+              style: FilledButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                minimumSize: const Size(0, 34),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                visualDensity: VisualDensity.compact,
+                textStyle: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

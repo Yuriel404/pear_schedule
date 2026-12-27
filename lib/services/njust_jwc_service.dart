@@ -2328,16 +2328,10 @@ class NjustJwcService implements EvaluationGateway {
     }
 
     final table = document.querySelector('#ctl00_contentParent_dgData');
-    if (table == null) {
-      return const [];
-    }
-    final rows = table.querySelectorAll('tr');
-    if (rows.length <= 1) {
-      return const [];
-    }
-
-    // 列顺序按表头文字定位，不写死下标：研究生门户改版时列可能增删。
-    final headerCells = rows.first.querySelectorAll('th, td');
+    final rows = table?.querySelectorAll('tr') ?? const <dom.Element>[];
+    final headerCells = rows.isNotEmpty
+        ? rows.first.querySelectorAll('th, td')
+        : const <dom.Element>[];
     final columnIndex = <String, int>{};
     for (var i = 0; i < headerCells.length; i++) {
       final name = _normalizeWhitespace(headerCells[i].text);
@@ -2387,7 +2381,10 @@ class NjustJwcService implements EvaluationGateway {
     }
 
     entries.sort((left, right) => left.examTime.compareTo(right.examTime));
-    final seated = await _applyExamSeatNumbers(entries);
+    final seated = await _applyExamSeatNumbers(
+      entries,
+      semesterName: selectedSemester,
+    );
     _recordParsed(
       '解析考试安排（研究生）',
       '学期 $selectedSemester  ${seated.length} 条：'
@@ -2396,16 +2393,21 @@ class NjustJwcService implements EvaluationGateway {
     return seated;
   }
 
-  /// 研究生考试座位号填充。
+  /// 研究生考试座位号填充与补充。
   ///
-  /// 研究生门户的考试页只给考场与考场人数，没有本人座位号。座位号取自
-  /// 考试信息服务（按学号查询），匹配键是「日期 + 归一课程名」。
+  /// 研究生门户的考试页只给考场与考场人数，没有本人座位号；而且它只收录
+  /// 统一排考的课程，像综合英语这类由研究生院官网发通知、附签到单的考试并
+  /// 不在门户页面里。座位号与这些「门户没收录的考试」都来自考试信息服务
+  /// （按学号查询），匹配键是「日期 + 归一课程名」：
   ///
-  /// 任一环节失败都原样返回，不阻断考试列表：座位号只是展示字段。
-  Future<List<ExamEntry>> _applyExamSeatNumbers(List<ExamEntry> entries) async {
-    if (entries.isEmpty) {
-      return entries;
-    }
+  /// - 命中门户已有考试的：补座位号、空教室、原文链接；
+  /// - 命中但门户没有的：新增一条考试（课程名、时间、教室、座位号都来自座位记录）。
+  ///
+  /// 任一环节失败都原样返回，不阻断考试列表。
+  Future<List<ExamEntry>> _applyExamSeatNumbers(
+    List<ExamEntry> entries, {
+    String semesterName = '',
+  }) async {
     final sid = _activeUsername?.trim() ?? '';
     if (sid.isEmpty) {
       return entries;
@@ -2419,6 +2421,7 @@ class NjustJwcService implements EvaluationGateway {
       return entries;
     }
     final filled = <ExamEntry>[];
+    final usedHits = <ExamSeatHit>{};
     var matched = 0;
     for (final entry in entries) {
       final date = _examDateOf(entry.examTime);
@@ -2435,6 +2438,7 @@ class NjustJwcService implements EvaluationGateway {
         continue;
       }
       matched++;
+      usedHits.add(hit);
       filled.add(
         entry.copyWith(
           seatNumber: hit.seat,
@@ -2444,11 +2448,54 @@ class NjustJwcService implements EvaluationGateway {
         ),
       );
     }
+
+    // 门户没收录的考试（例如研究生院官网通知的英语考试）：座位记录里已
+    // 带齐课程名、日期时段、教室与座位号，直接补成考试条目。
+    final semester = semesterName.trim();
+    var added = 0;
+    for (final hit in hits) {
+      if (usedHits.contains(hit)) {
+        continue;
+      }
+      final course = hit.course.trim();
+      final date = hit.examDate.trim();
+      if (course.isEmpty || date.isEmpty) {
+        continue;
+      }
+      // 已经有一条同日期同课程的条目（例如教室/名称略有差异未命中）就跳过，
+      // 避免同一场考试列两次。
+      final normalized = ExamSeatHit.normalizeCourseName(course);
+      final exists = filled.any(
+        (entry) =>
+            _examDateOf(entry.examTime) == date &&
+            ExamSeatHit.normalizeCourseName(entry.courseName) == normalized,
+      );
+      if (exists) {
+        continue;
+      }
+      added++;
+      filled.add(
+        ExamEntry(
+          semester: semester,
+          courseCode: '',
+          courseName: course,
+          examTime: hit.examTimeText,
+          examRoom: hit.room,
+          seatNumber: hit.seat,
+          noticeUrl: hit.noticeUrl,
+          sourceUrl: hit.sourceUrl,
+        ),
+      );
+    }
+
+    if (added > 0) {
+      filled.sort((left, right) => left.examTime.compareTo(right.examTime));
+    }
     _recordParsed(
       '查询考试座位号',
-      matched == 0
+      matched == 0 && added == 0
           ? '学号 $sid 未匹配到座位记录'
-          : '学号 $sid 匹配 $matched/${entries.length} 条',
+          : '学号 $sid 匹配 $matched/${entries.length} 条，补充 $added 场门户未收录的考试',
     );
     return filled;
   }

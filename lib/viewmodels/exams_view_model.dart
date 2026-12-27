@@ -35,6 +35,7 @@ class ExamsViewModel extends ViewModel {
   );
   bool get hasExamsCache => _exams.hasExamsCache;
   bool get isLoggedIn => _account.isLoggedIn;
+  bool get isGraduateAccount => _account.isGraduateAccount;
   String? get semesterName => _schedule.semesterName;
   bool get isLoading => _account.isLoading || _session.running;
 

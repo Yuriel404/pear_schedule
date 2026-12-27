@@ -128,6 +128,104 @@ void main() {
       expect(exams, hasLength(1));
       expect(world.log, contains('GET $_graduateExamUrl'));
     });
+
+    test('座位记录里有、门户没收录的考试（英语）会补进考试列表', () async {
+      final world = _FakeWorld(
+        casUser: '20220701001',
+        graduateMenuBody: _graduateExamMenuBody,
+        graduateExamBody: _graduateExamBody,
+      );
+      final examInfo = _FakeExamInfoService([
+        const ExamSeatHit(
+          course: '高等工程数学Ⅰ',
+          examDate: '2026-12-13',
+          examStart: '08:25',
+          examEnd: '10:25',
+          location: '第 I 教学楼',
+          roomNo: '第3考场',
+          room: 'I-206',
+          seat: '31',
+          name: '张三',
+        ),
+        const ExamSeatHit(
+          course: '综合英语、进阶英语学术写作',
+          examDate: '2026-12-27',
+          examStart: '16:00',
+          examEnd: '18:00',
+          location: '第 I 教学楼、第 III 教学楼',
+          roomNo: '第8考场',
+          room: 'I-106',
+          seat: '32',
+          name: '张三',
+          teacher: '陆娇萍',
+          noticeUrl: 'https://gs.njust.edu.cn/notice/2',
+          sourceUrl: 'https://gs.njust.edu.cn/notice/2/checkin.xlsx',
+        ),
+      ]);
+      final service = _serviceWith(world, examInfo: examInfo);
+
+      expect(
+        await service.login(
+          username: '20220701001',
+          password: 'secret',
+          isGraduateAccount: true,
+        ),
+        isTrue,
+      );
+      final exams = await service.fetchExams(semesterName: '2026-2027秋学期');
+      expect(exams, hasLength(2));
+
+      final math = exams.firstWhere((e) => e.courseName == '高等工程数学I');
+      expect(math.seatNumber, '31');
+
+      final english = exams.firstWhere((e) => e.courseName.contains('综合英语'));
+      expect(english.semester, '2026-2027秋学期');
+      expect(english.examTime, '2026-12-27 16:00~18:00');
+      expect(english.examRoom, 'I-106');
+      expect(english.seatNumber, '32');
+      expect(english.noticeUrl, 'https://gs.njust.edu.cn/notice/2');
+      expect(
+        english.sourceUrl,
+        'https://gs.njust.edu.cn/notice/2/checkin.xlsx',
+      );
+    });
+
+    test('门户考试页为空时也会用座位记录生成考试条目', () async {
+      final world = _FakeWorld(
+        casUser: '20220701001',
+        graduateMenuBody: _graduateExamMenuBody,
+        graduateExamBody: _graduateEmptyExamBody,
+      );
+      final examInfo = _FakeExamInfoService([
+        const ExamSeatHit(
+          course: '综合英语、进阶英语学术写作',
+          examDate: '2026-12-27',
+          examStart: '16:00',
+          examEnd: '18:00',
+          location: '第 I 教学楼',
+          roomNo: '第8考场',
+          room: 'I-106',
+          seat: '32',
+          name: '张三',
+        ),
+      ]);
+      final service = _serviceWith(world, examInfo: examInfo);
+
+      expect(
+        await service.login(
+          username: '20220701001',
+          password: 'secret',
+          isGraduateAccount: true,
+        ),
+        isTrue,
+      );
+      final exams = await service.fetchExams(semesterName: '2026-2027秋学期');
+      expect(exams, hasLength(1));
+      expect(exams.single.courseName, '综合英语、进阶英语学术写作');
+      expect(exams.single.examTime, '2026-12-27 16:00~18:00');
+      expect(exams.single.examRoom, 'I-106');
+      expect(exams.single.seatNumber, '32');
+    });
   });
 }
 
@@ -350,6 +448,21 @@ const _graduateExamBody = '''
   <tr>
     <td>高等工程数学I</td><td>2026-12-13</td><td>上午 8:25-10:25</td>
     <td>I-206</td><td>50</td>
+  </tr>
+</table>
+</body></html>
+''';
+
+/// 门户考试页只有表头、没有考试记录（研究生门户常见：门户未收录某类考试）。
+const _graduateEmptyExamBody = '''
+<html><body>
+<select id="ctl00_contentParent_drpXq_drpXq">
+  <option selected="selected" value="2026-2027秋学期">2026-2027秋学期</option>
+</select>
+<table id="ctl00_contentParent_dgData">
+  <tr>
+    <th>考试课程</th><th>考试日期</th><th>考试时间</th>
+    <th>考试地点</th><th>考场人数</th>
   </tr>
 </table>
 </body></html>
