@@ -435,6 +435,72 @@ void main() {
     expect(api.scoreCalls, 0);
     expect(dorm.refreshCalls, 1);
   });
+
+  test('只记住江阴宿舍：刷新写回归属学号的分档，不碰全局旧键', () async {
+    await storage.remove(LocalSettingsRepository.backgroundExamCheckEnabledKey);
+    await storage.remove(
+      LocalSettingsRepository.backgroundScoreCheckEnabledKey,
+    );
+    const sid = '923000000';
+    await storage.setString(
+      SettingsRepository.dormEnergyAccountIdStorageKey,
+      sid,
+    );
+    final scopedKey = SettingsRepository.dormEnergyAccountKey(
+      SettingsRepository.dormEnergyMemosStorageKey,
+      sid,
+    );
+    await storage.setString(
+      scopedKey,
+      DormEnergyMemo.encodeList(const [
+        DormEnergyMemo(
+          campus: DormEnergyCampus.jiangyin,
+          roomLabel: '10舍103',
+          balance: 80.91,
+          key: '10103',
+        ),
+      ]),
+    );
+    await storage.setString(
+      SettingsRepository.dormEnergyMemosStorageKey,
+      DormEnergyMemo.encodeList(const [
+        DormEnergyMemo(
+          campus: DormEnergyCampus.jiangyin,
+          roomLabel: '10舍103',
+          balance: 1.0,
+          key: '10103',
+        ),
+      ]),
+    );
+    final rooms = <String>[];
+    final dorm = DormEnergyBackgroundRefresher(
+      storage: storage,
+      sessionPersistence: _FakeSessionPersistence(),
+      now: () => DateTime(2026, 12, 14, 7),
+      refreshJiangyin: (roomNo) async {
+        rooms.add(roomNo);
+        return const DormEnergyMemo(
+          campus: DormEnergyCampus.jiangyin,
+          roomLabel: '10舍103',
+          balance: 90.0,
+        );
+      },
+    );
+
+    final outcome = await build(dormEnergy: dorm).run();
+    expect(outcome.succeeded, isTrue);
+    expect(outcome.dormStatus, DormEnergyBackgroundStatus.updated);
+    expect(api.loginCalls, 0);
+    expect(rooms, ['10103']);
+    final stored = DormEnergyMemo.listFromJsonString(
+      storage.getString(scopedKey),
+    )!;
+    expect(stored.single.balance, 90.0);
+    final legacy = DormEnergyMemo.listFromJsonString(
+      storage.getString(SettingsRepository.dormEnergyMemosStorageKey),
+    )!;
+    expect(legacy.single.balance, 1.0);
+  });
 }
 
 Future<void> _writeExams(_FakeStorage storage, List<ExamEntry> exams) async {

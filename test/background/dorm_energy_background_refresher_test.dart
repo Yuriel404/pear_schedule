@@ -254,4 +254,143 @@ void main() {
     )!;
     expect(stored.single.balance, 455.0);
   });
+
+  test('按归属学号分档读写：只刷新当前学号的宿舍并写回该学号', () async {
+    const sidA = '2026000001';
+    const sidB = '2026000002';
+    final storage = _MemoryStorage();
+    await storage.setString(
+      SettingsRepository.dormEnergyAccountIdStorageKey,
+      sidA,
+    );
+    String memosKey(String sid) => SettingsRepository.dormEnergyAccountKey(
+      SettingsRepository.dormEnergyMemosStorageKey,
+      sid,
+    );
+    await storage.setString(
+      memosKey(sidA),
+      DormEnergyMemo.encodeList(const [jiangyinRoom]),
+    );
+    await storage.setString(
+      memosKey(sidB),
+      DormEnergyMemo.encodeList(const [cRoom]),
+    );
+    await storage.setString(
+      SettingsRepository.dormEnergyMemosStorageKey,
+      DormEnergyMemo.encodeList(const [livingRoom]),
+    );
+
+    var nanjingCalls = 0;
+    final refreshedJiangyin = <String>[];
+    final refresher = DormEnergyBackgroundRefresher(
+      storage: storage,
+      sessionPersistence: _FakeSessionPersistence(),
+      now: () => DateTime(2026, 12, 14, 7),
+      refreshNanjing: (memo) async {
+        nanjingCalls++;
+        return null;
+      },
+      refreshJiangyin: (roomNo) async {
+        refreshedJiangyin.add(roomNo);
+        return const DormEnergyMemo(
+          campus: DormEnergyCampus.jiangyin,
+          roomLabel: '10舍103',
+          balance: 90.0,
+        );
+      },
+    );
+
+    final outcome = await refresher.refreshIfDue();
+    expect(outcome.status, DormEnergyBackgroundStatus.updated);
+    expect(refreshedJiangyin, ['10103']);
+    expect(nanjingCalls, 0);
+
+    final storedA = DormEnergyMemo.listFromJsonString(
+      storage.getString(memosKey(sidA)),
+    )!;
+    expect(storedA.single.balance, 90.0);
+    final storedB = DormEnergyMemo.listFromJsonString(
+      storage.getString(memosKey(sidB)),
+    )!;
+    expect(storedB.single.balance, 447.12);
+    final global = DormEnergyMemo.listFromJsonString(
+      storage.getString(SettingsRepository.dormEnergyMemosStorageKey),
+    )!;
+    expect(global.single.balance, 40.54);
+  });
+
+  test('刷新时段标记按学号分档：一个学号刷新过不阻塞另一个学号', () async {
+    const sidA = '2026000001';
+    const sidB = '2026000002';
+    final storage = _MemoryStorage();
+    String memosKey(String sid) => SettingsRepository.dormEnergyAccountKey(
+      SettingsRepository.dormEnergyMemosStorageKey,
+      sid,
+    );
+    Future<void> bind(String sid) async {
+      await storage.setString(
+        SettingsRepository.dormEnergyAccountIdStorageKey,
+        sid,
+      );
+      await storage.setString(
+        memosKey(sid),
+        DormEnergyMemo.encodeList(const [jiangyinRoom]),
+      );
+    }
+
+    var calls = 0;
+    final refresher = DormEnergyBackgroundRefresher(
+      storage: storage,
+      sessionPersistence: _FakeSessionPersistence(),
+      now: () => DateTime(2026, 12, 14, 7),
+      refreshJiangyin: (_) async {
+        calls++;
+        return const DormEnergyMemo(
+          campus: DormEnergyCampus.jiangyin,
+          roomLabel: '10舍103',
+          balance: 90.0,
+        );
+      },
+    );
+
+    await bind(sidA);
+    expect(
+      (await refresher.refreshIfDue()).status,
+      DormEnergyBackgroundStatus.updated,
+    );
+    await bind(sidB);
+    expect(
+      (await refresher.refreshIfDue()).status,
+      DormEnergyBackgroundStatus.updated,
+    );
+    expect(calls, 2);
+
+    await storage.setString(
+      SettingsRepository.dormEnergyAccountIdStorageKey,
+      sidA,
+    );
+    expect(
+      (await refresher.refreshIfDue()).status,
+      DormEnergyBackgroundStatus.skipped,
+    );
+    expect(calls, 2);
+    expect(
+      storage.getString(
+        SettingsRepository.dormEnergyAccountKey(
+          DormEnergyBackgroundRefresher.lastSlotStorageKey,
+          sidA,
+        ),
+      ),
+      isNotNull,
+    );
+    expect(
+      storage.getString(
+        SettingsRepository.dormEnergyAccountKey(
+          DormEnergyBackgroundRefresher.lastSlotStorageKey,
+          sidB,
+        ),
+      ),
+      isNotNull,
+    );
+  });
 }

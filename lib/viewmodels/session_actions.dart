@@ -94,6 +94,11 @@ class SessionActions extends ChangeNotifier {
     if (!_account.isDemoSession) {
       await migrateLegacyCollaborationStorage(_account.lastLoginStudentId);
     }
+    // 宿舍电费按学号分档：在读任何电费设置之前，先把归属对齐到上次登录的学号。
+    final lastStudentId = _account.lastLoginStudentId;
+    if (lastStudentId != null && lastStudentId.isNotEmpty) {
+      await _settings.useDormEnergyAccount(lastStudentId);
+    }
     // 几份缓存互不依赖，并行读取可以少等几个往返。
     await Future.wait([
       _schedule.restore(),
@@ -244,6 +249,9 @@ class SessionActions extends ChangeNotifier {
         return false;
       }
       await _schedule.useAccount(AccountRepository.studentIdOf(username));
+      await _settings.useDormEnergyAccount(
+        AccountRepository.studentIdOf(username),
+      );
       await _account.rememberAccountName(_schedule.studentName ?? '');
       return true;
     } catch (error) {
@@ -335,6 +343,7 @@ class SessionActions extends ChangeNotifier {
       // 登录成功后把本地存档对齐到该学号：备注与自定义课程各归各的，
       // 不同学号之间不会互相读到对方的数据。同号重登时是空操作。
       await _schedule.useAccount(studentId);
+      await _settings.useDormEnergyAccount(studentId);
       _syncAccountCenterAfterLogin();
       if (_account.isDemoSession) {
         // 演示态只替换内存，不能拿 demo 覆盖真实账号的远程缓存。
@@ -431,6 +440,7 @@ class SessionActions extends ChangeNotifier {
                 _exams.hasExamsCache
           : previousStudentId != studentId;
       await _schedule.useAccount(studentId);
+      await _settings.useDormEnergyAccount(studentId);
       _syncAccountCenterAfterLogin();
       if (changed) {
         await _schedule.clearRemoteState();

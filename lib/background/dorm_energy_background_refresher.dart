@@ -79,24 +79,41 @@ class DormEnergyBackgroundRefresher {
   }
 
   /// 后台 isolate 里不经过 SettingsRepository，直接读摘要判断有没有目标。
+  ///
+  /// 读写的键与前台 `SettingsRepository` 保持一致：按已归属的学号分档，
+  /// 尚未归属（旧数据 / 未登录）时退回全局旧键。
   Future<List<DormEnergyMemo>> readMemos() async {
     final prefs = await _storage.open();
-    return _readMemos(prefs);
+    return _readMemos(prefs, _accountId(prefs));
   }
 
-  List<DormEnergyMemo> _readMemos(PreferencesService prefs) {
+  /// 当前电费分档所属的学号，取自 `SettingsRepository` 落盘的归属标记。
+  String _accountId(PreferencesService prefs) {
+    return prefs
+            .getString(SettingsRepository.dormEnergyAccountIdStorageKey)
+            ?.trim() ??
+        '';
+  }
+
+  List<DormEnergyMemo> _readMemos(PreferencesService prefs, String accountId) {
+    String key(String base) =>
+        SettingsRepository.dormEnergyAccountKey(base, accountId);
     return DormEnergyMemo.listFromJsonString(
-          prefs.getString(SettingsRepository.dormEnergyMemosStorageKey),
+          prefs.getString(key(SettingsRepository.dormEnergyMemosStorageKey)),
         ) ??
         DormEnergyMemo.listFromJsonString(
-          prefs.getString(SettingsRepository.dormEnergyMemoStorageKey),
+          prefs.getString(key(SettingsRepository.dormEnergyMemoStorageKey)),
         ) ??
         const [];
   }
 
   Future<DormEnergyBackgroundOutcome> refreshIfDue() async {
     final prefs = await _storage.open();
-    final memos = DormEnergyMemo.dedupe(_readMemos(prefs));
+    // 本次刷新全程固定同一个学号分档：中途换号也不会把结果写到另一个学号名下。
+    final accountId = _accountId(prefs);
+    String key(String base) =>
+        SettingsRepository.dormEnergyAccountKey(base, accountId);
+    final memos = DormEnergyMemo.dedupe(_readMemos(prefs, accountId));
     if (memos.isEmpty) {
       return const DormEnergyBackgroundOutcome(
         status: DormEnergyBackgroundStatus.disabled,
@@ -113,7 +130,8 @@ class DormEnergyBackgroundRefresher {
       );
     }
     final slotKey = _slotKey(now, slot);
-    if (prefs.getString(lastSlotStorageKey) == slotKey) {
+    final slotStorageKey = key(lastSlotStorageKey);
+    if (prefs.getString(slotStorageKey) == slotKey) {
       return DormEnergyBackgroundOutcome(
         status: DormEnergyBackgroundStatus.skipped,
         message: '本时段已刷新',
@@ -127,7 +145,7 @@ class DormEnergyBackgroundRefresher {
     try {
       for (final memo in memos) {
         try {
-          final next = await _refreshOne(memo, prefs);
+          final next = await _refreshOne(memo, prefs, accountId);
           // 刷新结果保留原 key，避免旧摘要的 key 被改写后去重错位。
           final merged = next == null
               ? memo
@@ -152,7 +170,7 @@ class DormEnergyBackgroundRefresher {
       }
       if (succeeded > 0) {
         await prefs.setString(
-          SettingsRepository.dormEnergyMemosStorageKey,
+          key(SettingsRepository.dormEnergyMemosStorageKey),
           DormEnergyMemo.encodeList(DormEnergyMemo.dedupe(updated)),
         );
       }
@@ -176,13 +194,15 @@ class DormEnergyBackgroundRefresher {
       );
     } finally {
       // 失败也记本时段：一个时段只尝试一次，避免每 15 分钟重试到触发风控。
-      await prefs.setString(lastSlotStorageKey, slotKey);
+      // 时段标记也按学号分档，一个账号刷新过不阻塞另一个账号。
+      await prefs.setString(slotStorageKey, slotKey);
     }
   }
 
   Future<DormEnergyMemo?> _refreshOne(
     DormEnergyMemo memo,
     PreferencesService prefs,
+    String accountId,
   ) async {
     switch (memo.campus) {
       case DormEnergyCampus.nanjing:
@@ -191,10 +211,13 @@ class DormEnergyBackgroundRefresher {
         return _fetchNanjing(memo);
       case DormEnergyCampus.jiangyin:
         // 摘要 key 就是江阴登录房号；旧版摘要没有 key 时退回旧的单宿舍键。
+        final fallbackKey = SettingsRepository.dormEnergyAccountKey(
+          SettingsRepository.jiangyinDormRoomStorageKey,
+          accountId,
+        );
         final roomNo = memo.key.isNotEmpty
             ? memo.key
-            : (prefs.getString(SettingsRepository.jiangyinDormRoomStorageKey) ??
-                  '');
+            : (prefs.getString(fallbackKey) ?? '');
         return _fetchJiangyinWithDefault(roomNo, memo);
     }
   }

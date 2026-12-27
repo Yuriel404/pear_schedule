@@ -99,6 +99,15 @@ abstract class SettingsRepository extends Repository {
   /// 个人页电费格最多显示几间宿舍。
   static const int maxDormEnergyPersonalPicks = 2;
 
+  /// 宿舍电费存储键按学号分档：未归属时返回原键，归属后追加 `_<学号>`。
+  static String dormEnergyAccountKey(String base, String studentId) {
+    final sid = studentId.trim();
+    return sid.isEmpty ? base : '${base}_$sid';
+  }
+
+  /// 当前宿舍电费绑定归属的学号存储键；不存在表示尚未归属，仍读写全局旧键。
+  static const String dormEnergyAccountIdStorageKey = 'dorm_energy_account_id';
+
   /// 电费页每个校区「宿舍一 / 宿舍二」两个槽位的存储键。
   static const String dormEnergySlotsStorageKey = 'dorm_energy_slots';
 
@@ -646,6 +655,15 @@ abstract class SettingsRepository extends Repository {
 
   /// 后台 isolate 可能改写了电费摘要；前台回到前台时读回内存。
   Future<void> reloadDormEnergyMemo();
+
+  /// 当前宿舍电费绑定所属的学号；空串表示尚未归属（旧数据 / 未登录）。
+  String get dormEnergyAccountId;
+
+  /// 把宿舍电费绑定切换到 [studentId]。
+  ///
+  /// 首次归属时把旧版全局键里的绑定迁到该学号下并删除全局键；换号时只载入
+  /// 目标学号自己的绑定，不同学号之间互不可见。
+  Future<void> useDormEnergyAccount(String studentId);
 }
 
 class LocalSettingsRepository extends SettingsRepository {
@@ -1021,6 +1039,23 @@ class LocalSettingsRepository extends SettingsRepository {
 
   /// 南京校区是否成功查询过至少一次宿舍电费。
   bool _nanjingDormKnown = false;
+
+  /// 宿舍电费绑定当前归属的学号。
+  ///
+  /// 换号后各学号只看到自己的绑定：空串表示尚未归属（登录前 / 旧版数据），
+  /// 此时仍读写全局旧键，等第一次 [useDormEnergyAccount] 时迁移到该学号名下。
+  String _dormEnergyAccountId = '';
+
+  /// 演示态：电费用独立的 `demo` 分档，不改动真实账号的归属与分档。
+  bool _dormEnergyDemoMode = false;
+
+  /// 按学号分档的宿舍电费存储键。
+  ///
+  /// 未归属时用全局旧键（兼容旧版数据），归属后加 `_<学号>` 后缀。
+  String _dormKey(String base) => SettingsRepository.dormEnergyAccountKey(
+    base,
+    _dormEnergyDemoMode ? DemoSession.studentId : _dormEnergyAccountId,
+  );
   @override
   bool get hasScheduleBackground =>
       _scheduleBackgroundBytes != null || _scheduleBackgroundVideoPath != null;
@@ -1043,25 +1078,30 @@ class LocalSettingsRepository extends SettingsRepository {
     final seed = int.tryParse(prefs.getString(_themeSeedColorKey) ?? '');
     _themeSeedColor = seed != null && _validThemeSeedColor(seed) ? seed : null;
     _floatingSnackBar = prefs.getBool(_floatingSnackBarKey) ?? true;
-    final dormRoom = prefs.getString(_jiangyinDormRoomKey)?.trim() ?? '';
+    _dormEnergyAccountId =
+        prefs.getString(_dormEnergyAccountIdKey)?.trim() ?? '';
+    _dormEnergyDemoMode = false;
+    final dormRoom =
+        prefs.getString(_dormKey(_jiangyinDormRoomKey))?.trim() ?? '';
     _jiangyinDormRoom = dormRoom.isEmpty ? null : dormRoom;
     _dormEnergyMemos =
         DormEnergyMemo.listFromJsonString(
-          prefs.getString(_dormEnergyMemosKey),
+          prefs.getString(_dormKey(_dormEnergyMemosKey)),
         ) ??
         DormEnergyMemo.listFromJsonString(
-          prefs.getString(_dormEnergyMemoKey),
+          prefs.getString(_dormKey(_dormEnergyMemoKey)),
         ) ??
         const [];
     _dormEnergyPersonalPicks = _decodeDormEnergyPicks(
-      prefs.getString(_dormEnergyPersonalPicksKey),
+      prefs.getString(_dormKey(_dormEnergyPersonalPicksKey)),
     );
     _dormEnergyPersonalPicksSet =
-        prefs.getString(_dormEnergyPersonalPicksKey) != null;
+        prefs.getString(_dormKey(_dormEnergyPersonalPicksKey)) != null;
     _dormEnergySlots = DormEnergySlots.fromJsonString(
-      prefs.getString(_dormEnergySlotsKey),
+      prefs.getString(_dormKey(_dormEnergySlotsKey)),
     );
-    _nanjingDormKnown = prefs.getBool(_nanjingDormKnownKey) ?? false;
+    _nanjingDormKnown =
+        prefs.getBool(_dormKey(_nanjingDormKnownKey)) ?? false;
     _showSyncReadyNotice = prefs.getBool(_showSyncReadyNoticeKey) ?? true;
     _showSemesterDateMissingNotice =
         prefs.getBool(_showSemesterDateMissingNoticeKey) ?? true;
@@ -2778,6 +2818,24 @@ class LocalSettingsRepository extends SettingsRepository {
   static const _nanjingDormKnownKey =
       SettingsRepository.nanjingDormKnownStorageKey;
 
+  /// 当前宿舍电费归属的学号存储键；不存在表示尚未归属，仍读写全局旧键。
+  static const _dormEnergyAccountIdKey =
+      SettingsRepository.dormEnergyAccountIdStorageKey;
+
+  /// 按学号分档的电费字符串键；首次归属时逐个迁移。
+  static const _dormEnergyBaseKeys = <String>[
+    SettingsRepository.jiangyinDormRoomStorageKey,
+    SettingsRepository.dormEnergyMemoStorageKey,
+    SettingsRepository.dormEnergyMemosStorageKey,
+    SettingsRepository.dormEnergyPersonalPicksStorageKey,
+    SettingsRepository.dormEnergySlotsStorageKey,
+  ];
+
+  /// 按学号分档的电费布尔键；首次归属时逐个迁移。
+  static const _dormEnergyBoolBaseKeys = <String>[
+    SettingsRepository.nanjingDormKnownStorageKey,
+  ];
+
   /// 解个人页显示选择：只保留去重后的前两间；坏数据当作空。
   static List<String> _decodeDormEnergyPicks(String? raw) {
     final text = raw?.trim() ?? '';
@@ -2816,8 +2874,8 @@ class LocalSettingsRepository extends SettingsRepository {
     final prefs = await _storage.open();
     final encoded = slots.encode();
     final saved = slots.isEmpty
-        ? await prefs.remove(_dormEnergySlotsKey)
-        : await prefs.setString(_dormEnergySlotsKey, encoded);
+        ? await prefs.remove(_dormKey(_dormEnergySlotsKey))
+        : await prefs.setString(_dormKey(_dormEnergySlotsKey), encoded);
     if (!saved) throw StateError('电费宿舍选择保存失败');
     _dormEnergySlots = slots;
     notifyListeners();
@@ -2839,7 +2897,7 @@ class LocalSettingsRepository extends SettingsRepository {
     final prefs = await _storage.open();
     // 空列表也要写入 `[]`：保留「用户显式清空所有显示」与「从没设置过」的区别。
     final saved = await prefs.setString(
-      _dormEnergyPersonalPicksKey,
+      _dormKey(_dormEnergyPersonalPicksKey),
       jsonEncode(next),
     );
     if (!saved) throw StateError('个人页电费显示设置保存失败');
@@ -2865,8 +2923,8 @@ class LocalSettingsRepository extends SettingsRepository {
     if ((_jiangyinDormRoom ?? '') == normalized) return;
     final prefs = await _storage.open();
     final saved = normalized.isEmpty
-        ? await prefs.remove(_jiangyinDormRoomKey)
-        : await prefs.setString(_jiangyinDormRoomKey, normalized);
+        ? await prefs.remove(_dormKey(_jiangyinDormRoomKey))
+        : await prefs.setString(_dormKey(_jiangyinDormRoomKey), normalized);
     if (!saved) throw StateError('宿舍号保存失败');
     _jiangyinDormRoom = normalized.isEmpty ? null : normalized;
     notifyListeners();
@@ -2880,8 +2938,8 @@ class LocalSettingsRepository extends SettingsRepository {
     if (_nanjingDormKnown == value) return;
     final prefs = await _storage.open();
     final saved = value
-        ? await prefs.setBool(_nanjingDormKnownKey, true)
-        : await prefs.remove(_nanjingDormKnownKey);
+        ? await prefs.setBool(_dormKey(_nanjingDormKnownKey), true)
+        : await prefs.remove(_dormKey(_nanjingDormKnownKey));
     if (!saved) throw StateError('南京宿舍电费状态保存失败');
     _nanjingDormKnown = value;
     notifyListeners();
@@ -2900,11 +2958,11 @@ class LocalSettingsRepository extends SettingsRepository {
     if (currentEncoded == encoded) return;
     final prefs = await _storage.open();
     final saved = encoded.isEmpty
-        ? await prefs.remove(_dormEnergyMemosKey)
-        : await prefs.setString(_dormEnergyMemosKey, encoded);
+        ? await prefs.remove(_dormKey(_dormEnergyMemosKey))
+        : await prefs.setString(_dormKey(_dormEnergyMemosKey), encoded);
     if (!saved) throw StateError('宿舍电费摘要保存失败');
     // 新键生效后清掉旧版单条存档，避免两套数据长期并存。
-    await prefs.remove(_dormEnergyMemoKey);
+    await prefs.remove(_dormKey(_dormEnergyMemoKey));
     _dormEnergyMemos = list;
     notifyListeners();
   }
@@ -2943,17 +3001,17 @@ class LocalSettingsRepository extends SettingsRepository {
     final prefs = await _storage.open();
     final next =
         DormEnergyMemo.listFromJsonString(
-          prefs.getString(_dormEnergyMemosKey),
+          prefs.getString(_dormKey(_dormEnergyMemosKey)),
         ) ??
         DormEnergyMemo.listFromJsonString(
-          prefs.getString(_dormEnergyMemoKey),
+          prefs.getString(_dormKey(_dormEnergyMemoKey)),
         ) ??
         const <DormEnergyMemo>[];
-    final nextPicksRaw = prefs.getString(_dormEnergyPersonalPicksKey);
+    final nextPicksRaw = prefs.getString(_dormKey(_dormEnergyPersonalPicksKey));
     final nextPicks = _decodeDormEnergyPicks(nextPicksRaw);
     final nextPicksSet = nextPicksRaw != null;
     final nextSlots = DormEnergySlots.fromJsonString(
-      prefs.getString(_dormEnergySlotsKey),
+      prefs.getString(_dormKey(_dormEnergySlotsKey)),
     );
     final nextEncoded = next.isEmpty ? '' : DormEnergyMemo.encodeList(next);
     final currentEncoded = _dormEnergyMemos.isEmpty
@@ -2969,5 +3027,84 @@ class LocalSettingsRepository extends SettingsRepository {
     _dormEnergyPersonalPicksSet = nextPicksSet;
     _dormEnergySlots = nextSlots;
     notifyListeners();
+  }
+
+  @override
+  String get dormEnergyAccountId => _dormEnergyAccountId;
+
+  @override
+  Future<void> useDormEnergyAccount(String studentId) async {
+    final next = studentId.trim();
+    if (next.isEmpty) return;
+    // 演示态不读写任何真实账号的电费分档：只用内存里的空状态与 `demo` 分档。
+    // 退出演示并重新登录真实账号时会再按真实学号载入。
+    if (_demoSession?.active ?? false) {
+      if (_dormEnergyDemoMode) return;
+      _dormEnergyDemoMode = true;
+      _clearDormEnergyState();
+      notifyListeners();
+      return;
+    }
+    if (!_dormEnergyDemoMode && next == _dormEnergyAccountId) return;
+    _dormEnergyDemoMode = false;
+    final prefs = await _storage.open();
+    // 首次归属：把旧版全局键里的绑定一次性迁到该学号名下并删除全局键，
+    // 之后再切到别的学号就不会再读到这份数据。
+    if (_dormEnergyAccountId.isEmpty) {
+      for (final base in _dormEnergyBaseKeys) {
+        final legacy = prefs.getString(base);
+        if (legacy == null) continue;
+        final scoped = SettingsRepository.dormEnergyAccountKey(base, next);
+        if (prefs.getString(scoped) == null) {
+          await prefs.setString(scoped, legacy);
+        }
+        await prefs.remove(base);
+      }
+      for (final base in _dormEnergyBoolBaseKeys) {
+        final legacy = prefs.getBool(base);
+        if (legacy == null) continue;
+        final scoped = SettingsRepository.dormEnergyAccountKey(base, next);
+        if (prefs.getBool(scoped) == null) {
+          await prefs.setBool(scoped, legacy);
+        }
+        await prefs.remove(base);
+      }
+    }
+    // 换号或首次归属：只读目标学号自己的分档，上个学号的数据留在各自分档里。
+    _dormEnergyAccountId = next;
+    await prefs.setString(_dormEnergyAccountIdKey, next);
+    await _loadDormEnergyForAccount(prefs);
+    notifyListeners();
+  }
+
+  void _clearDormEnergyState() {
+    _jiangyinDormRoom = null;
+    _dormEnergyMemos = const [];
+    _dormEnergyPersonalPicks = const [];
+    _dormEnergyPersonalPicksSet = false;
+    _dormEnergySlots = const DormEnergySlots();
+    _nanjingDormKnown = false;
+  }
+
+  Future<void> _loadDormEnergyForAccount(PreferencesService prefs) async {
+    final dormRoom =
+        prefs.getString(_dormKey(_jiangyinDormRoomKey))?.trim() ?? '';
+    _jiangyinDormRoom = dormRoom.isEmpty ? null : dormRoom;
+    _dormEnergyMemos =
+        DormEnergyMemo.listFromJsonString(
+          prefs.getString(_dormKey(_dormEnergyMemosKey)),
+        ) ??
+        DormEnergyMemo.listFromJsonString(
+          prefs.getString(_dormKey(_dormEnergyMemoKey)),
+        ) ??
+        const [];
+    final picksRaw = prefs.getString(_dormKey(_dormEnergyPersonalPicksKey));
+    _dormEnergyPersonalPicks = _decodeDormEnergyPicks(picksRaw);
+    _dormEnergyPersonalPicksSet = picksRaw != null;
+    _dormEnergySlots = DormEnergySlots.fromJsonString(
+      prefs.getString(_dormKey(_dormEnergySlotsKey)),
+    );
+    _nanjingDormKnown =
+        prefs.getBool(_dormKey(_nanjingDormKnownKey)) ?? false;
   }
 }

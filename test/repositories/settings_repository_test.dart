@@ -9,6 +9,7 @@ import 'package:njust_schedule/models/course_color_override.dart';
 import 'package:njust_schedule/models/dorm_energy_memo.dart';
 import 'package:njust_schedule/models/dorm_energy_slots.dart';
 import 'package:njust_schedule/repositories/settings_repository.dart';
+import 'package:njust_schedule/services/demo_session.dart';
 import 'package:njust_schedule/services/image_picker_service.dart';
 import 'package:njust_schedule/services/preferences_service.dart';
 import 'package:njust_schedule/services/webvpn_channel.dart';
@@ -1037,5 +1038,184 @@ void main() {
     final cleared = LocalSettingsRepository(storage, ImagePickerService());
     await cleared.restore();
     expect(cleared.nanjingDormKnown, isFalse);
+  });
+
+  test('宿舍电费绑定按学号分档：首次归属迁移全局键，换号互不可见', () async {
+    final storage = _MemoryStorage();
+    await storage.setString(
+      SettingsRepository.dormEnergyMemosStorageKey,
+      '[{"campus":"jiangyin","room":"10舍103","balance":80.91}]',
+    );
+    final settings = LocalSettingsRepository(storage, ImagePickerService());
+    await settings.restore();
+    expect(settings.dormEnergyAccountId, isEmpty);
+    expect(settings.dormEnergyMemos.length, 1);
+
+    // 首次归属：把全局键迁移到该学号下并删除全局键。
+    await settings.useDormEnergyAccount('2026000001');
+    expect(settings.dormEnergyAccountId, '2026000001');
+    expect(settings.dormEnergyMemos.length, 1);
+    expect(
+      storage.getString(SettingsRepository.dormEnergyMemosStorageKey),
+      isNull,
+    );
+    expect(
+      storage.getString('dorm_energy_memos_2026000001'),
+      isNotNull,
+    );
+
+    // 换到另一个学号：只看到它自己的（此处为空）绑定。
+    await settings.useDormEnergyAccount('2026000002');
+    expect(settings.dormEnergyAccountId, '2026000002');
+    expect(settings.dormEnergyMemos, isEmpty);
+
+    // 再切回第一个学号：读到它自己的分档。
+    await settings.useDormEnergyAccount('2026000001');
+    expect(settings.dormEnergyMemos.length, 1);
+    expect(settings.dormEnergyMemos.single.roomLabel, '10舍103');
+
+    // 重新打开仓库后归属学号仍然保留。
+    final reopened = LocalSettingsRepository(storage, ImagePickerService());
+    await reopened.restore();
+    expect(reopened.dormEnergyAccountId, '2026000001');
+    expect(reopened.dormEnergyMemos.length, 1);
+  });
+
+  test('首次归属迁移全部电费键（含布尔标记），每个学号只读自己的分档', () async {
+    const sidA = '2026000001';
+    const sidB = '2026000002';
+    final storage = _MemoryStorage();
+    await storage.setString(
+      SettingsRepository.jiangyinDormRoomStorageKey,
+      '10103',
+    );
+    await storage.setString(
+      SettingsRepository.dormEnergyMemosStorageKey,
+      '[{"campus":"jiangyin","room":"10舍103","balance":80.91,"key":"10103"}]',
+    );
+    await storage.setString(
+      SettingsRepository.dormEnergyPersonalPicksStorageKey,
+      '["jiangyin:10103"]',
+    );
+    await storage.setString(
+      SettingsRepository.dormEnergySlotsStorageKey,
+      '{"jiangyin":{"slot1":"jiangyin:10103"}}',
+    );
+    await storage.setBool(SettingsRepository.nanjingDormKnownStorageKey, true);
+
+    // B 已经有自己的分档，A 的首次归属不能把它覆盖。
+    await storage.setString(
+      SettingsRepository.dormEnergyAccountKey(
+        SettingsRepository.dormEnergyMemosStorageKey,
+        sidB,
+      ),
+      '[{"campus":"nanjing","room":"27舍1307-C","balance":45.67,"key":"nju"}]',
+    );
+
+    final settings = LocalSettingsRepository(storage, ImagePickerService());
+    await settings.restore();
+    await settings.useDormEnergyAccount(sidA);
+
+    expect(settings.jiangyinDormRoom, '10103');
+    expect(settings.dormEnergyMemos.single.roomLabel, '10舍103');
+    expect(settings.dormEnergyPersonalPicks, ['jiangyin:10103']);
+    expect(settings.dormEnergyPersonalPicksSet, isTrue);
+    expect(settings.dormEnergySlots.jiangyin.slot1, 'jiangyin:10103');
+    expect(settings.nanjingDormKnown, isTrue);
+
+    // 旧全局键（含布尔键）已迁走。
+    expect(
+      storage.getString(SettingsRepository.jiangyinDormRoomStorageKey),
+      isNull,
+    );
+    expect(
+      storage.getString(SettingsRepository.dormEnergyMemosStorageKey),
+      isNull,
+    );
+    expect(
+      storage.getString(SettingsRepository.dormEnergyPersonalPicksStorageKey),
+      isNull,
+    );
+    expect(
+      storage.getString(SettingsRepository.dormEnergySlotsStorageKey),
+      isNull,
+    );
+    expect(
+      storage.getBool(SettingsRepository.nanjingDormKnownStorageKey),
+      isNull,
+    );
+
+    // 切到 B：只看到 B 自己的绑定，A 的键不受影响。
+    await settings.useDormEnergyAccount(sidB);
+    expect(settings.jiangyinDormRoom, isNull);
+    expect(settings.dormEnergyMemos.single.roomLabel, '27舍1307-C');
+    expect(settings.dormEnergyPersonalPicksSet, isFalse);
+    expect(settings.dormEnergySlots.isEmpty, isTrue);
+    expect(settings.nanjingDormKnown, isFalse);
+    expect(
+      storage.getString(
+        SettingsRepository.dormEnergyAccountKey(
+          SettingsRepository.dormEnergyMemosStorageKey,
+          sidA,
+        ),
+      ),
+      contains('10舍103'),
+    );
+  });
+
+  test('演示态电费使用独立分档，不读取或改动真实账号的绑定', () async {
+    const sidA = '2026000001';
+    final storage = _MemoryStorage();
+    await storage.setString(
+      SettingsRepository.dormEnergyAccountIdStorageKey,
+      sidA,
+    );
+    final realKey = SettingsRepository.dormEnergyAccountKey(
+      SettingsRepository.dormEnergyMemosStorageKey,
+      sidA,
+    );
+    await storage.setString(
+      realKey,
+      '[{"campus":"jiangyin","room":"10舍103","balance":80.91,"key":"10103"}]',
+    );
+    final demo = DemoSession()..activate();
+    final settings = LocalSettingsRepository(
+      storage,
+      ImagePickerService(),
+      demoSession: demo,
+    );
+    await settings.restore();
+    await settings.useDormEnergyAccount(DemoSession.studentId);
+    expect(settings.dormEnergyMemos, isEmpty);
+    expect(settings.dormEnergyAccountId, sidA);
+
+    // 演示态里添加宿舍只写 demo 分档，不碰真实账号。
+    await settings.setDormEnergyMemos(const [
+      DormEnergyMemo(
+        campus: DormEnergyCampus.jiangyin,
+        roomLabel: '演示宿舍',
+        balance: 1.0,
+        key: 'demo-room',
+      ),
+    ]);
+    expect(
+      storage.getString(
+        SettingsRepository.dormEnergyAccountKey(
+          SettingsRepository.dormEnergyMemosStorageKey,
+          DemoSession.studentId,
+        ),
+      ),
+      contains('演示宿舍'),
+    );
+    expect(storage.getString(realKey), contains('10舍103'));
+    expect(
+      storage.getString(SettingsRepository.dormEnergyAccountIdStorageKey),
+      sidA,
+    );
+
+    // 退出演示后重新按真实学号载入，仍是原来的绑定。
+    demo.deactivate();
+    await settings.useDormEnergyAccount(sidA);
+    expect(settings.dormEnergyMemos.single.roomLabel, '10舍103');
   });
 }
