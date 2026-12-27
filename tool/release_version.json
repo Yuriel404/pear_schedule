@@ -9,7 +9,8 @@
     "1.1.8-preview": 10117,
     "1.2.0": 10118,
     "1.2.1": 10122,
-    "1.2.2": 10170
+    "1.2.2": 10170,
+    "1.2.3": 10171
   },
   "history": [
     {
@@ -1404,6 +1405,18 @@
       "bytes": 37883924,
       "verified": "ok",
       "sha256": "46e52f4e5f9f0937aea055371db5675ab6a4dec7260f8ed9c740857af9720157"
+    },
+    {
+      "versionName": "1.2.3",
+      "versionCode": 10171,
+      "action": "当前值 +1",
+      "at": "2026-12-27T13:18:59.308467",
+      "commit": "fb738694",
+      "format": "apk",
+      "artifact": "F:\\Github\\schedule\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+      "bytes": 38122976,
+      "verified": "ok",
+      "sha256": "9488724930e9f66ccae6006ae397e619f2aacbcf54b9c8ce0acf66279df99973"
     }
   ]
 }
