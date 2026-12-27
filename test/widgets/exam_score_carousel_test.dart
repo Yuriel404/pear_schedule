@@ -37,6 +37,7 @@ Widget _host(
   ValueChanged<ExamScoreCarouselItem>? onTap,
   Set<String> visitedKeys = const <String>{},
   VoidCallback? onDismiss,
+  Duration interval = const Duration(seconds: 4),
 }) {
   return MaterialApp(
     home: Scaffold(
@@ -44,11 +45,15 @@ Widget _host(
         items: items,
         visitedKeys: visitedKeys,
         onDismiss: onDismiss,
+        interval: interval,
         onTapItem: onTap ?? (_) {},
       ),
     ),
   );
 }
+
+Finder _dot(int index) =>
+    find.byKey(ValueKey<String>('exam-score-carousel-dot-$index'));
 
 void main() {
   testWidgets('没有条目时不占位', (tester) async {
@@ -168,5 +173,57 @@ void main() {
     await tester.pump();
     // 未抛异常且页面仍显示该条目，说明已查看条目可以再次点开。
     expect(find.textContaining('高等数学'), findsWidgets);
+  });
+
+  testWidgets('条目很多时圆点最多 5 个、放在通知下方且不溢出', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final items = [
+      for (var i = 0; i < 30; i++) _scoreItem('课程$i', '${60 + i}'),
+    ];
+    await tester.pumpWidget(
+      _host(items, interval: const Duration(hours: 1)),
+    );
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    for (var i = 0; i < 5; i++) {
+      expect(_dot(i), findsOneWidget);
+    }
+    expect(_dot(5), findsNothing);
+    expect(tester.getSize(_dot(0)).width, 16);
+    // 指示点在通知内容下方，而不是挤在右侧。
+    final pageBottom = tester.getRect(find.byType(PageView)).bottom;
+    expect(tester.getRect(_dot(0)).top, greaterThanOrEqualTo(pageBottom));
+  });
+
+  testWidgets('超过 5 条时仍能滑到第 6 条，圆点窗口随页移动且始终不换行', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final items = [
+      for (var i = 0; i < 6; i++) _scoreItem('课程$i', '${60 + i}'),
+    ];
+    await tester.pumpWidget(
+      _host(items, interval: const Duration(hours: 1)),
+    );
+    await tester.pump();
+
+    for (var i = 0; i < 5; i++) {
+      await tester.drag(find.byType(PageView), const Offset(-200, 0));
+      await tester.pumpAndSettle();
+    }
+
+    expect(find.text('课程5'), findsOneWidget);
+    expect(tester.getSize(_dot(5)).width, 16);
+    // 窗口移到 1..5：第 0 个移出，后面 5 个仍在同一行。
+    expect(_dot(0), findsNothing);
+    for (var i = 1; i <= 5; i++) {
+      expect(_dot(i), findsOneWidget);
+    }
+    expect(tester.takeException(), isNull);
   });
 }

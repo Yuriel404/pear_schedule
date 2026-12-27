@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../app/app_colors.dart';
+import '../app/motion_spec.dart';
 import '../models/exam_score_carousel_item.dart';
 
 /// 应用中心顶部的「新增」轮播条。
@@ -178,27 +179,6 @@ class _ExamScoreCarouselState extends State<ExamScoreCarousel> {
                     ),
                   ),
                 ),
-                if (items.length > 1)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        for (var i = 0; i < items.length; i++)
-                          Container(
-                            width: i == _index ? 16 : 6,
-                            height: 6,
-                            margin: const EdgeInsets.only(left: 4),
-                            decoration: BoxDecoration(
-                              color: i == _index
-                                  ? accent
-                                  : accent.withValues(alpha: 0.25),
-                              borderRadius: BorderRadius.circular(3),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
                 if (widget.onDismiss != null)
                   IconButton(
                     tooltip: '关闭',
@@ -218,12 +198,70 @@ class _ExamScoreCarouselState extends State<ExamScoreCarousel> {
               ],
             ),
           ),
+          if (items.length > 1)
+            Padding(
+              padding: const EdgeInsets.only(top: 2, bottom: 8),
+              child: _CarouselDots(
+                count: items.length,
+                index: _index,
+                accent: accent,
+              ),
+            ),
           // 底部一条细分隔线之外的留白，与下方卡片区隔开。
           SizedBox(height: 2, child: DecoratedBox(
             decoration: BoxDecoration(color: secondary.withValues(alpha: 0.04)),
           )),
         ],
       ),
+    );
+  }
+}
+
+/// 轮播底部的圆点指示：最多同时显示 5 个，始终单行。
+///
+/// 条目超过 5 个时不换行、不溢出：圆点按当前页形成滑动窗口，内容仍可继续
+/// 左右滑动或自动翻页。每个圆点仍对应真实页序，不与其它页共用。
+class _CarouselDots extends StatelessWidget {
+  const _CarouselDots({
+    required this.count,
+    required this.index,
+    required this.accent,
+  });
+
+  static const int maxVisible = 5;
+
+  final int count;
+  final int index;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final visible = count < maxVisible ? count : maxVisible;
+    var start = index - visible ~/ 2;
+    if (start < 0) start = 0;
+    final maxStart = count - visible;
+    if (start > maxStart) start = maxStart;
+    final duration = MotionSpec.durationOf(context, MotionSpec.state);
+    final curve = MotionSpec.curveOf(context, MotionSpec.standard);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = start; i < start + visible; i++)
+          Padding(
+            padding: EdgeInsets.only(left: i == start ? 0 : 4),
+            child: AnimatedContainer(
+              key: ValueKey('exam-score-carousel-dot-$i'),
+              duration: duration,
+              curve: curve,
+              width: i == index ? 16 : 6,
+              height: 6,
+              decoration: BoxDecoration(
+                color: i == index ? accent : accent.withValues(alpha: 0.25),
+                borderRadius: BorderRadius.circular(3),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
