@@ -70,8 +70,8 @@ class AdaptiveNavShell extends StatelessWidget {
 
   /// 前四个模块的快捷键：数字 1-4，以及兼容旧习惯的 Ctrl/Cmd+1-4。
   ///
-  /// 数字键在输入框里会被文本编辑消费掉，不会误切模块；桌面端按用户调研
-  /// 提供「1-4」直接切模块，加修饰键的旧组合继续保留。
+  /// 不带修饰键的数字键只在没有输入框聚焦时生效；正在输入时必须把按键
+  /// 原样放行给文本编辑链，否则密码框里的 1-4 会被快捷键吞掉。
   static const List<LogicalKeyboardKey> tabShortcutKeys = [
     LogicalKeyboardKey.digit1,
     LogicalKeyboardKey.digit2,
@@ -97,9 +97,8 @@ class AdaptiveNavShell extends StatelessWidget {
       // Windows / Linux 用 Ctrl，macOS 用 Cmd。两套都注册：同一份代码跑在
       // 三个桌面平台上，没必要按平台分支。
       for (var i = 0; i < tabShortcutKeys.length; i++)
-        SingleActivator(tabShortcutKeys[i]): _plainShortcut(
-          () => _selectTab(i),
-        ),
+        _TypingAwareActivator(SingleActivator(tabShortcutKeys[i])):
+            _plainShortcut(() => _selectTab(i)),
       for (var i = 0; i < tabShortcutKeys.length; i++)
         SingleActivator(tabShortcutKeys[i], control: true): () => _selectTab(i),
       for (var i = 0; i < tabShortcutKeys.length; i++)
@@ -112,15 +111,23 @@ class AdaptiveNavShell extends StatelessWidget {
       },
     };
     if (onPreviousWeek != null) {
-      bindings[const SingleActivator(LogicalKeyboardKey.arrowLeft)] =
-          _plainShortcut(onPreviousWeek!);
+      bindings[_TypingAwareActivator(
+        const SingleActivator(LogicalKeyboardKey.arrowLeft),
+      )] = _plainShortcut(
+        onPreviousWeek!,
+      );
     }
     if (onNextWeek != null) {
-      bindings[const SingleActivator(LogicalKeyboardKey.arrowRight)] =
-          _plainShortcut(onNextWeek!);
+      bindings[_TypingAwareActivator(
+        const SingleActivator(LogicalKeyboardKey.arrowRight),
+      )] = _plainShortcut(
+        onNextWeek!,
+      );
     }
     if (onToday != null) {
-      bindings[const SingleActivator(LogicalKeyboardKey.keyT)] = _plainShortcut(
+      bindings[_TypingAwareActivator(
+        const SingleActivator(LogicalKeyboardKey.keyT),
+      )] = _plainShortcut(
         onToday!,
       );
     }
@@ -170,11 +177,14 @@ class AdaptiveNavShell extends StatelessWidget {
   /// 带 Ctrl / Cmd 的组合不受影响：那些本来就不会输入字符。
   VoidCallback _plainShortcut(VoidCallback action) {
     return () {
-      final focusContext = FocusManager.instance.primaryFocus?.context;
-      final typing =
-          focusContext?.findAncestorWidgetOfExactType<EditableText>() != null;
-      if (!typing) action();
+      if (!_isEditingText()) action();
     };
+  }
+
+  /// 当前焦点是否落在文本编辑控件里。
+  static bool _isEditingText() {
+    final focusContext = FocusManager.instance.primaryFocus?.context;
+    return focusContext?.findAncestorWidgetOfExactType<EditableText>() != null;
   }
 
   /// 导航栏折叠状态落在主题设置里，切页、重启后保持；组件测试没有 AppScope
@@ -211,4 +221,25 @@ class AdaptiveNavShell extends StatelessWidget {
       },
     );
   }
+}
+
+/// 包装 [SingleActivator]：正在输入文字时直接拒绝匹配，让按键原样传给文本
+/// 编辑链。只在回调里判断已经太晚——`CallbackShortcuts` 匹配成功就会把事件
+/// 标成已处理，输入框再也收不到对应的字符。
+class _TypingAwareActivator implements ShortcutActivator {
+  const _TypingAwareActivator(this._inner);
+
+  final SingleActivator _inner;
+
+  @override
+  Iterable<LogicalKeyboardKey> get triggers => _inner.triggers;
+
+  @override
+  bool accepts(KeyEvent event, HardwareKeyboard state) {
+    if (AdaptiveNavShell._isEditingText()) return false;
+    return _inner.accepts(event, state);
+  }
+
+  @override
+  String debugDescribeKeys() => _inner.debugDescribeKeys();
 }

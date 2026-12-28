@@ -263,6 +263,41 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       expect(tapped, [1]);
     });
+
+    testWidgets('输入框聚焦时数字键不被快捷键消费，事件继续向上传递', (tester) async {
+      final tapped = <int>[];
+      final bubbled = <LogicalKeyboardKey>[];
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Focus(
+            onKeyEvent: (node, event) {
+              if (event is KeyDownEvent) bubbled.add(event.logicalKey);
+              return KeyEventResult.ignored;
+            },
+            child: AdaptiveNavShell(
+              currentIndex: 0,
+              onTap: tapped.add,
+              items: _items,
+              child: const Padding(
+                padding: EdgeInsets.all(120),
+                child: TextField(autofocus: true),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(TextField));
+      await tester.pumpAndSettle();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
+
+      expect(tapped, isEmpty);
+      expect(bubbled, contains(LogicalKeyboardKey.digit2));
+    });
   });
 
   testWidgets('宽屏导航栏带品牌、底部动作与 Ctrl+K 命令面板入口', (tester) async {
