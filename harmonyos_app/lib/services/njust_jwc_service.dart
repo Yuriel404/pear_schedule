@@ -613,11 +613,13 @@ class NjustJwcService {
     final usedColorValues = <int>{};
     final kbItems = _parseKbTable(document.outerHtml);
     final sectionRangesByKey = _parseDataListSectionMap(dataList);
-    final courseInfoByName = _parseDataListCourseInfo(dataList);
+    final courseInfoByKey = _parseDataListCourseInfo(dataList);
     final blocks = <CourseBlockData>[];
     for (final item in kbItems) {
       final itemKey = _scheduleKey(item.name, item.day, item.bigSection);
-      final info = courseInfoByName[_normalizeCourseName(item.name)];
+      final info =
+          courseInfoByKey[_courseInfoSlotKey(itemKey)] ??
+          courseInfoByKey[_normalizeCourseName(item.name)];
       final sectionRanges =
           sectionRangesByKey[itemKey] ??
           (() {
@@ -666,7 +668,9 @@ class NjustJwcService {
       if (hasSameCourseSameDayInKb) {
         continue;
       }
-      final info = courseInfoByName[name];
+      final info =
+          courseInfoByKey[_courseInfoSlotKey(entry.key)] ??
+          courseInfoByKey[name];
       for (final sectionRange in entry.value) {
         blocks.add(
           CourseBlockData(
@@ -2974,10 +2978,42 @@ class NjustJwcService {
     return result;
   }
 
-  /// 从「列表」表格取每门课的课程号与学分，键为规范化后的课程名。
+  /// 从「列表」表格取每门课的课程号与学分。
+  ///
+  /// 同时建立两种索引：
+  /// - `slot:<课程名|星期|大节>`：按时段取课程号/学分，优先使用；
+  /// - 规范化课程名：仅当同名记录只有一个课程号/学分时才能按名兜底。
+  ///
+  /// 同名不同课程号（如必修 01095101 与通识选修 HX000019 都叫「武器装备
+  /// 概论」）不建立课程名索引，避免把一门课的课程号挂到另一门同名课上。
+  ///
   /// 列顺序：序号 / 课程号 / 课序号 / 课程名称 / 教师 / 时间 / 学分 / 地点 / …
   Map<String, _CourseListInfo> _parseDataListCourseInfo(dom.Element dataList) {
-    final result = <String, _CourseListInfo>{};
+    final bySlot = <String, _CourseListInfo>{};
+    final ambiguousSlots = <String>{};
+    final byName = <String, _CourseListInfo>{};
+    final ambiguousNames = <String>{};
+
+    void put(
+      Map<String, _CourseListInfo> target,
+      Set<String> ambiguous,
+      String key,
+      _CourseListInfo info,
+    ) {
+      if (ambiguous.contains(key)) {
+        return;
+      }
+      final existing = target[key];
+      if (existing == null) {
+        target[key] = info;
+        return;
+      }
+      if (existing.courseCode != info.courseCode ||
+          existing.credit != info.credit) {
+        ambiguous.add(key);
+      }
+    }
+
     for (final row in dataList.querySelectorAll('tr').skip(1)) {
       final cells = row.querySelectorAll('td');
       if (cells.length < 9) {
@@ -2987,17 +3023,44 @@ class NjustJwcService {
       if (name.isEmpty) {
         continue;
       }
-      final key = _normalizeCourseName(name);
-      if (result.containsKey(key)) {
-        continue;
-      }
-      result[key] = _CourseListInfo(
+      final info = _CourseListInfo(
         courseCode: _normalizeWhitespace(cells[1].text),
         credit: _normalizeWhitespace(cells[6].text),
       );
+      final normalizedName = _normalizeCourseName(name);
+      if (normalizedName.isNotEmpty) {
+        put(byName, ambiguousNames, normalizedName, info);
+      }
+      for (final line in _extractLines(cells[5].innerHtml)) {
+        final matches = RegExp(
+          r'(星期[一二三四五六日])\s*[（(]([^)）]*)[)）]',
+        ).allMatches(line);
+        for (final match in matches) {
+          final day = match.group(1)!;
+          final bigSection = _getBigSection(match.group(2)!);
+          if (bigSection.isEmpty) {
+            continue;
+          }
+          put(
+            bySlot,
+            ambiguousSlots,
+            _courseInfoSlotKey(_scheduleKey(name, day, bigSection)),
+            info,
+          );
+        }
+      }
     }
-    return result;
+
+    return <String, _CourseListInfo>{
+      for (final entry in bySlot.entries)
+        if (!ambiguousSlots.contains(entry.key)) entry.key: entry.value,
+      for (final entry in byName.entries)
+        if (!ambiguousNames.contains(entry.key)) entry.key: entry.value,
+    };
   }
+
+  /// 明细列表的课程号/学分索引里，按时段索引的键前缀。
+  static String _courseInfoSlotKey(String scheduleKey) => 'slot:$scheduleKey';
 
   List<String> _extractLines(String innerHtml) {
     final normalized = innerHtml.replaceAll(

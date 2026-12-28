@@ -62,6 +62,33 @@ void main() {
       expect(edited.identityKey, baseExam().identityKey);
     });
 
+    test('同名但课程号不同的考试身份不同', () {
+      const required = ExamEntry(
+        semester: '2026-2027-1',
+        courseCode: '01095101',
+        courseName: '武器装备概论',
+        examTime: '2026-12-13 08:25~10:25',
+        examRoom: 'I-206',
+        seatNumber: '31',
+      );
+      const elective = ExamEntry(
+        semester: '2026-2027-1',
+        courseCode: 'HX000019',
+        courseName: '武器装备概论',
+        examTime: '2026-12-13 08:25~10:25',
+        examRoom: 'I-206',
+        seatNumber: '31',
+      );
+      expect(required.identityKey, isNot(elective.identityKey));
+    });
+
+    test('没有课程号时身份键保持旧格式', () {
+      expect(
+        baseExam().identityKey,
+        '2026-2027秋学期|高等工程数学I|2026-12-13 08:25~10:25',
+      );
+    });
+
     test('恢复教务值清掉三个覆盖，备注保留', () {
       final edited = baseExam().copyWith(
         overrideExamTime: '2026-12-14 14:00~16:00',

@@ -64,6 +64,18 @@ void main() {
     expect(teacher, '李四');
   });
 
+  test('同名但课程号不同的课表课程不会用于回退', () {
+    final teacher = lookupExamTeacher(
+      teacherOfCode: (semester, code) => null,
+      currentSemester: '2026-2027-1',
+      currentCourses: [
+        course(title: '武器装备概论', teacher: '李四', courseCode: 'HX000019'),
+      ],
+      exam: exam(courseCode: '01095101', courseName: '武器装备概论'),
+    );
+    expect(teacher, isNull);
+  });
+
   test('非当前学期不按课程名回退', () {
     final teacher = lookupExamTeacher(
       teacherOfCode: (semester, code) => null,

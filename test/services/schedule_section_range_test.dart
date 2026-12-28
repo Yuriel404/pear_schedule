@@ -111,7 +111,7 @@ void main() {
         sectionRangesByKey: {
           '电路|星期一|第一大节': [(2, 3)],
         },
-        courseInfoByName: {'电路': (courseCode: '21420102', credit: '3')},
+        courseInfoByKey: {'电路': (courseCode: '21420102', credit: '3')},
         gridItems: [
           (
             name: '电路',
@@ -253,7 +253,7 @@ void main() {
         sectionRangesByKey: {
           '高等数学(I)|星期一|第一大节': [(1, 2)],
         },
-        courseInfoByName: {'高等数学(I)': (courseCode: '11210001', credit: '5')},
+        courseInfoByKey: {'高等数学(I)': (courseCode: '11210001', credit: '5')},
       );
 
       expect(blocks, hasLength(1));
@@ -457,6 +457,48 @@ void main() {
 
       expect(blocks.single.title, '高等数学A');
       expect(blocks.single.baseName, '高等数学');
+    });
+
+    test('明细列表同名不同课程号按时段建索引，不建立同名兜底', () {
+      const html =
+          '<table id="dataList"><tr>'
+          '<th>序号</th><th>课程号</th><th>课序号</th><th>课程名称</th><th>教师</th>'
+          '<th>时间</th><th>学分</th><th>地点</th><th>课程属性</th>'
+          '</tr>'
+          '<tr><td>1</td><td>01095101</td><td>1</td><td>武器装备概论</td>'
+          '<td>张老师</td><td>星期一(1-2节)</td><td>1</td><td>I-101</td>'
+          '<td>必修</td></tr>'
+          '<tr><td>2</td><td>HX000019</td><td>1</td><td>武器装备概论</td>'
+          '<td>李老师</td><td>星期三(1-2节)</td><td>2</td><td>I-202</td>'
+          '<td>通识选修</td></tr>'
+          '</table>';
+      final info = service.dumpDataListSchedule(html);
+
+      expect(info['课程号/学分|slot:武器装备概论|星期一|第一大节'], ['01095101', '1']);
+      expect(info['课程号/学分|slot:武器装备概论|星期三|第一大节'], ['HX000019', '2']);
+      expect(info.containsKey('课程号/学分|武器装备概论'), isFalse);
+    });
+
+    test('三源合一按上课时段取课程号，同名必修与通识选修不混用', () {
+      final blocks = service.debugMergeScheduleSources(
+        xlsLessons: [
+          lesson(name: '武器装备概论', dayIndex: 0, bigSectionIndex: 0),
+          lesson(name: '武器装备概论', dayIndex: 2, bigSectionIndex: 0),
+        ],
+        sectionRangesByKey: {
+          '武器装备概论|星期一|第一大节': [(1, 2)],
+          '武器装备概论|星期三|第一大节': [(1, 2)],
+        },
+        courseInfoByKey: {
+          'slot:武器装备概论|星期一|第一大节': (courseCode: '01095101', credit: '1'),
+          'slot:武器装备概论|星期三|第一大节': (courseCode: 'HX000019', credit: '2'),
+        },
+      );
+
+      final byCode = {for (final block in blocks) block.courseCode: block};
+      expect(blocks, hasLength(2));
+      expect(byCode['01095101']?.credit, '1');
+      expect(byCode['HX000019']?.credit, '2');
     });
 
     test('课程名已带分组后缀时原样保留，不拼成两遍', () {

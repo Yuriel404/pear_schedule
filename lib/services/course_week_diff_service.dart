@@ -2,6 +2,7 @@ import '../models/course_adjustment.dart';
 import '../models/course_adjustment_resolver.dart';
 import '../models/course_block_data.dart';
 import '../models/course_week_change.dart';
+import '../models/semester_score_merge.dart' show normalizeScoreCourseCode;
 
 /// 某个教学周内「哪些课、什么形态」的聚合结果，供对比与展示使用。
 class WeekCourseEntry {
@@ -181,6 +182,9 @@ class CourseWeekDiffService {
       // 同名多门（不同老师）时不配对：宁可各报新增/结课，也不张冠李戴。
       final counterpart = candidates.single;
       if (counterpart.looseName != entry.looseName) continue;
+      // 两边都有课程号但不同（例如必修课与通识选修课同名）时不是同一门课，
+      // 不能因为换了老师或数据源缺教师就按课名硬配。
+      if (_differentKnownCodes(counterpart.course, entry.course)) continue;
       pair(counterpart, entry);
     }
 
@@ -219,6 +223,16 @@ class CourseWeekDiffService {
       removed: _sortedChanges(removed),
       adjusted: _sortedChanges(adjusted),
     );
+  }
+
+  /// 两边课程号都非空且不同 → 明确是两门不同的课。
+  static bool _differentKnownCodes(
+    CourseBlockData left,
+    CourseBlockData right,
+  ) {
+    final leftCode = normalizeScoreCourseCode(left.courseCode);
+    final rightCode = normalizeScoreCourseCode(right.courseCode);
+    return leftCode.isNotEmpty && rightCode.isNotEmpty && leftCode != rightCode;
   }
 
   static bool _activeInWeek(CourseBlockData course, int week) {

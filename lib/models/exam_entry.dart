@@ -109,11 +109,18 @@ class ExamEntry {
     return fields;
   }
 
-  /// 覆盖项的稳定键：学期 + 课程名 + 自动获取的开考时间。
+  /// 覆盖项的稳定键：学期 + 课程身份 + 自动获取的开考时间。
+  ///
+  /// 课程身份优先用课程号，没有课程号时才退回课程名：不同课程可能同名，
+  /// 只按课名拼键会让同一场考试的同名课程互相套用覆盖值。
   ///
   /// 必须用 [examTime] 而不是 [displayExamTime]：用户改完时间后，键仍要指向
   /// 同一条记录，否则刷新一次就找不到自己那条覆盖记录了。
-  String get identityKey => '$semester|$courseName|$examTime';
+  String get identityKey {
+    final code = courseCode.trim();
+    final course = code.isEmpty ? courseName : 'code:$code';
+    return '$semester|$course|$examTime';
+  }
 
   String get title => courseName.isEmpty ? '未命名考试' : courseName;
 

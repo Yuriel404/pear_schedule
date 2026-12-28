@@ -90,6 +90,20 @@ void main() {
       expect(merged.every((entry) => entry.score.isNotEmpty), isTrue);
     });
 
+    test('同名但课程号不同的课不会压掉本学期占位', () {
+      final merged = mergeCurrentSemesterCourses(
+        scores: [_score(name: '武器装备概论', code: 'HX000019', score: '80')],
+        courses: [
+          _course(title: '武器装备概论', baseName: '武器装备概论', courseCode: '01095101'),
+        ],
+        semesterName: _semester,
+      );
+
+      expect(merged, hasLength(2));
+      expect(merged.last.courseCode, '01095101');
+      expect(merged.last.score, isEmpty);
+    });
+
     test('分组名包含基础课名时仍按原始基础课名去重', () {
       final merged = mergeCurrentSemesterCourses(
         scores: [_score(name: '高等数学', score: '80')],
@@ -196,6 +210,24 @@ void main() {
       expect(keys.first, placeholder.groupKey);
       expect(keys, contains('$_semester|code:1001'));
       expect(keys, contains('$_semester|name:高等数学（Ⅰ）-B'));
+    });
+
+    test('同名但课程号不同的课程不会互相并入模拟键', () {
+      final required = _score(name: '武器装备概论', code: '01095101', score: '50');
+      final elective = _score(name: '武器装备概论', code: 'HX000019', score: '80');
+      final keys = simulationKeysForEntry(
+        required,
+        scheduleCourses: [
+          _course(title: '武器装备概论', baseName: '武器装备概论', courseCode: 'HX000019'),
+        ],
+        scheduleSemesterName: _semester,
+        otherScores: [required, elective],
+      );
+
+      expect(keys, contains('$_semester|01095101'));
+      expect(keys, isNot(contains('$_semester|code:HX000019')));
+      expect(keys, isNot(contains('$_semester|HX000019')));
+      expect(keys, isNot(contains('$_semester|name:武器装备概论')));
     });
 
     test('历史学期不套用当前学期课表的别名', () {

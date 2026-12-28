@@ -161,14 +161,14 @@ void main() {
       await pumpEventQueue();
 
       expect(viewModel.effectiveVersion, CourseCategoryVersion.v2022);
-      expect(viewModel.catalog!.categoryOf(courseCode: '00000364'), '人文素养类');
+      expect(viewModel.catalog!.categoryOfCode('00000364'), '人文素养类');
       expect(requested.last.path, endsWith('/data/xxk_2022.json'));
 
       await viewModel.setManualVersion(CourseCategoryVersion.v2026);
       await pumpEventQueue();
 
       expect(viewModel.effectiveVersion, CourseCategoryVersion.v2026);
-      expect(viewModel.catalog!.categoryOf(courseCode: '00000364'), '艺术审美类');
+      expect(viewModel.catalog!.categoryOfCode('00000364'), '艺术审美类');
       expect(preferences.values[accountScopedKey(account.studentId!)], '2026');
 
       await viewModel.setManualVersion(null);

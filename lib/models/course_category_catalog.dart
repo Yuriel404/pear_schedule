@@ -24,25 +24,24 @@ class CourseCategoryEntry {
 /// 2026-09-08`）。这里按内容而不是行号剔除脏行——文件由人工导出，行数随时
 /// 可能变。版本选择由调用方在取数前完成，本类只负责解析单一版本。
 ///
-/// 匹配规则（按优先级）：
-/// 1. 课程号精确匹配；
-/// 2. 课程名归一化后匹配（全半角括号、空白、罗马数字、大小写差异忽略）。
+/// 匹配规则：**只按课程号精确匹配**，不按课程名兜底。
 ///
-/// 同一课程号/课程名在表里对应多个类别时**不替用户挑一个**：不建立该键的
-/// 映射，课程会落到「未分类」并在界面上照常展示。
+/// 不同课程可能同名（例如必修课 01095101 与通识选修课 HX000019 都叫
+/// 「武器装备概论」）。课程号才是教务里的唯一标识；按同名兜底会把必修课
+/// 误认成通识选修课，也会让取消/新增的同名课程互相串数据。
+///
+/// 同一课程号在表里对应多个类别时**不替用户挑一个**：不建立该键的映射，
+/// 课程会落到「未分类」并在界面上照常展示。
 class CourseCategoryCatalog {
   CourseCategoryCatalog._({
     required this.entries,
     required Map<String, String> byCode,
-    required Map<String, String> byName,
-  }) : _byCode = byCode,
-       _byName = byName;
+  }) : _byCode = byCode;
 
   /// 参与匹配的有效记录（已剔除表头与备注行）。
   final List<CourseCategoryEntry> entries;
 
   final Map<String, String> _byCode;
-  final Map<String, String> _byName;
 
   /// 未匹配到任何类别时的展示名。
   static const String unclassifiedLabel = '未分类';
@@ -59,7 +58,6 @@ class CourseCategoryCatalog {
 
     final entries = <CourseCategoryEntry>[];
     final codeCategories = <String, Set<String>>{};
-    final nameCategories = <String, Set<String>>{};
 
     for (final item in payload) {
       if (item is! Map) {
@@ -86,10 +84,6 @@ class CourseCategoryCatalog {
         ),
       );
       codeCategories.putIfAbsent(code, () => <String>{}).add(category);
-      final normalized = normalizeCourseName(name);
-      if (normalized.isNotEmpty) {
-        nameCategories.putIfAbsent(normalized, () => <String>{}).add(category);
-      }
     }
 
     if (entries.isEmpty) {
@@ -99,24 +93,23 @@ class CourseCategoryCatalog {
     return CourseCategoryCatalog._(
       entries: List.unmodifiable(entries),
       byCode: _unambiguous(codeCategories),
-      byName: _unambiguous(nameCategories),
     );
   }
 
-  /// 按课程号优先、课程名兜底返回类别；匹配不到返回 null。
-  String? categoryOf({String courseCode = '', String courseName = ''}) {
-    final code = courseCode.trim();
-    if (code.isNotEmpty) {
-      final matched = _byCode[code];
-      if (matched != null) {
-        return matched;
-      }
-    }
-    final normalized = normalizeCourseName(courseName);
-    if (normalized.isEmpty) {
+  /// 按课程号精确返回类别；课程号缺失或未收录时返回 null。
+  ///
+  /// [courseName] 仅为兼容旧调用保留，**不参与匹配**：同名不同课程号的
+  /// 课程必须各走各的课程号。
+  String? categoryOf({String courseCode = '', String courseName = ''}) =>
+      categoryOfCode(courseCode);
+
+  /// 按课程号精确返回类别；课程号缺失或未收录时返回 null。
+  String? categoryOfCode(String? courseCode) {
+    final code = courseCode?.trim() ?? '';
+    if (code.isEmpty) {
       return null;
     }
-    return _byName[normalized];
+    return _byCode[code];
   }
 }
 

@@ -1381,7 +1381,7 @@ class NjustJwcService implements EvaluationGateway {
     final sectionRangesByKey = dataList == null
         ? const <String, List<(int, int)>>{}
         : _parseDataListSectionMap(dataList);
-    final courseInfoByName = dataList == null
+    final courseInfoByKey = dataList == null
         ? const <String, _CourseListInfo>{}
         : _parseDataListCourseInfo(dataList);
 
@@ -1407,7 +1407,7 @@ class NjustJwcService implements EvaluationGateway {
       xlsLessons: printExport?.lessons ?? const <XlsScheduleLesson>[],
       gridItems: kbItems,
       sectionRangesByKey: sectionRangesByKey,
-      courseInfoByName: courseInfoByName,
+      courseInfoByKey: courseInfoByKey,
       practiceWeeksByName: practiceWeeksByName,
       colorAssignments: colorAssignments,
       usedColorValues: usedColorValues,
@@ -1476,7 +1476,7 @@ class NjustJwcService implements EvaluationGateway {
     required List<XlsScheduleLesson> xlsLessons,
     required List<_KbScheduleItem> gridItems,
     required Map<String, List<(int, int)>> sectionRangesByKey,
-    required Map<String, _CourseListInfo> courseInfoByName,
+    required Map<String, _CourseListInfo> courseInfoByKey,
     required Map<String, List<int>> practiceWeeksByName,
     required Map<String, Color> colorAssignments,
     required Set<int> usedColorValues,
@@ -1697,7 +1697,10 @@ class NjustJwcService implements EvaluationGateway {
         // 分班名单独留一份：备注 / 课程覆盖的稳定键要用「去掉分班后缀的课名
         // 主体」，只靠 title 反推的话，以后改了拼接规则就再也拆不开。
         final groupName = gridItem?.groupName.trim() ?? '';
-        final info = courseInfoByName[name];
+        // 优先按时段取课程号/学分；同名课程不同课程号时，名称兜底索引不会
+        // 建立，必须靠时段区分，不能退到课名乱配。
+        final info =
+            courseInfoByKey[_courseInfoSlotKey(key)] ?? courseInfoByKey[name];
 
         for (final variant in variants) {
           // 同一课程 + 同一天 + 同一段 + 同一批周次只出一个块：集中实践那条
@@ -1790,6 +1793,8 @@ class NjustJwcService implements EvaluationGateway {
     Map<String, List<(int, int)>> sectionRangesByKey = const {},
     Map<String, ({String courseCode, String credit})> courseInfoByName =
         const {},
+    Map<String, ({String courseCode, String credit})> courseInfoByKey =
+        const {},
     Map<String, List<int>> practiceWeeksByName = const {},
   }) {
     return _mergeScheduleSources(
@@ -1807,8 +1812,13 @@ class NjustJwcService implements EvaluationGateway {
           ),
       ],
       sectionRangesByKey: sectionRangesByKey,
-      courseInfoByName: {
+      courseInfoByKey: {
         for (final entry in courseInfoByName.entries)
+          entry.key: _CourseListInfo(
+            courseCode: entry.value.courseCode,
+            credit: entry.value.credit,
+          ),
+        for (final entry in courseInfoByKey.entries)
           entry.key: _CourseListInfo(
             courseCode: entry.value.courseCode,
             credit: entry.value.credit,
@@ -8126,10 +8136,43 @@ class NjustJwcService implements EvaluationGateway {
     return result;
   }
 
-  /// 从「列表」表格取每门课的课程号与学分，键为规范化后的课程名。
+  /// 从「列表」表格取每门课的课程号与学分。
+  ///
+  /// 返回的映射同时按两种键建索引：
+  /// - `slot:<课程名|星期|大节>`：该课程号/学分对应的上课时段，优先使用；
+  /// - 规范化课程名：仅当同名记录只有一个课程号/学分时才能按名兜底。
+  ///
+  /// 同名不同课程号（必修 01095101 与通识选修 HX000019 都叫「武器装备
+  /// 概论」）不建立课程名索引；时段不同则各走各的 slot 键，避免把课程号
+  /// 挂到同名必修课的课块上。
+  ///
   /// 列顺序：序号 / 课程号 / 课序号 / 课程名称 / 教师 / 时间 / 学分 / 地点 / …
   Map<String, _CourseListInfo> _parseDataListCourseInfo(dom.Element dataList) {
-    final result = <String, _CourseListInfo>{};
+    final bySlot = <String, _CourseListInfo>{};
+    final ambiguousSlots = <String>{};
+    final byName = <String, _CourseListInfo>{};
+    final ambiguousNames = <String>{};
+
+    void put(
+      Map<String, _CourseListInfo> target,
+      Set<String> ambiguous,
+      String key,
+      _CourseListInfo info,
+    ) {
+      if (ambiguous.contains(key)) {
+        return;
+      }
+      final existing = target[key];
+      if (existing == null) {
+        target[key] = info;
+        return;
+      }
+      if (existing.courseCode != info.courseCode ||
+          existing.credit != info.credit) {
+        ambiguous.add(key);
+      }
+    }
+
     for (final row in dataList.querySelectorAll('tr').skip(1)) {
       final cells = row.querySelectorAll('td');
       if (cells.length < 9) {
@@ -8139,17 +8182,47 @@ class NjustJwcService implements EvaluationGateway {
       if (name.isEmpty) {
         continue;
       }
-      final key = _normalizeCourseName(name);
-      if (result.containsKey(key)) {
-        continue;
-      }
-      result[key] = _CourseListInfo(
+      final info = _CourseListInfo(
         courseCode: _normalizeWhitespace(cells[1].text),
         credit: _normalizeWhitespace(cells[6].text),
       );
+      final normalizedName = _normalizeCourseName(name);
+      if (normalizedName.isNotEmpty) {
+        put(byName, ambiguousNames, normalizedName, info);
+      }
+      for (final line in _extractLines(cells[5].innerHtml)) {
+        final matches = RegExp(
+          r'(星期[一二三四五六日])\s*[（(]([^)）]*)[)）]',
+        ).allMatches(line);
+        for (final match in matches) {
+          final day = match.group(1)!;
+          final bigSection = _getBigSection(match.group(2)!);
+          if (bigSection.isEmpty) {
+            continue;
+          }
+          put(
+            bySlot,
+            ambiguousSlots,
+            _courseInfoSlotKey(_scheduleKey(name, day, bigSection)),
+            info,
+          );
+        }
+      }
     }
-    return result;
+
+    return <String, _CourseListInfo>{
+      for (final entry in bySlot.entries)
+        if (!ambiguousSlots.contains(entry.key)) entry.key: entry.value,
+      for (final entry in byName.entries)
+        if (!ambiguousNames.contains(entry.key)) entry.key: entry.value,
+    };
   }
+
+  /// 明细列表的课程号/学分索引里，按时段索引的键前缀。
+  ///
+  /// 与按课程名兜底的键分开，避免课程名恰好长成 `名|星期|大节` 时互相
+  /// 覆盖；也避免同名课程的时段索引被误当成名称索引。
+  static String _courseInfoSlotKey(String scheduleKey) => 'slot:$scheduleKey';
 
   List<String> _extractLines(String innerHtml) {
     // 教务的明细表用 `</br>` 这种非法闭合写法，只匹配 `<br>` 会漏掉它：

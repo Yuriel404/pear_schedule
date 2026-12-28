@@ -92,7 +92,7 @@ class RemoteEndpoints {
     defaultValue: 'https://jwc-info.njust.store',
   );
 
-  /// 选修课分类表（课程号 / 课程名 → 类别）。
+  /// 选修课分类表（课程号 → 类别）。
   ///
   /// 2026 版口径（适用 2026 ~ 2029 级）。这份数据由学生维护在
   /// `enhance.njust.store`（非学校系统），Web 端该站已返回

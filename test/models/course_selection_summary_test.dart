@@ -112,15 +112,54 @@ void main() {
       expect(summary.generalElectiveEarnedCredits, 2);
     });
 
+    test('同名必修课不因分类表里的通识选修被误归入通识选修', () {
+      final catalog = CourseCategoryCatalog.tryParse([
+        {
+          'course_code': 'HX000019',
+          'course_name': '武器装备概论',
+          'category': '自然科技类',
+        },
+      ])!;
+      final summary = buildCourseSelectionSummary(
+        entries: [
+          _score(
+            courseNature: '专业教育课',
+            courseCode: '01095101',
+            courseName: '武器装备概论',
+            score: '50',
+            credit: '1',
+            semester: '2026-2027-1',
+          ),
+          _score(
+            courseNature: '通识教育选修课',
+            courseCode: 'HX000019',
+            courseName: '武器装备概论',
+            score: '80',
+            credit: '2',
+          ),
+        ],
+        catalog: catalog,
+      );
+
+      final major = summary.groups.firstWhere(
+        (group) => group.nature == '专业教育课',
+      );
+      expect(major.courseCount, 1);
+      expect(major.courses.single.entry.courseCode, '01095101');
+      expect(major.failedCount, 1);
+
+      final elective = summary.generalElectiveGroup!;
+      expect(elective.courseCount, 1);
+      expect(elective.courses.single.entry.courseCode, 'HX000019');
+      expect(elective.courses.single.category, '自然科技类');
+      expect(summary.generalElectiveEarnedCredits, 2);
+    });
+
     test('专业选修课不并入通识选修汇总', () {
       final summary = buildCourseSelectionSummary(
         entries: [
           _score(courseNature: '专业选修课', courseCode: 'E1', credit: '5'),
-          _score(
-            courseNature: '通识教育选修课',
-            courseCode: 'A1',
-            credit: '2',
-          ),
+          _score(courseNature: '通识教育选修课', courseCode: 'A1', credit: '2'),
         ],
         catalog: _catalog(),
       );

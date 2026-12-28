@@ -22,7 +22,7 @@ class CourseSelectionCourse {
   final ScoreEntry entry;
 
   /// 分类表命中的二级类别（人文素养类等）；仅「通识教育选修课」组内有值，
-  /// null 表示分类表里没有对应该课程号/课程名的记录。
+  /// null 表示分类表里没有对应该课程号的记录。
   final String? category;
 
   bool get isUnclassified => category == null;
@@ -163,7 +163,7 @@ class CourseSelectionSummary {
 ///
 /// 口径（与页面「数据说明」保持一致）：
 /// - 一级分组只认教务「课程性质」，所有课程都有归属，不存在丢弃；
-/// - 性质为「通识教育选修课」→ 通识选修组；性质被学校改名、但课程号/名称
+/// - 性质为「通识教育选修课」→ 通识选修组；性质被学校改名、但**课程号**
 ///   在分类表里能查到的，也归入通识选修组（兜底）；
 /// - 分类表只给通识选修组做二级细分，匹配不到进该组的「未分类」；
 /// - 「已获得学分」只累加已通过课程，「课程学分合计」含未通过课程；
@@ -175,10 +175,7 @@ CourseSelectionSummary buildCourseSelectionSummary({
   final grouped = <String, List<CourseSelectionCourse>>{};
 
   for (final entry in entries) {
-    final matchedCategory = catalog?.categoryOf(
-      courseCode: entry.courseCode,
-      courseName: entry.courseName,
-    );
+    final matchedCategory = catalog?.categoryOfCode(entry.courseCode);
     final nature = resolveCourseNature(
       courseNature: entry.courseNature,
       matchedCategory: matchedCategory,
@@ -213,8 +210,8 @@ CourseSelectionSummary buildCourseSelectionSummary({
 
 /// 解析一门课属于哪个「课程性质」。
 ///
-/// 优先用教务给的性质；只有当性质不是通识选修、但分类表能查到时，才按
-/// 通识选修处理——这正是「学校把公选课性质改名」的兜底。
+/// 优先用教务给的性质；只有当性质不是通识选修、但分类表能按**课程号**
+/// 查到时，才按通识选修处理——这正是「学校把公选课性质改名」的兜底。
 String resolveCourseNature({
   required String courseNature,
   String? matchedCategory,

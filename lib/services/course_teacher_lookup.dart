@@ -1,11 +1,13 @@
 import '../models/course_block_data.dart';
 import '../models/course_category_catalog.dart';
 import '../models/exam_entry.dart';
+import '../models/semester_score_merge.dart';
 
 /// 查某场考试的任课教师。
 ///
-/// 先按「学期 + 课程号」查课表同步攒下的对照表，命中即返回；研究生考试没有
-/// 课程号，因此再拿当前学期课表按归一化课程名匹配一次。查不到返回 null。
+/// 先按「学期 + 课程号」查课表同步攒下的对照表，命中即返回。考试与当前
+/// 学期课表双方都有课程号时只认课程号；研究生考试等缺课程号的情况，才按
+/// 归一化课程名匹配。查不到返回 null。
 String? lookupExamTeacher({
   required String? Function(String semester, String courseCode) teacherOfCode,
   required String? currentSemester,
@@ -19,9 +21,13 @@ String? lookupExamTeacher({
   final current = currentSemester?.trim() ?? '';
   if (semester.isEmpty || semester != current) return null;
   final target = normalizeCourseName(exam.courseName);
-  if (target.isEmpty) return null;
+  final examCode = normalizeScoreCourseCode(exam.courseCode);
   for (final course in currentCourses) {
-    if (normalizeCourseName(course.title) != target) continue;
+    final courseCode = normalizeScoreCourseCode(course.courseCode);
+    final sameCourse = examCode.isNotEmpty && courseCode.isNotEmpty
+        ? examCode == courseCode
+        : target.isNotEmpty && normalizeCourseName(course.title) == target;
+    if (!sameCourse) continue;
     final teacher = course.teacher.trim();
     if (teacher.isNotEmpty && teacher != '未知') return teacher;
   }

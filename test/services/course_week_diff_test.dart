@@ -169,6 +169,18 @@ void main() {
       expect(diff.adjusted, isEmpty);
     });
 
+    test('同名但课程号不同的两门课不会按课名配对', () {
+      final courses = [
+        _course(title: '武器装备概论', teacher: '陈老师', code: '01095101', weeks: [1]),
+        _course(title: '武器装备概论', teacher: '李老师', code: 'HX000019', weeks: [2]),
+      ];
+      final diff = _diff(courses);
+
+      expect(diff.added.single.courseCode, 'HX000019');
+      expect(diff.removed.single.courseCode, '01095101');
+      expect(diff.adjusted, isEmpty);
+    });
+
     test('分班后缀变化不改变身份', () {
       final courses = [
         _course(title: '体育B', group: 'B', weeks: [1]),

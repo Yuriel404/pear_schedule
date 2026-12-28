@@ -18,10 +18,7 @@ void main() {
 
       expect(catalog, isNotNull);
       expect(catalog!.length, 1);
-      expect(
-        catalog.categoryOf(courseCode: '00000496'),
-        '自然科技类',
-      );
+      expect(catalog.categoryOfCode('00000496'), '自然科技类');
     });
 
     test('结构不符或没有有效记录 → null', () {
@@ -38,60 +35,31 @@ void main() {
       );
     });
 
-    test('课程号优先于课程名', () {
+    test('只认课程号，同名不同课程号不会被归入', () {
+      // 必修课 01095101 与通识选修课 HX000019 同名，不能因为名字相同
+      // 就把必修课算成通识选修。
+      final catalog = CourseCategoryCatalog.tryParse([
+        _row('HX000019', '武器装备概论', '自然科技类'),
+      ])!;
+
+      expect(catalog.categoryOfCode('HX000019'), '自然科技类');
+      expect(catalog.categoryOfCode('01095101'), isNull);
+      // 旧调用方式仍可用，但课名不参与匹配。
+      expect(
+        catalog.categoryOf(courseCode: '01095101', courseName: '武器装备概论'),
+        isNull,
+      );
+    });
+
+    test('课程号两侧空白忽略，空课程号不匹配', () {
       final catalog = CourseCategoryCatalog.tryParse([
         _row('A1', '甲课程', '人文素养类'),
-        _row('B1', '乙课程', '艺术审美类'),
       ])!;
 
-      expect(
-        catalog.categoryOf(courseCode: 'A1', courseName: '乙课程'),
-        '人文素养类',
-      );
-      expect(
-        catalog.categoryOf(courseCode: '未收录', courseName: '乙课程'),
-        '艺术审美类',
-      );
-    });
-
-    test('名称归一化：全半角括号、空白、罗马数字与大小写', () {
-      final catalog = CourseCategoryCatalog.tryParse([
-        _row('C1', '高等数学（Ⅰ）', '自然科技类'),
-        _row('C2', 'Python 程序设计', '自然科技类'),
-      ])!;
-
-      expect(
-        catalog.categoryOf(courseName: '高等数学(I)'),
-        '自然科技类',
-      );
-      expect(
-        catalog.categoryOf(courseName: ' 高等数学 ( i ) '),
-        '自然科技类',
-      );
-      expect(
-        catalog.categoryOf(courseName: 'python程序设计'),
-        '自然科技类',
-      );
-    });
-
-    test('同名课程对应多个类别时不替用户挑一个', () {
-      final catalog = CourseCategoryCatalog.tryParse([
-        _row('X1', '同名课程', '自然科技类'),
-        _row('X2', '同名课程', '人文素养类'),
-      ])!;
-
-      expect(catalog.categoryOf(courseName: '同名课程'), isNull);
-      // 课程号本身仍然可以精确匹配。
-      expect(catalog.categoryOf(courseCode: 'X2'), '人文素养类');
-    });
-
-    test('同名且同类别时仍可按名称匹配', () {
-      final catalog = CourseCategoryCatalog.tryParse([
-        _row('X1', '同名课程', '自然科技类'),
-        _row('X2', '同名课程', '自然科技类'),
-      ])!;
-
-      expect(catalog.categoryOf(courseName: '同名课程'), '自然科技类');
+      expect(catalog.categoryOfCode('  A1  '), '人文素养类');
+      expect(catalog.categoryOfCode(''), isNull);
+      expect(catalog.categoryOfCode('   '), isNull);
+      expect(catalog.categoryOfCode(null), isNull);
     });
 
     test('同一课程号对应不同类别时不按课程号匹配', () {
@@ -100,7 +68,7 @@ void main() {
         _row('A1', '甲课程', '人文素养类'),
       ])!;
 
-      expect(catalog.categoryOf(courseCode: 'A1'), isNull);
+      expect(catalog.categoryOfCode('A1'), isNull);
     });
   });
 }

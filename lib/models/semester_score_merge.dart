@@ -6,6 +6,26 @@ import 'score_entry.dart';
 String normalizeScoreCourseCode(String raw) =>
     raw.replaceAll(RegExp(r'\s+'), '').toUpperCase();
 
+/// 两条记录是否指向同一门课。
+///
+/// 两边都有课程号时**只认课程号**：不同课程可能同名（必修 01095101 与
+/// 通识选修 HX000019 都叫「武器装备概论」）。任一边缺课程号时（研究生成绩
+/// 表、没解析出课程号的课表）才退回归一化课程名。
+bool _sameCourse({
+  required String courseCode,
+  required String courseName,
+  required String otherCode,
+  required String otherName,
+}) {
+  final code = normalizeScoreCourseCode(courseCode);
+  final other = normalizeScoreCourseCode(otherCode);
+  if (code.isNotEmpty && other.isNotEmpty) {
+    return code == other;
+  }
+  final name = normalizeCourseName(courseName);
+  return name.isNotEmpty && name == normalizeCourseName(otherName);
+}
+
 /// 课表课程的基础课名（不带分班 / 分组后缀）。
 ///
 /// 解析时留下的 [CourseBlockData.baseName] 是权威值；旧缓存没有这个字段时，
@@ -27,8 +47,8 @@ String scheduleCourseBaseName(CourseBlockData course) {
 /// 把当前学期课表里还没出分的课程补成占位成绩。
 ///
 /// 匹配口径：
-/// - 课程号相同（两边都非空）；或
-/// - 归一化后的基础课名相同。
+/// - 两边都有课程号时只看课程号是否相同；
+/// - 任一边缺课程号时按归一化后的基础课名匹配。
 ///
 /// 课表的标题带着分组名（`高等数学（Ⅰ）-B`、`体育（Ⅲ）-橄榄球`），教务
 /// 成绩只有基础课名。占位行也使用基础课名，避免同一门课同时出现占位与真实
@@ -41,28 +61,26 @@ List<ScoreEntry> mergeCurrentSemesterCourses({
   final semester = semesterName?.trim() ?? '';
   if (semester.isEmpty || courses.isEmpty) return scores;
 
-  final seenCodes = <String>{};
-  final seenNames = <String>{};
+  final seen = <({String code, String name})>[];
   for (final entry in scores) {
     if (entry.semester.trim() != semester) continue;
-    final code = normalizeScoreCourseCode(entry.courseCode);
-    if (code.isNotEmpty) seenCodes.add(code);
-    final name = normalizeCourseName(entry.courseName);
-    if (name.isNotEmpty) seenNames.add(name);
+    seen.add((code: entry.courseCode, name: entry.courseName));
   }
 
   final additions = <ScoreEntry>[];
   for (final course in courses) {
     if (course.source != CourseDataSource.remote) continue;
     final baseName = scheduleCourseBaseName(course);
-    final code = normalizeScoreCourseCode(course.courseCode);
-    final name = normalizeCourseName(baseName);
-    final matched =
-        (code.isNotEmpty && seenCodes.contains(code)) ||
-        (name.isNotEmpty && seenNames.contains(name));
+    final matched = seen.any(
+      (other) => _sameCourse(
+        courseCode: course.courseCode,
+        courseName: baseName,
+        otherCode: other.code,
+        otherName: other.name,
+      ),
+    );
     if (matched) continue;
-    if (code.isNotEmpty) seenCodes.add(code);
-    if (name.isNotEmpty) seenNames.add(name);
+    seen.add((code: course.courseCode, name: baseName));
     additions.add(
       ScoreEntry(
         semester: semester,
@@ -106,6 +124,38 @@ List<String> simulationKeysForEntry(
   final entryName = normalizeCourseName(entry.courseName);
   final entryCode = normalizeScoreCourseCode(entry.courseCode);
 
+  // 同名不同课程号的课不能共用课名别名：那会把一门课的旧模拟成绩
+  // 套到另一门同名课上。先收齐当前学期已知的课程号与课名对应关系，
+  // 带课程号且课名有歧义的课程不再生成/读取课名别名。
+  final codesByName = <String, Set<String>>{};
+  void remember({required String code, required String name}) {
+    final normalizedCode = normalizeScoreCourseCode(code);
+    final normalizedName = normalizeCourseName(name);
+    if (normalizedCode.isEmpty || normalizedName.isEmpty) return;
+    codesByName
+        .putIfAbsent(normalizedName, () => <String>{})
+        .add(normalizedCode);
+  }
+
+  remember(code: entry.courseCode, name: entry.courseName);
+  for (final other in otherScores) {
+    if (identical(other, entry) || other.semester.trim() != semester) continue;
+    remember(code: other.courseCode, name: other.courseName);
+  }
+  final scheduleMatches = (scheduleSemesterName?.trim() ?? '') == semester;
+  if (scheduleMatches) {
+    for (final course in scheduleCourses) {
+      if (course.source != CourseDataSource.remote) continue;
+      remember(code: course.courseCode, name: scheduleCourseBaseName(course));
+    }
+  }
+  bool namesAllowedFor(String code, String name) {
+    final normalizedCode = normalizeScoreCourseCode(code);
+    if (normalizedCode.isEmpty) return true;
+    final normalizedName = normalizeCourseName(name);
+    return (codesByName[normalizedName]?.length ?? 0) <= 1;
+  }
+
   void addIdentity({required String code, required String name}) {
     final trimmedCode = code.trim();
     if (trimmedCode.isNotEmpty) {
@@ -114,7 +164,7 @@ List<String> simulationKeysForEntry(
       if (normalizedCode.isNotEmpty) add('$semester|code:$normalizedCode');
     }
     final trimmedName = name.trim();
-    if (trimmedName.isNotEmpty) {
+    if (trimmedName.isNotEmpty && namesAllowedFor(code, trimmedName)) {
       add('$semester|name:$trimmedName');
       final normalizedName = normalizeCourseName(trimmedName);
       if (normalizedName.isNotEmpty) add('$semester|name:$normalizedName');
@@ -123,10 +173,8 @@ List<String> simulationKeysForEntry(
 
   bool relatesTo({required String code, required String name}) {
     final normalizedCode = normalizeScoreCourseCode(code);
-    if (entryCode.isNotEmpty &&
-        normalizedCode.isNotEmpty &&
-        entryCode == normalizedCode) {
-      return true;
+    if (entryCode.isNotEmpty && normalizedCode.isNotEmpty) {
+      return entryCode == normalizedCode;
     }
     final normalizedName = normalizeCourseName(name);
     return entryName.isNotEmpty &&
@@ -143,14 +191,14 @@ List<String> simulationKeysForEntry(
     addIdentity(code: other.courseCode, name: other.courseName);
   }
 
-  if ((scheduleSemesterName?.trim() ?? '') != semester) return keys;
+  if (!scheduleMatches) return keys;
   for (final course in scheduleCourses) {
     if (course.source != CourseDataSource.remote) continue;
     final baseName = scheduleCourseBaseName(course);
     if (!relatesTo(code: course.courseCode, name: baseName)) continue;
     addIdentity(code: course.courseCode, name: baseName);
     final title = course.title.trim();
-    if (title.isNotEmpty) {
+    if (title.isNotEmpty && namesAllowedFor(course.courseCode, baseName)) {
       // 老版本把带分组后缀的 title 直接当 courseName 写进模拟键。
       add('$semester|name:$title');
       final normalizedTitle = normalizeCourseName(title);

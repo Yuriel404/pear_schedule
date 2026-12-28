@@ -24,7 +24,7 @@ void main() {
       final catalog = await service.fetchCatalog();
 
       expect(catalog, isNotNull);
-      expect(catalog!.categoryOf(courseCode: 'A1'), '自然科技类');
+      expect(catalog!.categoryOfCode('A1'), '自然科技类');
     });
 
     test('请求带产品 UA，且走配置的地址', () async {

@@ -462,7 +462,7 @@ class AppDependencies {
           evaluationCompletedAction ?? scores.refreshAfterEvaluation,
     );
     // 选课情况汇总：成绩复用 scoresRepository 的缓存与请求通路，这里只多一个
-    // 「课程号/课程名 → 选修类别」的远端分类表。
+    // 「课程号 → 选修类别」的远端分类表。
     courseCategories = CourseCategoryService(
       diagnostics: diagnostics,
       demoSession: demoSession,
@@ -947,7 +947,7 @@ class AppDependencies {
   /// 成绩学分页的模拟成绩存档（与真实成绩完全独立）。
   late final ScoreSimulationRepository scoreSimulationRepository;
 
-  /// 选修课分类表（课程号 / 课程名 → 类别）。
+  /// 选修课分类表（课程号 → 类别）。
   late final CourseCategoryService courseCategories;
 
   /// 课程总库镜像：按课程编号读取课程大纲。
